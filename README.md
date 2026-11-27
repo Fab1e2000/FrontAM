@@ -20,11 +20,11 @@ The package manifest requires SwiftPM tools 6.2 or newer. Use Xcode with an iOS 
 
 ## Add FrontAM to an app
 
-In Xcode, add the package repository `https://github.com/Fab1e2000/FrontAM.git` (starting from `0.1.0`) and choose the product that matches your app. In a Swift package manifest:
+In Xcode, add the package repository `https://github.com/Fab1e2000/FrontAM.git` (starting from `0.1.1`) and choose the product that matches your app. In a Swift package manifest:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Fab1e2000/FrontAM.git", from: "0.1.0"),
+    .package(url: "https://github.com/Fab1e2000/FrontAM.git", from: "0.1.1"),
 ]
 ```
 

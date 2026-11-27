@@ -26,3 +26,7 @@ Type erasure preserves these values and each native update assigns them through
 `LNPopupItem.accessibilityLabel` and `accessibilityHint`, including clearing prior
 metadata when the new item supplies `nil`. Existing initializers default to `nil`.
 NeoMusic uses this public metadata path for Chinese mini-player announcements.
+
+Package-level target inlining: `Sources/LNPopupUI/LNPopupContentHostingController.swift`
+calls `layerBasedTransitionViewForPopupTransition` directly because `FrontAM`
+targets iOS 27.0+ (where the legacy `< iOS 26` view-based helper is obsoleted).
