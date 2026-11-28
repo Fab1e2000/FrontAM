@@ -39,11 +39,9 @@ struct NowPlayingBottomControls: View {
         VStack(spacing: layout.hasSeparateControls ? 6 : 12) {
             if layout.hasSeparateControls {
                 HStack(spacing: 8) {
-                    NowPlayingTrackSwipe(song: song) { track, _ in
-                        Text(track.title)
+                    NowPlayingTrackSwipe(song: song) { track, marqueeActive in
+                        NowPlayingMarqueeText(text: track.title, isActive: marqueeActive)
                             .font(.title.bold())
-                            .lineLimit(2, reservesSpace: false)
-                            .fixedSize(horizontal: false, vertical: true)
                     } artist: { track, interactive in
                         NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 22, fontSize: 17)
                     }
