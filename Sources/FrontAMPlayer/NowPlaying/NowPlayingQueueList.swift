@@ -714,8 +714,8 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     return .history(entry.id)
                 })
             }
-            if entriesChanged || historyOrderChanged {
-                requestedItemIdentifiers = history.map { .history($0.id) } + [.songHeader]
+            if entriesChanged || historyOrderChanged || headerHeightChanged {
+                requestedItemIdentifiers = history.map { .history($0.id) } + (list.headerHeight > 0 ? [.songHeader] : [])
                     + (list.entries.isEmpty ? [.empty] : list.entries.map { .track($0.id) })
                 nativeOrderMatches = currentItemIdentifiers == requestedItemIdentifiers
             }
@@ -759,9 +759,16 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     : NowPlayingQueueList.historyHeaderHeight
                         + CGFloat(history.count) * NowPlayingQueueList.historyRowHeight
                         + NowPlayingQueueList.historyBottomInset
-                snapshot.appendSections([.header, .queue])
-                snapshot.appendItems([.songHeader], toSection: .header)
+                if list.headerHeight > 0 {
+                    snapshot.appendSections([.header])
+                    snapshot.appendItems([.songHeader], toSection: .header)
+                }
+                snapshot.appendSections([.queue])
                 snapshot.appendItems(list.entries.isEmpty ? [.empty] : list.entries.map { .track($0.id) }, toSection: .queue)
+                // Rotation adds or removes the song header. Surviving cells also need the new row margins.
+                if hasApplied && insetChanged {
+                    changedItems = Set(currentItemIdentifiers)
+                }
                 snapshot.reconfigureItems(requestedItemIdentifiers.filter(changedItems.contains))
                 list.services?.diagnostics?.event("QueueSnapshot")
                 snapshotTargetOffset = nil
@@ -787,7 +794,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 snapshotApplicationCount += 1
                 let application = snapshotApplicationCount
                 let animatesDifferences = hasApplied && !returnsToQueue && !isReturningAfterHistoryClear
-                    && !historyOrderChanged && !trackChanged
+                    && !historyOrderChanged && !trackChanged && !headerHeightChanged
                 if animatesDifferences {
                     dataSource.apply(snapshot, animatingDifferences: true) { [weak self] in
                         guard let self, self.snapshotApplicationCount == application else { return }
@@ -944,16 +951,23 @@ struct NowPlayingQueueList: UIViewRepresentable {
             guard let latest else { return }
             header.backgroundConfiguration = .clear()
             header.contentConfiguration = UIHostingConfiguration {
+                let modes = NowPlayingQueueModeControls()
+                    .padding(.vertical, 3)
+                    .frame(height: NowPlayingQueueList.modeControlsHeight)
+                let heading = VStack(alignment: .leading, spacing: 0) {
+                    Text("继续播放")
+                        .font(latest.headerHeight == 0 ? .title2.bold() : .headline.bold())
+                        .nowPlayingPrimary()
+                        .accessibilityAddTraits(.isHeader)
+                    NowPlayingVibrantLabel(text: latest.subtitle, fontSize: 13)
+                }
                 VStack(alignment: .leading, spacing: 8) {
-                    NowPlayingQueueModeControls()
-                        .padding(.vertical, 3)
-                        .frame(height: NowPlayingQueueList.modeControlsHeight)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("继续播放")
-                            .font(.headline.bold())
-                            .nowPlayingPrimary()
-                            .accessibilityAddTraits(.isHeader)
-                        NowPlayingVibrantLabel(text: latest.subtitle, fontSize: 13)
+                    if latest.headerHeight == 0 {
+                        heading
+                        modes
+                    } else {
+                        modes
+                        heading
                     }
                 }
                 .environment(latest.player)

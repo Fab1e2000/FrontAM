@@ -5,8 +5,6 @@ struct NowPlayingArtworkPage: View {
     static let pausedArtworkScale: CGFloat = 247.0 / 338.0
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
-    @Environment(\.displayScale) private var displayScale
-    @Environment(PlayerServices.self) private var services: PlayerServices?
     @Environment(PlayerState.self) private var player
     @Environment(\.nowPlayingLayout) private var layout
     @Environment(\.nowPlayingControlsOverflow) private var controlsOverflow
@@ -185,16 +183,7 @@ struct NowPlayingArtworkPage: View {
                     .position(x: layout.x(329.875), y: informationY - extraInformationHeight / 2 - controlsOverflow)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
-            .task(id: ArtworkPrefetchKey(urls: visualsActive ? player.adjacentArtworkURLs : [], size: artworkSize, scale: displayScale)) {
-                guard visualsActive else { return }
-                guard let provider = services?.artwork else { return }
-                let pixels = Int(artworkSize * displayScale)
-                guard pixels > 0 else { return }
-                let requests = player.adjacentArtworkURLs.map {
-                    PlayerArtworkRequest(url: $0, pixelWidth: pixels, pixelHeight: pixels)
-                }
-                await provider.prefetch(requests)
-            }
+
         }
     }
 
@@ -224,6 +213,10 @@ struct NowPlayingArtworkPage: View {
 }
 
 struct NowPlayingArtworkFrameMeasurement: View {
+    @Environment(\.displayScale) private var displayScale
+    @Environment(PlayerServices.self) private var services: PlayerServices?
+    @Environment(\.playerVisualsActive) private var visualsActive
+    @Environment(PlayerState.self) private var player
     @Environment(\.nowPlayingLayout) private var layout
     @Environment(\.nowPlayingControlsOverflow) private var controlsOverflow
     @ScaledMetric(relativeTo: .title3) private var informationFontSize: CGFloat = 20
@@ -231,14 +224,26 @@ struct NowPlayingArtworkFrameMeasurement: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let artworkSize = NowPlayingArtworkPage.artworkSide(layout: layout, textScale: informationFontSize / 20,
-                                                              controlsOverflow: controlsOverflow)
+            let artworkSize = layout.hasSeparateControls ? min(proxy.size.width, proxy.size.height)
+                : NowPlayingArtworkPage.artworkSide(layout: layout, textScale: informationFontSize / 20,
+                                                   controlsOverflow: controlsOverflow)
             Color.clear
                 .frame(width: artworkSize, height: artworkSize)
                 .onGeometryChange(for: CGRect.self) {
                     $0.frame(in: .named(NowPlayingPortraitCoordinateSpace.name))
                 } action: { onFrameChange($0) }
-                .position(x: proxy.size.width / 2, y: layout.pageY(95) + artworkSize / 2)
+                .position(x: proxy.size.width / 2,
+                          y: layout.hasSeparateControls ? proxy.size.height / 2 : layout.pageY(95) + artworkSize / 2)
+                .task(id: ArtworkPrefetchKey(urls: visualsActive ? player.adjacentArtworkURLs : [], size: artworkSize, scale: displayScale)) {
+                    guard visualsActive else { return }
+                    guard let provider = services?.artwork else { return }
+                    let pixels = Int(artworkSize * displayScale)
+                    guard pixels > 0 else { return }
+                    let requests = player.adjacentArtworkURLs.map {
+                        PlayerArtworkRequest(url: $0, pixelWidth: pixels, pixelHeight: pixels)
+                    }
+                    await provider.prefetch(requests)
+                }
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)

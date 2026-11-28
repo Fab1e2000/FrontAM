@@ -192,6 +192,7 @@ struct NowPlayingLyricsPage: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
         }
+        .scrollEdgeEffectHidden(presentation == .landscape, for: .all)
         .scrollIndicators(.hidden)
         .contentMargins(.top, sharedSongHeaderInset, for: .scrollContent)
         .contentMargins(.bottom, bottomInset, for: .scrollContent)

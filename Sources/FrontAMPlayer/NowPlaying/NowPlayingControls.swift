@@ -100,15 +100,16 @@ struct NowPlayingProgressControl: View {
 
     private var referenceLayout: some View {
         GeometryReader { proxy in
+            let timeOffset: CGFloat = 10.5 * (layout.hasSeparateControls ? 1 : layout.verticalScale)
             ZStack {
             progressSlider(allowsSpatialExpansion: true)
             .frame(width: layout.width(338))
-            .position(x: proxy.size.width / 2, y: 26 - 10.5 * layout.verticalScale)
+            .position(x: proxy.size.width / 2, y: 26 - timeOffset)
 
             timeLabels(allowsSpatialExpansion: true)
             .frame(width: layout.width(337.5), height: timeLineHeight)
             .overlay { progressStatus(allowsSpatialExpansion: true) }
-            .position(x: proxy.size.width / 2, y: 26 + 10.5 * layout.verticalScale + (timeLineHeight - 18) / 2)
+            .position(x: proxy.size.width / 2, y: 26 + timeOffset + (timeLineHeight - 18) / 2)
             }
         }
         .frame(height: timeLineHeight + 34)

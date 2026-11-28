@@ -21,6 +21,7 @@ struct AppleMusicLocalLyricsView: View {
     var onInterfaceInteraction: (() -> Void)? = nil
     var onUserInteractionChange: ((Bool) -> Void)? = nil
 
+    @Environment(\.nowPlayingLayout) private var layout
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @ScaledMetric(relativeTo: .title) private var scaledFontSize = AppleMusicLyricsTypographyProfile.iOS26_6.primaryFontSize
@@ -68,7 +69,8 @@ struct AppleMusicLocalLyricsView: View {
     var body: some View {
         NativeLyricsScrollContent(
             lyrics: lyrics, activeID: activeID, bottomOverlayHeight: bottomOverlayHeight,
-            topOverlayHeight: topOverlayHeight, isActive: isActive, isPageVisible: isPageVisible,
+            topOverlayHeight: topOverlayHeight, hasSeparateControls: layout.hasSeparateControls,
+            isActive: isActive, isPageVisible: isPageVisible,
             isPlaying: isPlaying,
             isScrubbing: isScrubbing,
             timelineAnchor: timelineAnchor,
@@ -91,6 +93,7 @@ private struct NativeLyricsScrollContent: UIViewRepresentable {
     let activeID: Int?
     let bottomOverlayHeight: CGFloat
     let topOverlayHeight: CGFloat
+    let hasSeparateControls: Bool
     let isActive: Bool
     let isPageVisible: Bool
     var isPlaying: Bool = true
@@ -267,6 +270,11 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         let scrubbingChanged = previous?.isScrubbing != value.isScrubbing
         let geometryChanged = previous?.topOverlayHeight != value.topOverlayHeight
             || previous?.bottomOverlayHeight != value.bottomOverlayHeight
+            || previous?.hasSeparateControls != value.hasSeparateControls
+        if previous?.hasSeparateControls != value.hasSeparateControls {
+            topEdgeEffect.isHidden = value.hasSeparateControls
+            bottomEdgeEffect.isHidden = value.hasSeparateControls
+        }
         let translationChanged = hasAppliedLyricsInput && !replaced
             && renderedShowsTranslation != value.showsTranslation
         input = value
@@ -804,6 +812,11 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         let shownVisible = max(bottom - input.topOverlayHeight, 1)
         let lineHeight = LyricsFontMetrics.boldLineHeight(size: input.fontSize)
         let height = rowHeight ?? activeRowHeight(for: activeID) ?? lineHeight
+        if input.hasSeparateControls {
+            let centeredTop = max(0, (shownVisible - height) / 2)
+            let readableTop = min(centeredTop, LyricsViewportFade.topFadeHeight)
+            return input.topOverlayHeight + max(readableTop, shownVisible * 0.4 - height / 2)
+        }
         let preferredOffset = effectiveHeight * (motion.selectedLineTopRelativePercent / 100) - lineHeight / 2
         return input.topOverlayHeight + min(max(preferredOffset, shownVisible * 0.08),
                                             max(shownVisible * 0.08, shownVisible * 0.84 - height))

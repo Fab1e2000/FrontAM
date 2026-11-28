@@ -15,22 +15,19 @@ struct ReferenceNowPlayingLayout {
     var horizontalScale: CGFloat { contentSize.width / 402 }
     var verticalScale: CGFloat { contentSize.height / 778 }
     var artworkSide: CGFloat {
-        if hasSeparateControls {
-            return max(0, min(contentSize.width - 64, informationCenterY - contentY(95) - 40))
-        }
         return min(width(338), max(170, contentY(490) - contentY(112) - 22))
     }
 
-    var informationCenterY: CGFloat {
-        hasSeparateControls ? contentSize.height - 43 : contentY(501)
+    var informationCenterY: CGFloat { contentY(501) }
+
+    // Portrait controls express their coordinates relative to a 32-point inset.
+    init(columnWidth: CGFloat, height: CGFloat) {
+        contentSize = CGSize(width: columnWidth + 64, height: height)
+        hasSeparateControls = true
     }
 
-    // The existing components use a 32-point horizontal inset on both sides.
-    func fittingPlayerColumns(horizontalInset: CGFloat, spacing: CGFloat) -> Self {
-        guard contentSize.width > contentSize.height else { return self }
-        let columnWidth = (contentSize.width - 2 * horizontalInset - spacing) / 2
-        return Self(contentSize: CGSize(width: columnWidth + 2 * horizontalInset, height: contentSize.height),
-                    hasSeparateControls: true)
+    init(contentSize: CGSize = CGSize(width: 402, height: 778)) {
+        self.contentSize = contentSize
     }
 
     func width(_ value: CGFloat) -> CGFloat { value * horizontalScale }
@@ -43,6 +40,20 @@ struct ReferenceNowPlayingLayout {
         contentY(screenY) - (contentSize.height - 3 - NowPlayingBottomControls.overlayHeight)
     }
     func x(_ screenX: CGFloat) -> CGFloat { width(screenX) - 32 }
+}
+
+struct NowPlayingColumns {
+    let inset: CGFloat = 8
+    let spacing: CGFloat = 30
+    let contentWidth: CGFloat
+    let controlsWidth: CGFloat
+
+    init?(size: CGSize) {
+        guard size.width > size.height else { return nil }
+        let available = max(0, size.width - 2 * inset)
+        contentWidth = max(0, min(size.height - 38, available * 0.46))
+        controlsWidth = max(0, available - spacing - contentWidth)
+    }
 }
 
 enum NowPlayingDismissalHandleLayout {

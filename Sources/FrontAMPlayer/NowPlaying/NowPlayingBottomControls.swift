@@ -16,9 +16,7 @@ struct NowPlayingBottomControls: View {
     let page: NowPlayingPage
     let onPageTap: (NowPlayingPage) -> Void
     let hasLyrics: Bool
-    let showsLyricsUtilities: Bool
-    let hasLyricsTranslations: Bool
-    let hasLyricsRomanizations: Bool
+    let onImportLyrics: (() -> Void)?
     let isInterfaceHidden: Bool
 
     var body: some View {
@@ -26,6 +24,8 @@ struct NowPlayingBottomControls: View {
             ScrollView {
                 stackedControls
             }
+            .scrollEdgeEffectHidden(true, for: .all)
+            .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .defaultScrollAnchor(.center, for: .alignment)
         } else if dynamicTypeSize.isAccessibilitySize {
@@ -36,7 +36,21 @@ struct NowPlayingBottomControls: View {
     }
 
     private var stackedControls: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: layout.hasSeparateControls ? 6 : 12) {
+            if layout.hasSeparateControls {
+                HStack(spacing: 8) {
+                    NowPlayingTrackSwipe(song: song) { track, _ in
+                        Text(track.title)
+                            .font(.title.bold())
+                            .lineLimit(2, reservesSpace: false)
+                            .fixedSize(horizontal: false, vertical: true)
+                    } artist: { track, interactive in
+                        NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 22, fontSize: 17)
+                    }
+                    NowPlayingSongActions(track: song, onImportLyrics: onImportLyrics)
+                        .fixedSize()
+                }
+            }
             interfaceLayer(.progress) {
                 NowPlayingProgressControl(song: song)
             }
@@ -51,7 +65,7 @@ struct NowPlayingBottomControls: View {
             interfaceLayer(.pageSelector) {
                 NowPlayingPageSelector(page: page, onPageTap: onPageTap, hasLyrics: hasLyrics)
             }
-            .frame(height: 62)
+            .frame(height: layout.hasSeparateControls ? 50 : 62)
         }
         .fixedSize(horizontal: false, vertical: true)
     }
