@@ -178,11 +178,7 @@ public struct HomeQuickActionCardLabel: View {
                         .id(sourceID)
                 ), sources: sources, sourceID: sourceID, cornerRadius: DesignTokens.Radius.heroCard)
                 .overlay {
-                    if hasVisibleArtwork {
-                        LinearGradient(colors: [.clear, .black.opacity(0.6)], startPoint: .center, endPoint: .bottom)
-                    } else {
-                        Color(.secondarySystemBackground)
-                    }
+                    if !hasVisibleArtwork { Color(.secondarySystemBackground) }
                 }
             }
             .clipShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
@@ -217,7 +213,7 @@ public struct HomeQuickActionCardContent: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Spacer(minLength: textSize.isAccessibilitySize ? 90 : 0)
+            Spacer(minLength: textSize.isAccessibilitySize ? HomeMetrics.heroHeight - DesignTokens.Spacing.heroCardInset : 0)
             Text(item.action.eyebrow)
                 .font(.system(size: eyebrowSize))
                 .foregroundStyle(eyebrowColor)
@@ -245,6 +241,7 @@ public struct HomeQuickActionCardContent: View {
         .multilineTextAlignment(.leading)
         .padding(DesignTokens.Spacing.heroCardInset)
         .frame(width: HomeMetrics.heroWidth, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: textSize.isAccessibilitySize)
         .frame(minHeight: HomeMetrics.heroHeight, alignment: .bottomLeading)
     }
 }
@@ -283,7 +280,7 @@ public struct HomeQuickActionArtwork: View {
     public var body: some View {
         Group {
             if let artwork = item.artwork {
-                HomePlaylistArtwork(artwork: artwork, onVisibleArtworkChange: onVisibleArtworkChange)
+                HomePlaylistArtwork(artwork: artwork, usesGradientBlur: true, onVisibleArtworkChange: onVisibleArtworkChange)
             } else {
                 Color(.secondarySystemFill)
                     .onAppear { onVisibleArtworkChange(false) }

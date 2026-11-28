@@ -2,11 +2,6 @@ import SwiftUI
 import UIKit
 import CoreImage.CIFilterBuiltins
 
-private enum ArtistBackdropFade {
-    static let start: CGFloat = 155.0 / 520
-    static let end: CGFloat = 518.0 / 520
-}
-
 public struct ArtistDetailBackdrop: View {
     public let artwork: Artwork?
     public let theme: ArtistBackdropColor?
@@ -61,8 +56,8 @@ public struct ArtistDetailBackdrop: View {
                     Image(uiImage: fadeMask).resizable()
                 } else {
                     LinearGradient(colors: [.black, .clear],
-                                   startPoint: .init(x: 0.5, y: ArtistBackdropFade.start),
-                                   endPoint: .init(x: 0.5, y: ArtistBackdropFade.end))
+                                   startPoint: .init(x: 0.5, y: ArtworkBackdropFade.start),
+                                   endPoint: .init(x: 0.5, y: ArtworkBackdropFade.end))
                 }
             }
             .scaleEffect(reducesMotion ? 1 : magnification, anchor: .top)
@@ -140,6 +135,10 @@ public struct ArtistBackdropColor: Sendable {
     public let green: Double
     public let blue: Double
 
+    package static func theme(in image: CIImage) -> Self? {
+        theme(from: AlbumArtworkBackdrop.candidates(from: image))
+    }
+
     public static func theme(from candidates: [AlbumArtworkBackdrop.Candidate]) -> Self? {
         // Ignore nearly neutral clusters and accents covering less than 4% of the image.
         let accents = candidates.filter { $0.weight >= 0.04 && $0.chroma >= 0.10 }
@@ -188,18 +187,8 @@ private actor ArtistBackdropPreparer {
         guard pixelSize.width > 0, pixelSize.height > 0, !Task.isCancelled else { return nil }
         if let cachedFadeMask, cachedFadeMask.size == pixelSize { return cachedFadeMask.image }
 
-        let gradient = CIFilter.smoothLinearGradient()
-        gradient.point0 = CGPoint(x: 0, y: pixelSize.height * (1 - ArtistBackdropFade.end))
-        gradient.point1 = CGPoint(x: 0, y: pixelSize.height * (1 - ArtistBackdropFade.start))
-        gradient.color0 = .black
-        gradient.color1 = .white
-
-        let dither = CIFilter.dither()
-        dither.inputImage = gradient.outputImage
-        dither.intensity = 0.01
-
         let alpha = CIFilter.maskToAlpha()
-        alpha.inputImage = dither.outputImage
+        alpha.inputImage = ArtworkBackdropFade.mask(height: pixelSize.height)
         guard let output = alpha.outputImage,
               let rendered = context.createCGImage(output, from: CGRect(origin: .zero, size: pixelSize)) else { return nil }
         let image = UIImage(cgImage: rendered)
@@ -208,82 +197,18 @@ private actor ArtistBackdropPreparer {
     }
 
     func theme(at url: URL) -> ArtistBackdropColor? {
-        CIImage(contentsOf: url).flatMap { ArtistBackdropColor.theme(from: AlbumArtworkBackdrop.candidates(from: $0)) }
+        CIImage(contentsOf: url).flatMap(ArtistBackdropColor.theme(in:))
     }
 
     func theme(in image: UIImage?) -> ArtistBackdropColor? {
-        image?.cgImage.flatMap { ArtistBackdropColor.theme(from: AlbumArtworkBackdrop.candidates(from: CIImage(cgImage: $0))) }
+        image?.cgImage.flatMap { ArtistBackdropColor.theme(in: CIImage(cgImage: $0)) }
     }
 
     func prepare(_ image: UIImage, request: ArtistBackdropRequest, color: ArtistBackdropColor?) -> PreparedArtistBackdrop? {
         let width = request.width, displayScale = request.scale
         guard width > 0, !Task.isCancelled else { return nil }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = displayScale
-        format.opaque = true
-        let scale = max(width / image.size.width, 400 / image.size.height)
-        let rect = CGRect(x: (width - image.size.width * scale) / 2, y: 0,
-                          width: image.size.width * scale, height: image.size.height * scale)
-        let source = UIGraphicsImageRenderer(size: CGSize(width: width, height: 400), format: format).image { context in
-            image.draw(in: rect)
-            if rect.maxY < 400 {
-                context.cgContext.saveGState()
-                context.cgContext.clip(to: CGRect(x: 0, y: rect.maxY, width: width, height: 400 - rect.maxY))
-                context.cgContext.translateBy(x: 0, y: rect.maxY * 2)
-                context.cgContext.scaleBy(x: 1, y: -1)
-                image.draw(in: rect)
-                context.cgContext.restoreGState()
-            }
-        }
-        let extended = UIGraphicsImageRenderer(size: CGSize(width: width, height: 520), format: format).image { context in
-            source.draw(at: .zero)
-            context.cgContext.saveGState()
-            context.cgContext.clip(to: CGRect(x: 0, y: 400, width: width, height: 120))
-            context.cgContext.translateBy(x: 0, y: 800)
-            context.cgContext.scaleBy(x: 1, y: -1)
-            source.draw(at: .zero)
-            context.cgContext.restoreGState()
-        }
-        guard let cgImage = extended.cgImage else { return nil }
-        let input = CIImage(cgImage: cgImage)
-        guard let output = layeredBlur(input, scale: displayScale),
-              let rendered = artworkContext.createCGImage(output, from: input.extent) else { return nil }
-        guard !Task.isCancelled else { return nil }
-        return PreparedArtistBackdrop(
-            image: UIImage(cgImage: rendered, scale: displayScale, orientation: .up),
-            color: color, request: request
-        )
-    }
-
-    private func layeredBlur(_ image: CIImage, scale: CGFloat) -> CIImage? {
-        func ramp(from start: CGFloat, to end: CGFloat) -> CIImage? {
-            let gradient = CIFilter.smoothLinearGradient()
-            gradient.point0 = CGPoint(x: 0, y: image.extent.maxY - start * scale)
-            gradient.point1 = CGPoint(x: 0, y: image.extent.maxY - end * scale)
-            gradient.color0 = .black
-            gradient.color1 = .white
-            return gradient.outputImage
-        }
-        func blend(_ background: CIImage, toward foreground: CIImage, mask: CIImage) -> CIImage {
-            foreground.applyingFilter("CIBlendWithMask", parameters: [
-                kCIInputBackgroundImageKey: background, kCIInputMaskImageKey: mask
-            ])
-        }
-        let extended = image.clampedToExtent()
-        func blurred(radius: CGFloat) -> CIImage {
-            extended.applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: radius * scale])
-                .cropped(to: image.extent)
-        }
-
-        guard let depth = ramp(from: 337, to: 390),
-              let transition = ramp(from: 304, to: 348) else { return nil }
-        let blurredLayer = blend(blurred(radius: 3), toward: blurred(radius: 10), mask: depth)
-        let dimmedLayer = blurredLayer.applyingFilter("CIColorMatrix", parameters: [
-            "inputRVector": CIVector(x: 0.94, y: 0, z: 0, w: 0),
-            "inputGVector": CIVector(x: 0, y: 0.94, z: 0, w: 0),
-            "inputBVector": CIVector(x: 0, y: 0, z: 0.94, w: 0)
-        ])
-        let background = blend(blurredLayer, toward: dimmedLayer, mask: depth)
-        return blend(image, toward: background, mask: transition).cropped(to: image.extent)
+        guard let rendered = ArtworkGradientBlur.render(image, width: width, coverHeight: 400, height: 520,
+                                                        scale: displayScale, context: artworkContext) else { return nil }
+        return PreparedArtistBackdrop(image: rendered, color: color, request: request)
     }
 }

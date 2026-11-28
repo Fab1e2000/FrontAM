@@ -1,3 +1,4 @@
+import CoreImage
 import UIKit
 import XCTest
 @testable import FrontAMCore
@@ -11,6 +12,38 @@ final class ArtworkTests: XCTestCase {
         let count = 2
         XCTAssertEqual(String(localized: "已添加\(count)首歌曲", bundle: chinese), "已添加2首歌曲")
         XCTAssertEqual(String(localized: "已添加\(count)首歌曲", bundle: english), "Songs added: 2")
+    }
+
+    func testGradientBlurKeepsCoverDetailAndSoftensTheCaptionArea() throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let coverSize = CGSize(width: 248, height: 248)
+        let stripes = UIGraphicsImageRenderer(size: coverSize, format: format).image { renderer in
+            UIColor.black.setFill()
+            renderer.fill(CGRect(origin: .zero, size: coverSize))
+            UIColor.white.setFill()
+            for x in stride(from: 0, to: 248, by: 8) {
+                renderer.fill(CGRect(x: x, y: 0, width: 4, height: 248))
+            }
+        }
+        let context = CIContext()
+        let rendered = try XCTUnwrap(ArtworkGradientBlur.render(stripes, width: 248, coverHeight: 248,
+                                                                height: 330, scale: 1, context: context)?.cgImage)
+        let image = CIImage(cgImage: rendered)
+        func stripeContrast(atDepth depth: Int) -> Int {
+            var row = [UInt8](repeating: 0, count: 8 * 4)
+            let bounds = CGRect(x: 120, y: rendered.height - 1 - depth, width: 8, height: 1)
+            context.render(image, toBitmap: &row, rowBytes: row.count, bounds: bounds,
+                           format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            return abs(Int(row[2 * 4]) - Int(row[6 * 4]))
+        }
+        let top = stripeContrast(atDepth: 100)
+        let transition = stripeContrast(atDepth: 204)
+        let caption = stripeContrast(atDepth: 285)
+        XCTAssertGreaterThan(top, 245)
+        XCTAssertGreaterThan(top, transition)
+        XCTAssertGreaterThan(transition, caption)
+        XCTAssertLessThan(caption, 10)
     }
 
     func testSRGBAndOKLabReferencePoints() {

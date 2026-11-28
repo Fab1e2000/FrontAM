@@ -5,12 +5,13 @@ import CoreImage
 
 public struct HomePlaylistArtwork: View {
     public let artwork: Artwork
+    var usesGradientBlur = false
     public var onVisibleArtworkChange: (Bool) -> Void = { _ in }
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
     @Environment(\.artworkLoadAction) private var artworkLoader
     @State private var rendered: HomePlaylistArtworkRenderer.Images?
-    @Environment(\.artworkLoadAction) private var loadArtwork
+    @State private var inlineBackdrop: (source: Image, image: UIImage)?
     @State private var resolvedURL: URL?
     private var url: URL? { if case .file(let url) = artwork { url } else { resolvedURL } }
     private var hasVisibleArtwork: Bool {
@@ -26,13 +27,32 @@ public struct HomePlaylistArtwork: View {
 
     public var body: some View {
         ZStack(alignment: .top) {
-            if let rendered {
-                ZStack(alignment: .top) {
-                    Image(uiImage: rendered.background).resizable()
-                    Color.black.opacity(0.2)
-                    Image(uiImage: rendered.cover).resizable()
+            if usesGradientBlur, case .image(let image) = artwork {
+                if let inlineBackdrop, inlineBackdrop.source == image {
+                    themedCover(inlineBackdrop.image)
+                } else {
+                    image.resizable().scaledToFill()
                         .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroWidth)
-                        .mask(LinearGradient(gradient: Self.fade, startPoint: .top, endPoint: .bottom))
+                        .clipped()
+                        .task(id: image) {
+                            let renderer = ImageRenderer(content: image)
+                            guard let source = renderer.uiImage,
+                                  let prepared = await HomePlaylistArtworkRenderer.shared.quickActionBackdrop(source, scale: displayScale),
+                                  !Task.isCancelled else { return }
+                            inlineBackdrop = (image, prepared)
+                        }
+                }
+            } else if let rendered {
+                ZStack(alignment: .top) {
+                    if usesGradientBlur {
+                        themedCover(rendered.background)
+                    } else {
+                        Image(uiImage: rendered.background).resizable()
+                        Color.black.opacity(0.2)
+                        Image(uiImage: rendered.cover).resizable()
+                            .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroWidth)
+                            .mask(LinearGradient(gradient: Self.fade, startPoint: .top, endPoint: .bottom))
+                    }
                 }
                 .transition(.opacity)
             } else {
@@ -45,13 +65,15 @@ public struct HomePlaylistArtwork: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hasVisibleArtwork)
-        .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroHeight)
+        .frame(width: HomeMetrics.heroWidth, height: usesGradientBlur ? nil : HomeMetrics.heroHeight)
+        .frame(minHeight: HomeMetrics.heroHeight, alignment: .top)
+        .background { if usesGradientBlur { Color.black } }
         .clipped()
         .onChange(of: hasVisibleArtwork, initial: true) { _, visible in
             onVisibleArtworkChange(visible)
         }
         .task(id: artwork.loadID) {
-            await loadArtwork.resolveDeferred(artwork.loadID, reuseRegisteredURL: false) {
+            await artworkLoader.resolveDeferred(artwork.loadID, reuseRegisteredURL: false) {
                 resolvedURL = $0
             }
         }
@@ -59,10 +81,16 @@ public struct HomePlaylistArtwork: View {
             guard let url else { return }
             let pixels = FrontAMArtworkSize.pixelSize(HomeMetrics.heroWidth * displayScale)
             guard let image = await artworkLoader.provider.load(url, pixels: pixels), !Task.isCancelled else { return }
-            guard let result = await HomePlaylistArtworkRenderer.shared.render(image, key: url.absoluteString, scale: displayScale),
+            guard let result = await HomePlaylistArtworkRenderer.shared.render(image, key: url.absoluteString, scale: displayScale, usesGradientBlur: usesGradientBlur),
                   !Task.isCancelled else { return }
             rendered = result
         }
+    }
+
+    private func themedCover(_ image: UIImage) -> some View {
+        // A taller Dynamic Type caption extends the theme at the bottom while preserving the cover's proportions.
+        Image(uiImage: image).resizable(capInsets: EdgeInsets(top: HomeMetrics.heroHeight - 1, leading: 0,
+                                                               bottom: 0, trailing: 0))
     }
 }
 
@@ -74,9 +102,28 @@ actor HomePlaylistArtworkRenderer {
 
     init() { cache.totalCostLimit = 24 * 1_024 * 1_024 }
 
-    func render(_ image: UIImage, key: String, scale: CGFloat) -> Images? {
-        let cacheKey = "\(key):\(scale)" as NSString
+    func quickActionBackdrop(_ image: UIImage, scale: CGFloat) -> UIImage? {
+        let theme = CIImage(image: image).flatMap(ArtistBackdropColor.theme(in:))
+        return ArtworkGradientBlur.render(image, width: HomeMetrics.heroWidth, coverHeight: HomeMetrics.heroWidth,
+                                          height: HomeMetrics.heroHeight, scale: scale, context: context,
+                                          fadingTo: theme ?? .init(red: 0, green: 0, blue: 0))
+    }
+
+    func render(_ image: UIImage, key: String, scale: CGFloat, usesGradientBlur: Bool = false) -> Images? {
+        let cacheKey = "\(key):\(scale):\(usesGradientBlur)" as NSString
         if let background = cache.object(forKey: cacheKey) { return Images(cover: image, background: background) }
+        let background: UIImage?
+        if usesGradientBlur {
+            background = quickActionBackdrop(image, scale: scale)
+        } else {
+            background = playlistBackdrop(image, scale: scale)
+        }
+        guard let background, let pixels = background.cgImage else { return nil }
+        cache.setObject(background, forKey: cacheKey, cost: pixels.bytesPerRow * pixels.height)
+        return Images(cover: image, background: background)
+    }
+
+    private func playlistBackdrop(_ image: UIImage, scale: CGFloat) -> UIImage? {
         guard !Task.isCancelled, let source = image.cgImage,
               let band = source.cropping(to: CGRect(x: 0, y: CGFloat(source.height) * 0.91,
                                                     width: CGFloat(source.width), height: CGFloat(source.height) * 0.09)) else { return nil }
@@ -98,8 +145,6 @@ actor HomePlaylistArtworkRenderer {
             .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 7 * scale])
             .cropped(to: input.extent)
         guard !Task.isCancelled, let output = context.createCGImage(blurred, from: input.extent) else { return nil }
-        let background = UIImage(cgImage: output, scale: scale, orientation: .up)
-        cache.setObject(background, forKey: cacheKey, cost: output.bytesPerRow * output.height)
-        return Images(cover: image, background: background)
+        return UIImage(cgImage: output, scale: scale, orientation: .up)
     }
 }
