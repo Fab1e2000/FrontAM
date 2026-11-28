@@ -18,6 +18,8 @@ The package manifest requires SwiftPM tools 6.2 or newer. Use Xcode with an iOS 
 - **Browsing and navigation** uses `FrontAMCore`, `FrontAMNavigation` and `FrontAMPages`. Link `FrontAMPages` for the complete MIT line. Its target graph contains Apple frameworks and the other two browsing modules.
 - **Playback** uses `FrontAMPlayer` for the full-screen player and `FrontAMPopup` for the mini-player. The popup depends on the player and the vendored LNPopup packages. Link the umbrella product once to the app target when using both lines.
 
+On iPhone, the full-screen player places artwork, lyrics or the queue on the left and playback controls on the right when the available space is wider than it is tall. Rotating back to portrait keeps the current track and selected page. The library also resizes its pinned and recently added cards when the available width changes. These layout changes are in the source tree after version `0.1.1`.
+
 ## Add FrontAM to an app
 
 In Xcode, add the package repository `https://github.com/Fab1e2000/FrontAM.git` (starting from `0.1.1`) and choose the product that matches your app. In a Swift package manifest:

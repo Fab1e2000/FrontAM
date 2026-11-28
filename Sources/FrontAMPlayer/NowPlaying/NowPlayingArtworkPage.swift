@@ -138,8 +138,10 @@ struct NowPlayingArtworkPage: View {
                 let artistWidth = layout.width(215)
                 let slotLeft = layout.x(145.5) - titleWidth / 2
                 let slotWidth = max(actionsLeft - slotLeft, titleWidth)
-                let titleCenterY = layout.pageY(488.833) - 39.5 * (textScale - 1) - controlsOverflow
-                let artistCenterY = layout.pageY(512.5) - 13 * (textScale - 1) - controlsOverflow
+                let informationY = layout.informationCenterY - NowPlayingDismissalHandleLayout.height
+                let lineScale = layout.hasSeparateControls ? 1 : layout.verticalScale
+                let titleCenterY = informationY - 12.167 * lineScale - 39.5 * (textScale - 1) - controlsOverflow
+                let artistCenterY = informationY + 11.5 * lineScale - 13 * (textScale - 1) - controlsOverflow
                 let slotTop = titleCenterY - (27 * textScale) / 2 - 6
                 let slotBottom = artistCenterY + max((26 * textScale) / 2 + 6, 22)
                 let slotHeight = max(slotBottom - slotTop, 1)
@@ -180,7 +182,7 @@ struct NowPlayingArtworkPage: View {
                     .fixedSize()
                     .frame(width: 92.25, height: 44, alignment: .trailing)
                     .contentShape(.rect)
-                    .position(x: layout.x(329.875), y: layout.pageY(501) - extraInformationHeight / 2 - controlsOverflow)
+                    .position(x: layout.x(329.875), y: informationY - extraInformationHeight / 2 - controlsOverflow)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
             .task(id: ArtworkPrefetchKey(urls: visualsActive ? player.adjacentArtworkURLs : [], size: artworkSize, scale: displayScale)) {

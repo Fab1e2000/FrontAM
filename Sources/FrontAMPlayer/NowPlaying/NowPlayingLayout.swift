@@ -11,13 +11,34 @@ final class NowPlayingGeometry {
 
 struct ReferenceNowPlayingLayout {
     var contentSize = CGSize(width: 402, height: 778)
+    var hasSeparateControls = false
     var horizontalScale: CGFloat { contentSize.width / 402 }
     var verticalScale: CGFloat { contentSize.height / 778 }
-    var artworkSide: CGFloat { min(width(338), max(170, contentY(490) - contentY(112) - 22)) }
+    var artworkSide: CGFloat {
+        if hasSeparateControls {
+            return max(0, min(contentSize.width - 64, informationCenterY - contentY(95) - 40))
+        }
+        return min(width(338), max(170, contentY(490) - contentY(112) - 22))
+    }
+
+    var informationCenterY: CGFloat {
+        hasSeparateControls ? contentSize.height - 43 : contentY(501)
+    }
+
+    // The existing components use a 32-point horizontal inset on both sides.
+    func fittingPlayerColumns(horizontalInset: CGFloat, spacing: CGFloat) -> Self {
+        guard contentSize.width > contentSize.height else { return self }
+        let columnWidth = (contentSize.width - 2 * horizontalInset - spacing) / 2
+        return Self(contentSize: CGSize(width: columnWidth + 2 * horizontalInset, height: contentSize.height),
+                    hasSeparateControls: true)
+    }
 
     func width(_ value: CGFloat) -> CGFloat { value * horizontalScale }
     func contentY(_ screenY: CGFloat) -> CGFloat { (screenY - 62) * verticalScale }
     func pageY(_ screenY: CGFloat) -> CGFloat { contentY(screenY) - 22 }
+    func visiblePageHeight(_ height: CGFloat, topExtension: CGFloat = 0) -> CGFloat {
+        hasSeparateControls ? height : min(height, max(0, pageY(557) + topExtension))
+    }
     func controlsY(_ screenY: CGFloat) -> CGFloat {
         contentY(screenY) - (contentSize.height - 3 - NowPlayingBottomControls.overlayHeight)
     }

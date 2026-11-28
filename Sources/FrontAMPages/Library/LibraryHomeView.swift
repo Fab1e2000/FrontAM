@@ -266,7 +266,7 @@ private struct RecentlyAddedCollection: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UICollectionView {
-        let layout = UICollectionViewFlowLayout()
+        let layout = LibraryShelfFlowLayout()
         layout.minimumInteritemSpacing = Metrics.spacing
         layout.minimumLineSpacing = Metrics.rowSpacing
         let view = UICollectionView(frame: .zero, collectionViewLayout: layout)

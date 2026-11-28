@@ -22,29 +22,38 @@ struct NowPlayingBottomControls: View {
     let isInterfaceHidden: Bool
 
     var body: some View {
-        if dynamicTypeSize.isAccessibilitySize {
-            VStack(spacing: 12) {
-                interfaceLayer(.progress) {
-                    NowPlayingProgressControl(song: song)
-                }
-                interfaceLayer(.transport) {
-                    NowPlayingTransportControls()
-                }
-                .frame(height: 82)
-                interfaceLayer(.volume) {
-                    NowPlayingVolumeControl(isInterfaceHidden: isInterfaceHidden)
-                }
-                .frame(height: 52)
-                interfaceLayer(.pageSelector) {
-                    NowPlayingPageSelector(page: page, onPageTap: onPageTap, hasLyrics: hasLyrics)
-                }
-                .frame(height: 62)
+        if layout.hasSeparateControls {
+            ScrollView {
+                stackedControls
             }
-            .padding(.top, max(0, layout.controlsY(571) - 26))
-            .fixedSize(horizontal: false, vertical: true)
+            .scrollBounceBehavior(.basedOnSize)
+            .defaultScrollAnchor(.center, for: .alignment)
+        } else if dynamicTypeSize.isAccessibilitySize {
+            stackedControls.padding(.top, max(0, layout.controlsY(571) - 26))
         } else {
             referenceLayout
         }
+    }
+
+    private var stackedControls: some View {
+        VStack(spacing: 12) {
+            interfaceLayer(.progress) {
+                NowPlayingProgressControl(song: song)
+            }
+            interfaceLayer(.transport) {
+                NowPlayingTransportControls()
+            }
+            .frame(height: 82)
+            interfaceLayer(.volume) {
+                NowPlayingVolumeControl(isInterfaceHidden: isInterfaceHidden)
+            }
+            .frame(height: 52)
+            interfaceLayer(.pageSelector) {
+                NowPlayingPageSelector(page: page, onPageTap: onPageTap, hasLyrics: hasLyrics)
+            }
+            .frame(height: 62)
+        }
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var referenceLayout: some View {

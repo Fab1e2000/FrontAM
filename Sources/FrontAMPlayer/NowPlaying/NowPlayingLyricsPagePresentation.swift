@@ -43,7 +43,7 @@ struct NowPlayingPagePresentation: ViewModifier {
             let anchor = UnitPoint(x: 0.5, y: (layout.pageY(319.3) + topExtension) / proxy.size.height)
             Color.clear
                 .frame(width: proxy.size.width,
-                       height: clipsAboveControls ? min(proxy.size.height, max(0, layout.pageY(557) + topExtension)) : proxy.size.height)
+                       height: clipsAboveControls ? layout.visiblePageHeight(proxy.size.height, topExtension: topExtension) : proxy.size.height)
                 .overlay(alignment: .top) {
                     content
                         .scaleEffect(isVisible ? 1 : hiddenScale, anchor: anchor)

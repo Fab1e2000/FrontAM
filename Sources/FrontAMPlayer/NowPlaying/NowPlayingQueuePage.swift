@@ -39,7 +39,7 @@ struct NowPlayingQueuePage: View {
     }
 
     static func bottomContentInset(layout: ReferenceNowPlayingLayout, controlsOverflow: CGFloat) -> CGFloat {
-        max(0, layout.contentSize.height - 3 - layout.contentY(554)) + controlsOverflow
+        layout.hasSeparateControls ? 0 : max(0, layout.contentSize.height - 3 - layout.contentY(554)) + controlsOverflow
     }
 }
 

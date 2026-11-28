@@ -239,7 +239,8 @@ struct NowPlayingLyricsPage: View {
     }
 
     private var appleMusicBottomOverlayHeight: CGFloat {
-        switch presentation {
+        if layout.hasSeparateControls { return bottomOverlayExtension }
+        return switch presentation {
         case .portrait:
             max(0, layout.contentSize.height - 3 - layout.contentY(557))
                 + bottomOverlayExtension + controlsOverflow

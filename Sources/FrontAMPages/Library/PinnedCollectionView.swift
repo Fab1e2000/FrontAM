@@ -12,7 +12,7 @@ public struct PinnedCollectionView: UIViewRepresentable {
     public func makeCoordinator() -> Coordinator { Coordinator() }
 
     public func makeUIView(context: Context) -> UICollectionView {
-        let layout = UICollectionViewFlowLayout()
+        let layout = LibraryShelfFlowLayout()
         layout.minimumInteritemSpacing = Metrics.spacing
         layout.minimumLineSpacing = Metrics.rowSpacing
         let view = UICollectionView(frame: .zero, collectionViewLayout: layout)

@@ -71,6 +71,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     var body: some View {
         GeometryReader { geometry in
             let layout = ReferenceNowPlayingLayout(contentSize: geometry.size)
+                .fittingPlayerColumns(horizontalInset: portraitHorizontalPadding, spacing: 24)
             ZStack {
                 PlaybackLinkedBackdrop(
                     artworkURL: player.currentTrack?.coverURL,
@@ -78,7 +79,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     onFrameChange: { geometryState.backdropFrame = $0 }
                 )
                 if let song = player.currentTrack {
-                    portraitContent(for: song, layout: layout,
+                    playerContent(for: song, layout: layout,
                                     lyricsBottomExtension: geometry.safeAreaInsets.bottom + 3,
                                     screenTop: -geometry.safeAreaInsets.top - NowPlayingDismissalHandleLayout.height)
                 } else {
@@ -87,7 +88,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             }
             .compositingGroup()
             .environment(\.nowPlayingLayout, layout)
-            .environment(\.nowPlayingControlsOverflow, textSize.isAccessibilitySize
+            .environment(\.nowPlayingControlsOverflow, textSize.isAccessibilitySize && !layout.hasSeparateControls
                          ? max(0, controlsHeight - NowPlayingBottomControls.overlayHeight) : 0)
         }
         .coordinateSpace(.named(NowPlayingContentCoordinateSpace.name))
@@ -149,16 +150,19 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         if let onDismiss { onDismiss() } else { dismiss() }
     }
 
-    private func portraitContent(for song: PlayerTrack, layout: ReferenceNowPlayingLayout,
+    private func playerContent(for song: PlayerTrack, layout: ReferenceNowPlayingLayout,
                                  lyricsBottomExtension: CGFloat, screenTop: CGFloat) -> some View {
         VStack(spacing: 0) {
             dismissalHandle(layout: layout)
                 .zIndex(1)
 
+            let columnWidth = layout.hasSeparateControls ? layout.contentSize.width - 2 * portraitHorizontalPadding : nil
             pageContent(for: song, lyricsBottomExtension: lyricsBottomExtension, screenTop: screenTop)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay(alignment: .bottom) {
+                .frame(width: columnWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .overlay(alignment: layout.hasSeparateControls ? .trailing : .bottom) {
                     portraitPlayerControlsLayer(for: song)
+                        .frame(width: columnWidth)
                 }
         }
         .padding(.horizontal, portraitHorizontalPadding)
@@ -876,7 +880,7 @@ private struct QueueArtworkScrollMask: ViewModifier {
                     : (matchesQueueArtwork ? artworkTransitionScreenTop ?? 0 : -overflow)
                 let bottomInset = NowPlayingQueuePage.bottomContentInset(layout: layout, controlsOverflow: controlsOverflow)
                 let bottom = clipsQueue || matchesQueueArtwork
-                    ? max(0, min(geometry.size.height - bottomInset, layout.pageY(557)))
+                    ? layout.visiblePageHeight(max(0, geometry.size.height - bottomInset))
                     : geometry.size.height + overflow
                 let topFade = isQueue && clipsQueue && !startsAboveScreen
                     ? min(24, max(0, -offset.points), bottom) : 0
