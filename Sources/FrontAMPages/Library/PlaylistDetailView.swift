@@ -250,7 +250,7 @@ public struct PlaylistDetailView: View {
                 }
             }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
                 .frame(width: Self.coverSize, height: Self.coverSize)
-                .shadow(color: .black.opacity(0.06), radius: 12, y: 6)
+                .detailCoverShadow(on: pageBackground)
                 .padding(.top, Self.coverTopInset)
                 .padding(.bottom, 22)
                 .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))

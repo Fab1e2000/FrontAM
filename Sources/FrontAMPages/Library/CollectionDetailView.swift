@@ -4,6 +4,14 @@ import SwiftUI
 import UIKit
 
 extension View {
+    func detailCoverShadow(on pageBackground: Color) -> some View {
+        background {
+            RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover)
+                .fill(pageBackground)
+                .shadow(color: .black.opacity(0.14), radius: 10, y: 2)
+        }
+    }
+
     public func detailLoadingMask(awaitingDetail: Bool, pageColor: Color) -> some View {
         modifier(DetailLoadingMask(awaitingDetail: awaitingDetail, pageColor: pageColor))
     }
@@ -383,7 +391,7 @@ private struct CollectionDetailContent: View {
                         contentID: matchingPreview?.contentID ?? detail.route.map { String(describing: $0) },
                         previewArtwork: matchingPreview?.artwork,
                         cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: detail.kind == .album)
-                .shadow(color: .black.opacity(0.22), radius: 18, y: 10)
+                .detailCoverShadow(on: pageBackground)
         }
     }
 
