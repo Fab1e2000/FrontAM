@@ -61,12 +61,8 @@ struct NowPlayingArtworkPage: View {
 
                 ZStack {
                     if showsArtwork {
-                        ArtworkImage(
-                            url: song.coverURL,
-                            contentID: song.id,
-                            artworkLoadID: song.artworkLoadID,
-                            cornerRadius: 12
-                        )
+                        ArtworkImage(url: song.coverURL, contentID: song.id, artworkLoadID: song.artworkLoadID, cornerRadius: 12)
+                            .modifier(HandoffCover(mix: player.visualHandoff, outgoingURL: song.coverURL, decodeSize: nil))
                         .frame(
                             width: displayedArtworkSize,
                             height: displayedArtworkSize

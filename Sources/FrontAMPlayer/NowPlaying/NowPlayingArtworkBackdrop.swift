@@ -4,6 +4,7 @@ import UIKit
 struct NowPlayingArtworkBackdrop: View {
     let artworkURL: URL?
     var trackID: String? = nil
+    var transitionEnd: TimeInterval?
     var isPlaying: Bool = true
     var ignoresSafeArea = true
     var onFrameChange: ((CGRect) -> Void)? = nil
@@ -21,6 +22,7 @@ struct NowPlayingArtworkBackdrop: View {
     init(
         artworkURL: URL?,
         trackID: String? = nil,
+        transitionEnd: TimeInterval? = nil,
         isPlaying: Bool = true,
         ignoresSafeArea: Bool = true,
         onFrameChange: ((CGRect) -> Void)? = nil,
@@ -28,6 +30,7 @@ struct NowPlayingArtworkBackdrop: View {
     ) {
         self.artworkURL = artworkURL
         self.trackID = trackID
+        self.transitionEnd = transitionEnd
         self.isPlaying = isPlaying
         _renderedTrackID = State(initialValue: trackID)
         self.ignoresSafeArea = ignoresSafeArea
@@ -69,7 +72,7 @@ struct NowPlayingArtworkBackdrop: View {
                     .transition(.opacity)
                 }
             }
-            .animation(crossfadesTracks && hasDisplayedPalette ? .easeInOut(duration: 0.6) : nil,
+            .animation(crossfadesTracks && hasDisplayedPalette ? .easeInOut(duration: transitionEnd.map { max(0, $0 - ProcessInfo.processInfo.systemUptime) } ?? 0.6) : nil,
                        value: palette)
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()

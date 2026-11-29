@@ -224,8 +224,13 @@ private struct NowPlayingProgressSliderView: View {
                 TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animatesLive)) { _ in
                     let displayProgress = interaction.displayProgress(live: anchor.elapsed())
                     let fraction = maximum > 0 ? CGFloat(displayProgress / maximum) : 0
+                    let displayed = player.visualHandoff.flatMap { handoff -> CGFloat? in
+                        guard !interaction.isPressed, interaction.scrubbingProgress == nil else { return nil }
+                        let weight = handoff.interval.handoffWeight(at: ProcessInfo.processInfo.systemUptime)
+                        return fraction + (CGFloat(handoff.destinationFraction) - fraction) * CGFloat(weight)
+                    } ?? fraction
                     NowPlayingCapsuleTrack(
-                        fraction: fraction,
+                        fraction: displayed,
                         baseWidth: proxy.size.width,
                         isPressed: interaction.isPressed,
                         allowsSpatialExpansion: allowsSpatialExpansion,

@@ -26,9 +26,9 @@ struct NowPlayingPortraitArtwork: View {
     var body: some View {
         Group {
             if clipsToQueueEdges {
-                NowPlayingQueueArtworkSurface(artwork: image)
+                NowPlayingQueueArtworkSurface(artwork: image, mix: player.visualHandoff)
             } else {
-                image
+                image.modifier(HandoffCover(mix: player.visualHandoff, outgoingURL: song.coverURL, decodeSize: decodeSize))
             }
         }
         .geometryGroup()

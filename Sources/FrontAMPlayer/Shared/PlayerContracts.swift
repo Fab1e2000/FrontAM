@@ -143,6 +143,9 @@ public struct PlayerTimelineAnchor: Equatable, Sendable {
     }
 }
 
+/// A scheduled visual transition between the two audible tracks, in system uptime.
+public typealias PlayerVisualHandoff = (track: PlayerTrack, interval: Range<TimeInterval>, destinationFraction: Double)
+
 @MainActor public protocol PlayerPlaybackSource: AnyObject, Observable {
     var tracks: [PlayerTrack] { get }
     var currentTrack: PlayerTrack? { get }
@@ -154,6 +157,7 @@ public struct PlayerTimelineAnchor: Equatable, Sendable {
     var duration: Double { get }
     var progress: Double { get }
     var timelineAnchor: PlayerTimelineAnchor { get }
+    var visualHandoff: PlayerVisualHandoff? { get }
     var isCrossfadeEnabled: Bool { get }
     var isShuffled: Bool { get }
     var repeatMode: PlayerRepeatMode { get }
@@ -186,6 +190,7 @@ public struct PlayerTimelineAnchor: Equatable, Sendable {
 }
 
 public extension PlayerPlaybackSource {
+    var visualHandoff: PlayerVisualHandoff? { nil }
     var playbackGeneration: UInt64 { 0 }
     var playbackHistory: [PlayerHistoryEntry] { [] }
     func playFromHistory(_ eventID: UUID) {}
@@ -214,6 +219,7 @@ public extension PlayerPlaybackSource {
     public var currentTrackTransitionKey: String {
         "\(currentTrack?.id ?? ""):\(currentQueueIndex):\(playbackGeneration)"
     }
+    var visualHandoff: PlayerVisualHandoff? { source.visualHandoff }
     public var isLoading: Bool { source.isLoading }
     public var issue: String? { source.issue }
     public var duration: Double { source.duration }

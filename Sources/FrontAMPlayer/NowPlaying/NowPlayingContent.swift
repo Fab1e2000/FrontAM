@@ -751,9 +751,11 @@ private struct PlaybackLinkedBackdrop: View {
     let onFrameChange: (CGRect) -> Void
 
     var body: some View {
+        let mix = player.visualHandoff
         NowPlayingArtworkBackdrop(
-            artworkURL: artworkURL,
-            trackID: trackID,
+            artworkURL: mix.map { $0.track.coverURL } ?? artworkURL,
+            trackID: mix?.track.id ?? trackID,
+            transitionEnd: mix?.interval.upperBound,
             isPlaying: player.isPlaying,
             onFrameChange: onFrameChange,
             onPaletteChange: { geometry.palette = $0 }
