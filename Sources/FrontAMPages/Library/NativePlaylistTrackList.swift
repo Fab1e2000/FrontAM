@@ -172,6 +172,7 @@ public enum CollectionTrackUI {
             let lines = [song.title, song.artist, song.album]
             let size = MenuPreviewCard.size(for: lines, compatibleWith: traits)
             let host = UIHostingController(rootView: MenuPreviewCard(artwork: song.artwork, lines: lines)
+                .menuPreviewAppearance(ColorScheme(traits.userInterfaceStyle) ?? .light)
                 .frame(width: size.width, height: size.height))
             host.traitOverrides.preferredContentSizeCategory = traits.preferredContentSizeCategory
             host.safeAreaRegions = []

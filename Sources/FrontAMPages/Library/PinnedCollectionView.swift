@@ -337,6 +337,7 @@ public struct PinnedCollectionView: UIViewRepresentable {
                 let content = MenuPreviewCard(artwork: item.artwork, lines: item.previewLines,
                                              artistAvatar: item.artistAvatar, artistIdentity: item.pinnedArtistIdentity)
                     .libraryHostedAppearance(environment)
+                    .menuPreviewAppearance(environment.colorScheme)
                     .frame(width: size.width, height: size.height)
                 let preview = UIHostingController(rootView: content)
                 preview.traitOverrides.preferredContentSizeCategory = traits.preferredContentSizeCategory

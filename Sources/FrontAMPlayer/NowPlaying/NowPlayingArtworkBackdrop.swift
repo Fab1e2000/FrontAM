@@ -9,6 +9,7 @@ struct NowPlayingArtworkBackdrop: View {
     var onFrameChange: ((CGRect) -> Void)? = nil
     var onPaletteChange: ((NowPlayingBackdropPalette?) -> Void)? = nil
 
+    @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(PlayerServices.self) private var services: PlayerServices?
     @Environment(\.scenePhase) private var scenePhase
@@ -72,6 +73,7 @@ struct NowPlayingArtworkBackdrop: View {
                        value: palette)
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
+            .background { if let geometry { PlayerMenuAnchor(location: geometry.backdropAnchor) } }
             .onGeometryChange(for: CGRect.self) {
                 $0.frame(in: .named(NowPlayingContentCoordinateSpace.name))
             } action: {

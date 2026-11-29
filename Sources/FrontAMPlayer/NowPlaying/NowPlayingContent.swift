@@ -108,6 +108,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
         .environment(\.playerVisualsActive, visualsActive)
+        .environment(geometryState)
         .environment(progressInteraction)
         .task(id: artworkPreparationIDs) {
             for identity in Set(artworkPreparationIDs) { services?.artwork.prepare(identity) }
@@ -743,6 +744,7 @@ final class QueueHeaderOffset {
 }
 
 private struct PlaybackLinkedBackdrop: View {
+    @Environment(NowPlayingGeometry.self) private var geometry
     @Environment(PlayerState.self) private var player
     let artworkURL: URL?
     let trackID: String?
@@ -753,7 +755,8 @@ private struct PlaybackLinkedBackdrop: View {
             artworkURL: artworkURL,
             trackID: trackID,
             isPlaying: player.isPlaying,
-            onFrameChange: onFrameChange
+            onFrameChange: onFrameChange,
+            onPaletteChange: { geometry.palette = $0 }
         )
     }
 }

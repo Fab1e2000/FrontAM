@@ -35,11 +35,12 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     @ObservationIgnored public var mode: UINavigationItem.LargeTitleDisplayMode
     @ObservationIgnored public let isRoot: Bool
     public private(set) var colorScheme: ColorScheme?
+    private(set) var navigationBarScheme: ColorScheme?
     @ObservationIgnored private var search: UISearchController?
     @ObservationIgnored private var query: Binding<String>?
     @ObservationIgnored private var searchPrompt = ""
     @ObservationIgnored private var searchPage: FrontAMSearchPresentation?
-    @ObservationIgnored var onColorSchemeChange: (ColorScheme?) -> Void = { _ in }
+    @ObservationIgnored var onColorSchemeChange: (FrontAMNavigationChrome) -> Void = { _ in }
 
     public init(isRoot: Bool, title: String, mode: UINavigationItem.LargeTitleDisplayMode) {
         self.isRoot = isRoot
@@ -55,11 +56,15 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         item.navigationBarMinimization.safeAreaAdjustment = .disabled
     }
     public func setColorScheme(_ scheme: ColorScheme?) {
+        setColorScheme(scheme, navigationBar: scheme)
+    }
+    package func setColorScheme(_ scheme: ColorScheme?, navigationBar: ColorScheme?) {
         colorScheme = scheme
+        navigationBarScheme = navigationBar
         controller?.overrideUserInterfaceStyle = scheme.map { UIUserInterfaceStyle($0) } ?? .unspecified
         guard let controller, let navigation = controller.navigationController,
               navigation.topViewController === controller else { return }
-        onColorSchemeChange(scheme)
+        onColorSchemeChange(self)
     }
     public func setBackdrop(color: UIColor?, colorScheme: ColorScheme?) {
         controller?.view.backgroundColor = color ?? .systemBackground

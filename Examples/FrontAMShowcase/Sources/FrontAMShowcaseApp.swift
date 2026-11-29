@@ -121,7 +121,7 @@ private struct ShowcaseRoot: View {
                          },
                          updateNavigationAppearance: { style in
                              navigation.navigationController?.navigationBar.overrideUserInterfaceStyle =
-                                 navigation.colorScheme.map { $0 == .dark ? .dark : .light } ?? style
+                                 navigation.navigationBarColorScheme.map { $0 == .dark ? .dark : .light } ?? style
                          })
         }
     }

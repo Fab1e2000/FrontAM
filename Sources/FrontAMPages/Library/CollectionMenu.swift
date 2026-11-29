@@ -686,6 +686,7 @@ private struct SongContextMenu: ViewModifier {
     @Environment(\.openLibraryRoute) private var openLibraryRoute
     @Environment(\.frontAMViewEvent) private var viewEvent
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.colorScheme) private var scheme
 
     func body(content: Content) -> some View {
         let lines = [song.title, song.artist, song.album]
@@ -695,6 +696,7 @@ private struct SongContextMenu: ViewModifier {
             let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
             let size = MenuPreviewCard.size(for: lines, compatibleWith: traits)
             MenuPreviewCard(artwork: song.artwork, lines: lines)
+                .menuPreviewAppearance(scheme)
                 .dynamicTypeSize(textSize)
                 .frame(width: size.width, height: size.height)
         }

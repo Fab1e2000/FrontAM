@@ -8,6 +8,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
     static let historyRowHeight: CGFloat = 56
     static let historyHeaderHeight: CGFloat = 44
     private static let historyBottomInset: CGFloat = 12
+    @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
     @Environment(PlayerActions.self) private var actions
     @Environment(PlayerState.self) private var player
     @Environment(\.playerVisualsActive) private var visualsActive
@@ -1081,6 +1082,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     .environment(latest.player)
                     .environment(latest.actions)
                     .environment(latest.services)
+                    .environment(latest.geometry)
                     .environment(\.playerVisualsActive, latest.visualsActive)
                 }
                 .margins(.horizontal, inset)
@@ -1111,6 +1113,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     .environment(latest.player)
                     .environment(latest.actions)
                     .environment(latest.services)
+                    .environment(latest.geometry)
                     .listRowSeparator(.hidden)
                 }
                 .margins(.leading, inset)
@@ -1133,6 +1136,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     .environment(latest.player)
                     .environment(latest.actions)
                     .environment(latest.services)
+                    .environment(latest.geometry)
                     .listRowSeparator(.hidden)
                 }
                 .margins(.horizontal, inset)

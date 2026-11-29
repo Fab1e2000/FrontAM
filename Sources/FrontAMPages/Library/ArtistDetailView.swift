@@ -60,16 +60,25 @@ public struct ArtistDetailView: View {
     public var collectRelease: ((LibraryShelfItem) -> Void)?
     public var retry: ((String) -> Void)?
     @Environment(\.collectionMenuActions) private var actions
-    @Environment(\.libraryNavigationChrome) private var chrome
     @Environment(\.dynamicTypeSize) private var textSize
     @ScaledMetric(relativeTo: .largeTitle) private var nameSize = 34.0
     @ScaledMetric(relativeTo: .subheadline) private var captionSize = 14.0
     @ScaledMetric(relativeTo: .callout) private var releaseTitleSize = 16.0
     @ScaledMetric(relativeTo: .title3) private var headingSize = 20.0
+    @Environment(\.libraryNavigationChrome) private var chrome
     @State private var biography = false
+    @State private var shade: CGFloat = 96
+    @State private var menuCenter: CGPoint?
+    @State private var headerMenuScheme: ColorScheme?
     @State private var artworkBackground: (artwork: Artwork?, color: ArtistBackdropColor?)?
     private var identity: String { detail.id.isEmpty ? detail.name : detail.id }
     public var body: some View {
+        let fill = pageBackground.fill(shade: shade)
+        let color = fill.resolve(in: EnvironmentValues())
+        let scheme = AlbumArtworkBackdrop.colorScheme(linearRed: Double(color.linearRed),
+                                                      green: Double(color.linearGreen), blue: Double(color.linearBlue))
+        let barScheme = headerMenuScheme ?? scheme
+        let barInk: Color = barScheme == .dark ? .white : .black
         ScrollView {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
@@ -170,19 +179,41 @@ public struct ArtistDetailView: View {
                     guard detail.artwork == artwork else { return }
                     artworkBackground = (artwork, color)
                 }
+                .menuBackground(at: menuCenter, over: fill)
             }
         }
-        .modifier(ArtistPageShade(background: pageBackground))
         .ignoresSafeArea(edges: .top).scrollEdgeEffectHidden(true, for: .top).foregroundStyle(.white)
-        .toolbarColorScheme(.dark, for: .navigationBar, .tabBar)
         .libraryTitleDisplayMode(.inline)
-        .onAppear { chrome?.setColorScheme(.dark) }
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
-                if let url = detail.shareURL { ShareLink(item: url) { Image(systemName: "square.and.arrow.up").foregroundStyle(.white) } }
-                Menu { Button(detail.isFavorite ? pageText("取消喜爱") : pageText("喜爱"), systemImage: detail.isFavorite ? "star.fill" : "star", action: favorite) } label: { Image(systemName: "ellipsis").foregroundStyle(.white) }
+                if let url = detail.shareURL {
+                    ShareLink(item: url) { Image(systemName: "square.and.arrow.up").foregroundStyle(barInk) }
+                }
+                Menu {
+                    Button(detail.isFavorite ? pageText("取消喜爱") : pageText("喜爱"),
+                           systemImage: detail.isFavorite ? "star.fill" : "star", action: favorite)
+                } label: {
+                    Image(systemName: "ellipsis").foregroundStyle(barInk)
+                        .onGeometryChange(for: CGPoint.self) {
+                            let frame = $0.frame(in: .global)
+                            return CGPoint(x: frame.midX, y: frame.midY)
+                        } action: { menuCenter = $0 }
+                }
+                .accessibilityLabel(pageText("更多"))
             }
         }
+        .onPreferenceChange(ArtistToolbarScheme.self) { headerMenuScheme = $0 }
+        .environment(\.colorScheme, scheme)
+        .toolbarColorScheme(barScheme, for: .navigationBar)
+        .toolbarColorScheme(scheme, for: .tabBar)
+        .onChange(of: [scheme, barScheme], initial: true) { _, _ in
+            chrome?.setColorScheme(scheme, navigationBar: barScheme)
+        }
+        .onScrollGeometryChange(for: Int.self) {
+            let raw = max(44, 96 - max(0, $0.contentOffset.y + $0.contentInsets.top - 192) * 0.047)
+            return Int((raw * 2).rounded())
+        } action: { _, quantized in shade = CGFloat(quantized) / 2 }
+        .background { fill.ignoresSafeArea() }
         .sheet(isPresented: $biography) {
             NavigationStack { ScrollView { Text(detail.biography).frame(maxWidth: .infinity, alignment: .leading).padding(20) }.navigationTitle(detail.name).toolbar { ToolbarItem(placement: .confirmationAction) { Button(pageText("完成")) { biography = false } } } }.presentationDetents([.large])
         }
@@ -261,26 +292,6 @@ public enum ArtistPageBackground {
         case .unavailable: Color(red: shade / 255, green: (shade - 1) / 255, blue: (shade - 2) / 255)
         case .ready(let color): color.dimmed(by: shade / 96)
         }
-    }
-}
-
-private struct ArtistPageShade: ViewModifier {
-    let background: ArtistPageBackground
-    @State private var shade: CGFloat = 96
-
-    func body(content: Content) -> some View {
-        content
-            .onScrollGeometryChange(for: Int.self) {
-                let raw = max(44, 96 - max(0, $0.contentOffset.y + $0.contentInsets.top - 192) * 0.047)
-                return Int((raw * 2).rounded())
-            } action: { _, quantized in
-                let value = CGFloat(quantized) / 2
-                if shade != value { shade = value }
-            }
-            .background {
-                background.fill(shade: shade)
-                    .ignoresSafeArea()
-            }
     }
 }
 

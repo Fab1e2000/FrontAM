@@ -25,6 +25,24 @@ struct NowPlayingBackdropPalette: Hashable, Sendable {
     let swatches: [Swatch]
     let seed: UInt64
 
+    /// Use the shaded mesh colors at rest so the slow mesh drift does not change an open menu.
+    func menuScheme(at point: CGPoint) -> ColorScheme {
+        let x = min(max(point.x, 0), 1) * CGFloat(Self.columns - 1)
+        let y = min(max(point.y, 0), 1) * CGFloat(Self.rows - 1)
+        let column = min(Int(x), Self.columns - 2)
+        let row = min(Int(y), Self.rows - 2)
+        func rgb(_ column: Int, _ row: Int) -> SIMD3<Double> {
+            let swatch = swatches[row * Self.columns + column]
+            return SIMD3(Double(swatch.red), Double(swatch.green), Double(swatch.blue))
+        }
+        let dx = Double(x) - Double(column)
+        let dy = Double(y) - Double(row)
+        let top = rgb(column, row) * (1 - dx) + rgb(column + 1, row) * dx
+        let bottom = rgb(column, row + 1) * (1 - dx) + rgb(column + 1, row + 1) * dx
+        let color = top * (1 - dy) + bottom * dy
+        return AlbumArtworkBackdrop(red: color.x, green: color.y, blue: color.z).colorScheme
+    }
+
     static let fallback = NowPlayingBackdropPalette(
         swatches: [0.20, 0.16, 0.11].flatMap { level in
             Array(repeating: Swatch(red: level, green: level, blue: level * 1.04), count: columns)

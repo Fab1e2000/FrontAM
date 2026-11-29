@@ -134,6 +134,7 @@ private final class NativeContextMenuView: UIView, UIContextMenuInteractionDeleg
         self.preview = preview
         self.previewSize = previewSize
         self.environment = environment
+        overrideUserInterfaceStyle = UIUserInterfaceStyle(environment.colorScheme)
         self.commit = commit
         self.tapAction = tap
         hosted.configuration = UIHostingConfiguration { content }.margins(.all, 0)
@@ -232,12 +233,14 @@ private final class NativeContextMenuView: UIView, UIContextMenuInteractionDeleg
                                 configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
         guard let identity else { return nil }
         let revision = revision
+        let sourceEnvironment = environment
         let configuration = UIContextMenuConfiguration(identifier: revision.uuidString as NSString) { [weak self] in
             guard let self, self.identity == identity, self.revision == revision else { return nil }
             let content = self.preview()
-                .libraryHostedAppearance(self.environment)
+                .libraryHostedAppearance(sourceEnvironment)
+                .menuPreviewAppearance(sourceEnvironment.colorScheme)
             let traits = self.traitCollection.modifyingTraits {
-                $0.preferredContentSizeCategory = UIContentSizeCategory(self.environment.dynamicTypeSize)
+                $0.preferredContentSizeCategory = UIContentSizeCategory(sourceEnvironment.dynamicTypeSize)
             }
             let preview = UIHostingController(rootView: AnyView(content))
             preview.traitOverrides.preferredContentSizeCategory = traits.preferredContentSizeCategory
@@ -257,7 +260,7 @@ private final class NativeContextMenuView: UIView, UIContextMenuInteractionDeleg
         guard identity != nil, configuration.identifier as? String == revision.uuidString,
               hosted.window != nil else { return nil }
         let parameters = UIPreviewParameters()
-        parameters.backgroundColor = .systemBackground
+        parameters.backgroundColor = UIColor.systemBackground.resolvedColor(with: traitCollection)
         parameters.visiblePath = UIBezierPath(roundedRect: hosted.bounds, cornerRadius: 12)
         return UITargetedPreview(view: hosted, parameters: parameters)
     }

@@ -1,4 +1,5 @@
 // Direct source port from MeloX (GPL-3.0), b8bc60f.
+import FrontAMCore
 import SwiftUI
 import UIKit
 
@@ -182,6 +183,8 @@ struct NowPlayingQueueModeControls: View {
 }
 
 struct NowPlayingQueueRow: View {
+    @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
+    @State private var source = PlayerMenuAnchor.Location()
     private let readSong: @MainActor () -> PlayerTrack
     var showsMenu = true
     let onPlay: () -> Void
@@ -202,7 +205,18 @@ struct NowPlayingQueueRow: View {
         let song = readSong()
         if showsMenu {
             SongMenuHost(track: song, play: onPlay) { configuration in
-                row(for: song).contextMenu { ReferenceSongMenuContents(configuration: configuration) }
+                row(for: song)
+                    .background { PlayerMenuAnchor(location: source) }
+                    .contextMenu {
+                        ReferenceSongMenuContents(configuration: configuration)
+                    } preview: {
+                        let scheme = geometry?.menuScheme(at: source.view) ?? .dark
+                        label(for: song, isPreview: true)
+                            .padding(8)
+                            .frame(width: source.view?.bounds.width)
+                            .background(Color(uiColor: .systemBackground))
+                            .menuPreviewAppearance(scheme)
+                    }
             }
         } else {
             row(for: song)
@@ -211,29 +225,32 @@ struct NowPlayingQueueRow: View {
 
     private func row(for song: PlayerTrack) -> some View {
         Button(action: onPlay) {
-            HStack(spacing: 12) {
-                NowPlayingQueueArtworkSurface(artwork: ArtworkImage(
-                    url: song.coverURL,
-                    contentID: song.id,
-                    artworkLoadID: song.artworkLoadID,
-                    cornerRadius: 6, decodeSize: CGSize(width: 48, height: 48)
-                ))
-                .frame(width: 48, height: 48)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(song.title)
-                        .font(.body)
-                        .nowPlayingPrimary()
-                        .lineLimit(1)
-
-                    NowPlayingVibrantLabel(text: song.artists, fontSize: 13)
-                }
-
-                Spacer(minLength: 4)
-            }
-            .contentShape(.rect)
+            label(for: song, isPreview: false)
         }
         .buttonStyle(.plain)
+    }
+
+    private func label(for song: PlayerTrack, isPreview: Bool) -> some View {
+        HStack(spacing: 12) {
+            NowPlayingQueueArtworkSurface(artwork: ArtworkImage(
+                url: song.coverURL, contentID: song.id, artworkLoadID: song.artworkLoadID,
+                cornerRadius: 6, decodeSize: CGSize(width: 48, height: 48)
+            ))
+            .frame(width: 48, height: 48)
+
+            VStack(alignment: .leading, spacing: 2) {
+                let title = Text(song.title).font(.body).lineLimit(1)
+                if isPreview {
+                    title.foregroundStyle(.primary)
+                    Text(song.artists).font(.system(size: 13)).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    title.nowPlayingPrimary()
+                    NowPlayingVibrantLabel(text: song.artists, fontSize: 13)
+                }
+            }
+            Spacer(minLength: 4)
+        }
+        .contentShape(.rect)
     }
 }
 

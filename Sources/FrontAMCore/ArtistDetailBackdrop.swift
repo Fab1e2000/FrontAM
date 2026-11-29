@@ -5,6 +5,8 @@ import CoreImage.CIFilterBuiltins
 public struct ArtistDetailBackdrop: View {
     public let artwork: Artwork?
     public let theme: ArtistBackdropColor?
+    private var menuCenter: CGPoint?
+    private var pageFill: Color = .black
     public let onBackgroundReady: (ArtistBackdropColor?) -> Void
     @State private var shown: (artwork: Artwork?, backdrop: PreparedArtistBackdrop)?
     @State private var fadeMask: UIImage?
@@ -38,11 +40,10 @@ public struct ArtistDetailBackdrop: View {
             let pull = max(0, y)
             let magnification = 1 + pull / 500
 
+            let displayed = ready ?? (shown?.backdrop.request == request && shown?.artwork == artwork ? shown?.backdrop : nil)
             ZStack(alignment: .top) {
-                if let ready {
-                    Image(uiImage: ready.image).resizable()
-                } else if let shown, shown.backdrop.request == request, shown.artwork == artwork {
-                    Image(uiImage: shown.backdrop.image).resizable()
+                if let displayed {
+                    Image(uiImage: displayed.image).resizable()
                 } else if let theme {
                     LinearGradient(colors: [theme.dimmed(by: 1.4), theme.dimmed(by: 1)],
                                    startPoint: .top, endPoint: .bottom)
@@ -58,6 +59,21 @@ public struct ArtistDetailBackdrop: View {
                     LinearGradient(colors: [.black, .clear],
                                    startPoint: .init(x: 0.5, y: ArtworkBackdropFade.start),
                                    endPoint: .init(x: 0.5, y: ArtworkBackdropFade.end))
+                }
+            }
+            .overlay {
+                if let menuCenter, let samples = displayed?.menuSamples {
+                    GeometryReader { header in
+                        let frame = header.frame(in: .global)
+                        if frame.contains(menuCenter) {
+                            let point = CGPoint(x: (menuCenter.x - frame.minX) / frame.width,
+                                                y: (menuCenter.y - frame.minY) / frame.height)
+                            let fade = min(max((point.y - ArtworkBackdropFade.start) / (ArtworkBackdropFade.end - ArtworkBackdropFade.start), 0), 1)
+                            let mask = 1 - fade * fade * (3 - 2 * fade)
+                            Color.clear.preference(key: ArtistToolbarScheme.self,
+                                value: samples.scheme(at: point, opacity: mask * (1 - imageProgress), over: pageFill))
+                        }
+                    }
                 }
             }
             .scaleEffect(reducesMotion ? 1 : magnification, anchor: .top)
@@ -107,6 +123,13 @@ public struct ArtistDetailBackdrop: View {
         } else if !Task.isCancelled {
             onBackgroundReady(nil)
         }
+    }
+
+    package func menuBackground(at center: CGPoint?, over fill: Color) -> Self {
+        var view = self
+        view.menuCenter = center
+        view.pageFill = fill
+        return view
     }
 
     public init(artwork: Artwork?,
@@ -165,7 +188,49 @@ public struct ArtistBackdropColor: Sendable {
     }
 }
 
+package struct ArtistToolbarScheme: PreferenceKey {
+    package static let defaultValue: ColorScheme? = nil
+    package static func reduce(value: inout ColorScheme?, nextValue: () -> ColorScheme?) {
+        if let next = nextValue() { value = next }
+    }
+}
+
+/// Each tile averages a button-sized region of the already cropped and blurred header.
+private struct ArtistMenuSamples: Sendable {
+    private static let columns = 10, rows = 13
+    private let pixels: [UInt8]
+
+    init?(image: CGImage) {
+        let columns = Self.columns, rows = Self.rows
+        var bytes = [UInt8](repeating: 0, count: columns * rows * 4)
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let rendered = bytes.withUnsafeMutableBytes { buffer in
+            guard let context = CGContext(data: buffer.baseAddress, width: columns, height: rows,
+                bitsPerComponent: 8, bytesPerRow: 4 * columns, space: space,
+                bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.interpolationQuality = .high
+            context.draw(image, in: CGRect(x: 0, y: 0, width: columns, height: rows))
+            return true
+        }
+        guard rendered else { return nil }
+        pixels = bytes
+    }
+
+    func scheme(at point: CGPoint, opacity: CGFloat, over fill: Color) -> ColorScheme {
+        let columns = Self.columns, rows = Self.rows
+        let x = min(columns - 1, max(0, Int(point.x * CGFloat(columns))))
+        let y = min(rows - 1, max(0, Int(point.y * CGFloat(rows))))
+        let i = 4 * (y * columns + x)
+        let color = Color(.sRGB, red: Double(pixels[i]) / 255, green: Double(pixels[i + 1]) / 255,
+                          blue: Double(pixels[i + 2]) / 255)
+        let mixed = fill.mix(with: color, by: opacity).resolve(in: EnvironmentValues())
+        return AlbumArtworkBackdrop.colorScheme(linearRed: Double(mixed.linearRed),
+                                                green: Double(mixed.linearGreen), blue: Double(mixed.linearBlue))
+    }
+}
+
 private final class PreparedArtistBackdrop: Sendable {
+    let menuSamples: ArtistMenuSamples?
     let image: UIImage
     let color: ArtistBackdropColor?
 
@@ -174,6 +239,7 @@ private final class PreparedArtistBackdrop: Sendable {
     init(image: UIImage, color: ArtistBackdropColor?, request: ArtistBackdropRequest) {
         self.request = request
         self.image = image
+        self.menuSamples = image.cgImage.flatMap(ArtistMenuSamples.init)
         self.color = color
     }
 }

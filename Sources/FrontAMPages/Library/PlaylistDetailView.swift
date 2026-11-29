@@ -235,6 +235,7 @@ public struct PlaylistDetailView: View {
                         Label(pageText("更多"), systemImage: "ellipsis")
                     }
                     .menuOrder(.fixed)
+                    .environment(\.colorScheme, scheme)
                 }
             }
         }

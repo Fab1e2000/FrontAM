@@ -11,6 +11,10 @@ public struct AlbumArtworkBackdrop: Codable, Equatable, Sendable {
     private static let imageContext = CIContext()
     public var colorScheme: ColorScheme {
         let (r, g, b) = linearRGB
+        return Self.colorScheme(linearRed: r, green: g, blue: b)
+    }
+
+    package static func colorScheme(linearRed r: Double, green g: Double, blue b: Double) -> ColorScheme {
         let okL = ArtworkColorSpace.linearToOKLab(r: r, g: g, b: b, cubeRoot: cbrt).l
         return okL <= 0.65 ? .dark : .light
     }

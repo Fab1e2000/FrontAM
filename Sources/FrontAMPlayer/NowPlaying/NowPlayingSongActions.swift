@@ -19,7 +19,18 @@ struct NowPlayingSongActions: View {
     }
 }
 
+class PlayerBackdropMenuButton: UIButton {
+    weak var geometry: NowPlayingGeometry?
+
+    override func contextMenuInteraction(_ interaction: UIContextMenuInteraction,
+                                         configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+        overrideUserInterfaceStyle = UIUserInterfaceStyle(geometry?.menuScheme(at: self) ?? .dark)
+        return super.contextMenuInteraction(interaction, configurationForMenuAtLocation: location)
+    }
+}
+
 struct NowPlayingMenuButton: UIViewRepresentable {
+    @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
     var track: PlayerTrack? = nil
     var iconColor: UIColor = NowPlayingVisualHierarchy.primaryUIColor
     @Environment(PlayerActions.self) private var actions
@@ -33,8 +44,8 @@ struct NowPlayingMenuButton: UIViewRepresentable {
 
     func makeCoordinator() -> Coordinator { Coordinator(items: items) }
 
-    func makeUIView(context: Context) -> UIButton {
-        let button = UIButton(type: .system)
+    func makeUIView(context: Context) -> PlayerBackdropMenuButton {
+        let button = PlayerBackdropMenuButton(type: .system)
         button.setImage(
             UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)),
             for: .normal
@@ -52,7 +63,8 @@ struct NowPlayingMenuButton: UIViewRepresentable {
         return button
     }
 
-    func updateUIView(_ button: UIButton, context: Context) {
+    func updateUIView(_ button: PlayerBackdropMenuButton, context: Context) {
+        button.geometry = geometry
         button.tintColor = iconColor
         context.coordinator.items = items
         if context.coordinator.artists.bind(track: track, actions: actions) {
@@ -60,7 +72,7 @@ struct NowPlayingMenuButton: UIViewRepresentable {
         }
     }
 
-    static func dismantleUIView(_ uiView: UIButton, coordinator: Coordinator) {
+    static func dismantleUIView(_ uiView: PlayerBackdropMenuButton, coordinator: Coordinator) {
         coordinator.artists.cancel()
     }
 }

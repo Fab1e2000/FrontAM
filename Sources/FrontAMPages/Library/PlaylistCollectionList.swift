@@ -210,6 +210,7 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
                 let size = MenuPreviewCard.size(for: shelfItem.previewLines, compatibleWith: traits)
                 let preview = UIHostingController(rootView: MenuPreviewCard(artwork: shelfItem.artwork, lines: shelfItem.previewLines)
                     .libraryHostedAppearance(environment)
+                    .menuPreviewAppearance(environment.colorScheme)
                     .frame(width: size.width, height: size.height))
                 preview.traitOverrides.preferredContentSizeCategory = traits.preferredContentSizeCategory
                 preview.safeAreaRegions = []

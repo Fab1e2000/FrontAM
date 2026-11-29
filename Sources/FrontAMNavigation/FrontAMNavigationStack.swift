@@ -8,6 +8,7 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         (navigationController?.topViewController as? FrontAMNavigationPage<Route>)?.route
     }
     public private(set) var colorScheme: ColorScheme?
+    public private(set) var navigationBarColorScheme: ColorScheme?
     public private(set) var displayedChrome: FrontAMNavigationChrome?
     @ObservationIgnored public private(set) weak var navigationController: UINavigationController?
     @ObservationIgnored private var environment = EnvironmentValues()
@@ -114,11 +115,11 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
     }
 
     public func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
-        updateColorScheme((viewController as? FrontAMNavigationPage<Route>)?.chrome.colorScheme)
+        updateColorScheme((viewController as? FrontAMNavigationPage<Route>)?.chrome)
     }
 
     public func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
-        updateColorScheme((viewController as? FrontAMNavigationPage<Route>)?.chrome.colorScheme)
+        updateColorScheme((viewController as? FrontAMNavigationPage<Route>)?.chrome)
         // An interrupted zoom can finish its incoming transition while UIKit is starting the pop.
         // Resolve the displayed page after this navigation callback has unwound.
         Task { @MainActor [weak self, weak navigationController, weak viewController] in
@@ -133,9 +134,11 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         }
     }
 
-    private func updateColorScheme(_ scheme: ColorScheme?) {
-        navigationController?.navigationBar.overrideUserInterfaceStyle = scheme.map { UIUserInterfaceStyle($0) } ?? .unspecified
-        if colorScheme != scheme { colorScheme = scheme }
+    private func updateColorScheme(_ chrome: FrontAMNavigationChrome?) {
+        let barScheme = chrome?.navigationBarScheme
+        navigationController?.navigationBar.overrideUserInterfaceStyle = barScheme.map(UIUserInterfaceStyle.init) ?? .unspecified
+        if navigationBarColorScheme != barScheme { navigationBarColorScheme = barScheme }
+        if colorScheme != chrome?.colorScheme { colorScheme = chrome?.colorScheme }
     }
 }
 

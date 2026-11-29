@@ -114,13 +114,14 @@ private struct TrackSwipeVibrantEdgeModifier: ViewModifier {
 }
 
 private struct NowPlayingArtistMenuButton: UIViewRepresentable {
+    @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
     let track: PlayerTrack
     let lineHeight: CGFloat
     @Environment(PlayerActions.self) private var actions
 
     func makeCoordinator() -> PlayerArtistMenuController { PlayerArtistMenuController() }
 
-    func makeUIView(context: Context) -> UIButton {
+    func makeUIView(context: Context) -> ExpandedHitTestArtistButton {
         let button = ExpandedHitTestArtistButton(type: .system)
         button.contentHorizontalAlignment = .leading
         button.titleLabel?.font = .systemFont(ofSize: 20)
@@ -131,7 +132,8 @@ private struct NowPlayingArtistMenuButton: UIViewRepresentable {
         return button
     }
 
-    func updateUIView(_ button: UIButton, context: Context) {
+    func updateUIView(_ button: ExpandedHitTestArtistButton, context: Context) {
+        button.geometry = geometry
         configure(button, coordinator: context.coordinator)
     }
 
@@ -150,16 +152,16 @@ private struct NowPlayingArtistMenuButton: UIViewRepresentable {
         button.preferredMenuElementOrder = .fixed
     }
 
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIButton, context: Context) -> CGSize? {
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: ExpandedHitTestArtistButton, context: Context) -> CGSize? {
         CGSize(width: proposal.width ?? uiView.intrinsicContentSize.width, height: max(28, lineHeight))
     }
 
-    static func dismantleUIView(_ uiView: UIButton, coordinator: PlayerArtistMenuController) {
+    static func dismantleUIView(_ uiView: ExpandedHitTestArtistButton, coordinator: PlayerArtistMenuController) {
         coordinator.cancel()
     }
 }
 
-private final class ExpandedHitTestArtistButton: UIButton {
+private final class ExpandedHitTestArtistButton: PlayerBackdropMenuButton {
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         let verticalExpansion = max(0, (44 - bounds.height) / 2)
         return bounds.insetBy(dx: 0, dy: -verticalExpansion).contains(point)
