@@ -48,6 +48,7 @@ public struct CollectionDetail {
     public let title: String
     public var subtitle: String?
     public var caption: String?
+    public var albumReleaseDateText: String?
     @ArtworkResource public var artwork: Artwork
     public let tint: Color
     public var albumBackdrop: AlbumArtworkBackdrop? = nil
@@ -71,7 +72,8 @@ public struct CollectionDetail {
                 isFavorite: Bool = false,
                 isPinned: Bool = false,
                 songs: [LibrarySongItem],
-                route: LibraryRoute? = nil) {
+                route: LibraryRoute? = nil,
+                albumReleaseDateText: String? = nil) {
         self.kind = kind
         self.title = title
         self.subtitle = subtitle
@@ -83,6 +85,7 @@ public struct CollectionDetail {
         self.isPinned = isPinned
         self.songs = songs
         self.route = route
+        self.albumReleaseDateText = albumReleaseDateText
     }
 }
 
@@ -206,6 +209,7 @@ private struct CollectionDetailContent: View {
     @Environment(\.closeLibraryDetail) private var closeLibraryDetail
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @ScaledMetric(relativeTo: .subheadline) private var albumFooterFontSize: CGFloat = 15
     @State private var query = ""
     @State private var isConfirmingAlbumDeletion = false
     @State private var favoritesScrollDistance = PlaylistScrollDistance()
@@ -233,8 +237,9 @@ private struct CollectionDetailContent: View {
         )
     }
 
-    private var resolvedSecondaryColor: Color {
-        palette.secondaryColor
+    private var captionColor: Color {
+        if detail.kind == .album { return Color(uiColor: palette.shifted(0.56)) }
+        return palette.secondaryColor
     }
 
     var body: some View {
@@ -272,18 +277,34 @@ private struct CollectionDetailContent: View {
     }
 
     private var nativeAlbumList: some View {
-        NativePlaylistTrackList(songs: detail.songs, title: detail.title,
+        let summary = self.summary
+        return NativePlaylistTrackList(songs: detail.songs, title: detail.title,
             header: AnyView(VStack(spacing: 0) {
                 header
                 CollectionActions(detail: detail, albumBackground: albumBackdrop?.color)
                     .padding(.top, 13.5 + 4.0 / 3).padding(.bottom, 23 + 2.0 / 3)
             }.frame(maxWidth: .infinity)),
-            banner: nil, footer: AnyView(Text(summary).font(.subheadline).foregroundStyle(.primary)
-                .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.top, 20).padding(.bottom, 32)),
+            banner: nil, footer: AnyView(albumFooter(summary: summary)),
             showsAddMusicRow: false, pageColor: UIColor(pageBackground), scheme: colorScheme,
             rowStyle: .trackNumber, headerSeparatorInset: 20,
+            footerContentID: "\(detail.albumReleaseDateText ?? "")\n\(summary)",
             onPlaySong: { _, index in songActions.play(detail.songs, index, detail.title) })
             .ignoresSafeArea(.container, edges: .vertical)
+    }
+
+    private func albumFooter(summary: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if let date = detail.albumReleaseDateText {
+                Text(date).accessibilityIdentifier("album.release-date")
+            }
+            Text(summary)
+        }
+        .font(.system(size: albumFooterFontSize))
+        .foregroundStyle(palette.secondaryColor)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 20)
+        .padding(.top, detail.albumReleaseDateText == nil ? 20 : 17)
+        .padding(.bottom, 32)
     }
 
     private struct CompleteCollectionSearchRequest: Equatable {
@@ -374,7 +395,7 @@ private struct CollectionDetailContent: View {
             if let caption = detail.caption {
                 Text(caption)
                     .font(.caption2.weight(.bold))
-                    .foregroundStyle(resolvedSecondaryColor)
+                    .foregroundStyle(captionColor)
                     .padding(.top, 5 - 2.0 / 3)
             }
         }

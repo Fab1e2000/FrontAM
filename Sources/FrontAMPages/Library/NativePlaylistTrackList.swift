@@ -208,6 +208,7 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
     public let header: AnyView?
     public let banner: AnyView?
     public let footer: AnyView?
+    public let footerContentID: String?
     public let showsAddMusicRow: Bool
     public let pageColor: UIColor
     public let scheme: ColorScheme
@@ -249,6 +250,7 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
                 swipeMode: NativePlaylistSwipeMode = .standard(animateFavoriteRemoval: false),
                 scrollDistance: PlaylistScrollDistance? = nil,
                 pendingPlaybackSongID: String? = nil,
+                footerContentID: String? = nil,
                 onPlaySong: @escaping (LibrarySongItem, Int) -> Void,
                 onAddMusic: (() -> Void)? = nil,
                 onReachedEnd: (() -> Void)? = nil) {
@@ -257,6 +259,7 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
         self.header = header
         self.banner = banner
         self.footer = footer
+        self.footerContentID = footerContentID
         self.showsAddMusicRow = showsAddMusicRow
         self.pageColor = pageColor
         self.scheme = scheme
@@ -500,6 +503,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let previousBanner = self.model?.banner != nil
         let previousAddMusic = self.model?.showsAddMusicRow
         let previousFooter = self.model?.footer != nil
+        let footerContentChanged = self.model?.footerContentID != model.footerContentID
         let previousHeader = self.model?.header != nil
         let previousTitle = self.model?.title
         let sectionsChanged = self.model?.indexedSections != model.indexedSections
@@ -562,7 +566,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let globalAppearanceChanged = schemeChanged || backgroundChanged || environmentChanged
         let albumTitleChanged = model.rowStyle == .trackNumber && previousTitle != model.title
         let albumPlaybackChanged = model.rowStyle == .trackNumber && playbackVisualsChanged
-        guard songsChanged || structureChanged || globalAppearanceChanged || albumTitleChanged || albumPlaybackChanged
+        guard songsChanged || structureChanged || globalAppearanceChanged || albumTitleChanged || albumPlaybackChanged || footerContentChanged
             || (ids.isEmpty && model.footer != nil) else {
             if playbackVisualsChanged { observePlayback() }
             return
@@ -589,12 +593,14 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
 
         var reconfigured: [Item] = []
         let isNewAppearance = oldIDs.isEmpty
+        let reloadsFooter = footerContentChanged && oldIDs.contains(.footer) && model.footer != nil
         if !isNewAppearance {
             if structureChanged || globalAppearanceChanged || albumTitleChanged {
                 if model.header != nil && previousHeader { reconfigured.append(.header) }
                 if model.banner != nil && previousBanner { reconfigured.append(.banner) }
-                if model.footer != nil && previousFooter { reconfigured.append(.footer) }
-            } else if ids.isEmpty, model.footer != nil, previousFooter {
+            }
+            if !reloadsFooter, model.footer != nil, previousFooter,
+               structureChanged || globalAppearanceChanged || albumTitleChanged || ids.isEmpty {
                 reconfigured.append(.footer)
             }
             for id in ids {
@@ -613,12 +619,13 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             }
         }
         let snapshotChanged = sectionsChanged || oldIDs != snapshot.itemIdentifiers
-        guard snapshotChanged || !reconfigured.isEmpty else {
+        guard snapshotChanged || !reconfigured.isEmpty || reloadsFooter else {
             if environmentChanged || playbackVisualsChanged || isNewAppearance { observePlayback() }
             return
         }
         let present = Set(snapshot.itemIdentifiers)
         snapshot.reconfigureItems(reconfigured.filter { present.contains($0) })
+        if reloadsFooter { snapshot.reloadItems([.footer]) }
         let isSmallShrink = !isNewAppearance
             && ids.count < previousSongs.count
             && (previousSongs.count - ids.count) <= 2
