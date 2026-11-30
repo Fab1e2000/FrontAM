@@ -56,6 +56,7 @@ public struct CollectionDetail {
     public var isPinned = false
     public let songs: [LibrarySongItem]
     public var route: LibraryRoute?
+    public var albumArtistRoute: LibraryRoute?
 
     public var isOfflineArtistAlbum: Bool {
         if case .libraryArtistAlbum = route { return true }
@@ -73,7 +74,8 @@ public struct CollectionDetail {
                 isPinned: Bool = false,
                 songs: [LibrarySongItem],
                 route: LibraryRoute? = nil,
-                albumReleaseDateText: String? = nil) {
+                albumReleaseDateText: String? = nil,
+                albumArtistRoute: LibraryRoute? = nil) {
         self.kind = kind
         self.title = title
         self.subtitle = subtitle
@@ -86,6 +88,7 @@ public struct CollectionDetail {
         self.songs = songs
         self.route = route
         self.albumReleaseDateText = albumReleaseDateText
+        self.albumArtistRoute = albumArtistRoute
     }
 }
 
@@ -205,6 +208,7 @@ private struct CollectionDetailContent: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.songMenuActions) private var songActions
     @Environment(\.collectionMenuActions) private var collectionActions
+    @Environment(\.openLibraryRoute) private var openRoute
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closeLibraryDetail) private var closeLibraryDetail
     @Environment(\.dynamicTypeSize) private var textSize
@@ -389,7 +393,7 @@ private struct CollectionDetailContent: View {
                 .accessibilityAddTraits(.isHeader)
             }
             if let subtitle = detail.subtitle {
-                Text(subtitle).font(.title3)
+                headerSubtitle(subtitle)
                     .padding(.top, 4)
             }
             if let caption = detail.caption {
@@ -401,6 +405,21 @@ private struct CollectionDetailContent: View {
         }
         .lineLimit(textSize.isAccessibilitySize ? nil : 2)
         .padding(.horizontal, 20)
+    }
+
+    @ViewBuilder private func headerSubtitle(_ subtitle: String) -> some View {
+        if detail.kind == .album, let route = detail.albumArtistRoute {
+            // Capture the route action from the page before UIKit hosts the album header.
+            let open = openRoute
+            Button {
+                open(route)
+            } label: {
+                Text(subtitle).font(.title3)
+            }
+            .buttonStyle(.plain)
+        } else {
+            Text(subtitle).font(.title3)
+        }
     }
 
     @ViewBuilder private var headerArtwork: some View {
