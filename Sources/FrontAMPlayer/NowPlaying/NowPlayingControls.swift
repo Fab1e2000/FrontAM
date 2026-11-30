@@ -156,7 +156,8 @@ struct NowPlayingProgressControl: View {
     }
 
     private var progressMaximum: TimeInterval {
-        player.duration > 0 ? player.duration : max(song.duration, 1)
+        let duration = player.presentedProgressTimeline.duration
+        return duration > 0 ? duration : max(player.presentedArtworkTrack?.duration ?? song.duration, 1)
     }
 
 }
@@ -214,9 +215,10 @@ private struct NowPlayingProgressSliderView: View {
     let allowsSpatialExpansion: Bool
     @Environment(PlayerState.self) private var player
     @Environment(\.playerVisualsActive) private var visualsActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let anchor = player.timelineAnchor
+        let anchor = player.presentedProgressTimeline
         let animatesLive = anchor.rate > 0 && visualsActive && interaction.scrubbingProgress == nil
 
         GeometryReader { proxy in
@@ -225,9 +227,8 @@ private struct NowPlayingProgressSliderView: View {
                     let displayProgress = interaction.displayProgress(live: anchor.elapsed())
                     let fraction = maximum > 0 ? CGFloat(displayProgress / maximum) : 0
                     let displayed = player.visualHandoff.flatMap { handoff -> CGFloat? in
-                        guard !interaction.isPressed, interaction.scrubbingProgress == nil else { return nil }
-                        let weight = handoff.interval.handoffWeight(at: ProcessInfo.processInfo.systemUptime)
-                        return fraction + (CGFloat(handoff.destinationFraction) - fraction) * CGFloat(weight)
+                        guard !reduceMotion, !interaction.isPressed, interaction.scrubbingProgress == nil else { return nil }
+                        return CGFloat(handoff.progressFraction(toward: Double(fraction), at: ProcessInfo.processInfo.systemUptime))
                     } ?? fraction
                     NowPlayingCapsuleTrack(
                         fraction: displayed,
@@ -303,12 +304,12 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
             interaction.isPressed = highlighted
         }
         slider.maximumValue = Float(maximum)
-        let trackKey = player.currentTrackTransitionKey
+        let trackKey = player.presentedProgressTrackKey
         if context.coordinator.lastTrackTransitionKey != trackKey {
             context.coordinator.lastTrackTransitionKey = trackKey
             context.coordinator.resetForTrackChange(slider: slider)
         }
-        let liveProgress = player.timelineAnchor.elapsed()
+        let liveProgress = player.presentedProgressTimeline.elapsed()
         if !slider.isTracking && !context.coordinator.isEditing {
             let displayProgress = context.coordinator.resolvedExternalProgress(from: liveProgress)
             slider.value = Float(min(displayProgress, maximum))
@@ -333,7 +334,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
         init(player: PlayerState, interaction: NowPlayingProgressInteraction) {
             self.player = player
             self.interaction = interaction
-            self.lastTrackTransitionKey = player.currentTrackTransitionKey
+            self.lastTrackTransitionKey = player.presentedProgressTrackKey
         }
 
         func resetForTrackChange(slider: NowPlayingScrubbingSlider) {
@@ -362,8 +363,8 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
             hasDraggedValue = false
             if let target = pendingSeekTarget, let deadline = pendingSeekDeadline, ContinuousClock.now < deadline {
                 slider.syncDragBaseline(to: Float(target))
-            } else if player.timelineAnchor.rate > 0 {
-                slider.syncDragBaseline(to: Float(min(player.timelineAnchor.elapsed(), Double(slider.maximumValue))))
+            } else if player.presentedProgressTimeline.rate > 0 {
+                slider.syncDragBaseline(to: Float(min(player.presentedProgressTimeline.elapsed(), Double(slider.maximumValue))))
             }
         }
 
@@ -375,7 +376,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
                 pendingSeekDeadline = deadline
                 interaction.committedSeekProgress = committed
                 interaction.committedSeekDeadline = deadline
-                scrub.propose(committed) { player.seek(to: $0) }
+                scrub.propose(committed) { player.seekPresentedProgress(to: $0) }
             }
             hasDraggedValue = false
             scrub.setEditing(false)
@@ -387,7 +388,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
             scrub.setEditing(false)
             interaction.scrubbingProgress = nil
             interaction.isPressed = false
-            let liveProgress = player.timelineAnchor.elapsed()
+            let liveProgress = player.presentedProgressTimeline.elapsed()
             slider.value = Float(min(liveProgress, Double(slider.maximumValue)))
         }
 
@@ -403,7 +404,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
                 interaction.scrubbingProgress = value
             } else {
                 scrub.setEditing(true)
-                scrub.propose(Double(slider.value)) { player.seek(to: $0) }
+                scrub.propose(Double(slider.value)) { player.seekPresentedProgress(to: $0) }
                 scrub.setEditing(false)
                 interaction.scrubbingProgress = nil
             }
@@ -523,7 +524,7 @@ private struct NowPlayingTimeLabels: View {
     @Environment(PlayerState.self) private var player
 
     var body: some View {
-        let anchor = player.timelineAnchor
+        let anchor = player.presentedProgressTimeline
         let animatesLive = anchor.rate > 0 && visualsActive && interaction.scrubbingProgress == nil
 
         TimelineView(.animation(minimumInterval: 0.5, paused: !animatesLive)) { _ in

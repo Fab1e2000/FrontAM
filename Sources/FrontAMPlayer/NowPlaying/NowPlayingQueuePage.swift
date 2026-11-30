@@ -268,7 +268,7 @@ struct NowPlayingQueueArtworkSurface: UIViewRepresentable {
     }
 
     private var configuration: some UIContentConfiguration {
-        UIHostingConfiguration { artwork.modifier(HandoffCover(mix: mix, outgoingURL: artwork.url, decodeSize: artwork.decodeSize)).environment(services) }
+        UIHostingConfiguration { artwork.modifier(HandoffCover(handoff: mix, currentURL: artwork.url, decodeSize: artwork.decodeSize)).environment(services) }
             .margins(.all, 0)
             .minSize(width: 0, height: 0)
     }

@@ -78,8 +78,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 ?? ReferenceNowPlayingLayout(contentSize: geometry.size)
             ZStack {
                 PlaybackLinkedBackdrop(
-                    artworkURL: player.currentTrack?.coverURL,
-                    trackID: player.currentTrack?.id,
                     onFrameChange: { geometryState.backdropFrame = $0 }
                 )
                 if let song = player.currentTrack {
@@ -138,6 +136,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
         .onChange(of: player.currentTrackTransitionKey) { _, _ in
             lyricsControlTouchCount = 0
+        }
+        .onChange(of: player.presentedProgressTrackKey) { _, _ in
             progressInteraction.resetForTrackChange()
         }
         .onChange(of: lyricsAvailability, initial: true) { _, availability in
@@ -752,16 +752,15 @@ final class QueueHeaderOffset {
 private struct PlaybackLinkedBackdrop: View {
     @Environment(NowPlayingGeometry.self) private var geometry
     @Environment(PlayerState.self) private var player
-    let artworkURL: URL?
-    let trackID: String?
     let onFrameChange: (CGRect) -> Void
 
     var body: some View {
-        let mix = player.visualHandoff
+        let artwork = player.presentedArtworkTrack
         NowPlayingArtworkBackdrop(
-            artworkURL: mix.map { $0.track.coverURL } ?? artworkURL,
-            trackID: mix?.track.id ?? trackID,
-            transitionEnd: mix?.interval.upperBound,
+            artworkURL: artwork?.coverURL,
+            trackID: artwork?.id,
+            handoff: player.visualHandoff,
+            nextArtworkURL: player.nextInOrder?.track.coverURL,
             isPlaying: player.isPlaying,
             onFrameChange: onFrameChange,
             onPaletteChange: { geometry.palette = $0 }

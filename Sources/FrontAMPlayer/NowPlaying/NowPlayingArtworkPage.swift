@@ -12,6 +12,7 @@ struct NowPlayingArtworkPage: View {
     @ScaledMetric(relativeTo: .title3) private var informationFontSize: CGFloat = 20
 
     let song: PlayerTrack
+    private var artworkTrack: PlayerTrack { player.presentedArtworkTrack ?? song }
     let artworkNamespace: Namespace.ID
     let usesArtworkTransition: Bool
     let showsArtwork: Bool
@@ -61,8 +62,9 @@ struct NowPlayingArtworkPage: View {
 
                 ZStack {
                     if showsArtwork {
-                        ArtworkImage(url: song.coverURL, contentID: song.id, artworkLoadID: song.artworkLoadID, cornerRadius: 12)
-                            .modifier(HandoffCover(mix: player.visualHandoff, outgoingURL: song.coverURL, decodeSize: nil))
+                        ArtworkImage(url: artworkTrack.coverURL, contentID: artworkTrack.id,
+                                     artworkLoadID: artworkTrack.artworkLoadID, cornerRadius: 12)
+                            .modifier(HandoffCover(handoff: player.visualHandoff, currentURL: artworkTrack.coverURL, decodeSize: nil))
                         .frame(
                             width: displayedArtworkSize,
                             height: displayedArtworkSize
@@ -115,7 +117,7 @@ struct NowPlayingArtworkPage: View {
                     value: player.isPlaying
                 )
                 .accessibilityElement()
-                .accessibilityLabel("\(song.title)的封面")
+                .accessibilityLabel("\(artworkTrack.title)的封面")
                 .accessibilityHidden(!showsArtwork)
                 .onChange(of: player.isPlaying) { _, playing in
                     if playing && showsArtwork && visualsActive { bounceGeneration += 1 }

@@ -12,12 +12,13 @@ struct NowPlayingPortraitArtwork: View {
     let isArtworkPage: Bool
     var decodeSize: CGSize? = nil
     var clipsToQueueEdges = false
+    private var artworkTrack: PlayerTrack { player.presentedArtworkTrack ?? song }
 
     private var image: ArtworkImage {
         ArtworkImage(
-            url: song.coverURL,
-            contentID: song.id,
-            artworkLoadID: song.artworkLoadID,
+            url: artworkTrack.coverURL,
+            contentID: artworkTrack.id,
+            artworkLoadID: artworkTrack.artworkLoadID,
             cornerRadius: 12,
             decodeSize: decodeSize
         )
@@ -28,7 +29,7 @@ struct NowPlayingPortraitArtwork: View {
             if clipsToQueueEdges {
                 NowPlayingQueueArtworkSurface(artwork: image, mix: player.visualHandoff)
             } else {
-                image.modifier(HandoffCover(mix: player.visualHandoff, outgoingURL: song.coverURL, decodeSize: decodeSize))
+                image.modifier(HandoffCover(handoff: player.visualHandoff, currentURL: artworkTrack.coverURL, decodeSize: decodeSize))
             }
         }
         .geometryGroup()
@@ -38,7 +39,7 @@ struct NowPlayingPortraitArtwork: View {
             y: shadowOffset
         )
         .accessibilityElement()
-        .accessibilityLabel("\(song.title)的封面")
+        .accessibilityLabel("\(artworkTrack.title)的封面")
     }
 
     private var shadowOpacity: Double {

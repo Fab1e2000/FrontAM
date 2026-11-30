@@ -4,7 +4,8 @@ import UIKit
 struct NowPlayingArtworkBackdrop: View {
     let artworkURL: URL?
     var trackID: String? = nil
-    var transitionEnd: TimeInterval?
+    let handoff: PlayerVisualHandoff?
+    let nextArtworkURL: URL?
     var isPlaying: Bool = true
     var ignoresSafeArea = true
     var onFrameChange: ((CGRect) -> Void)? = nil
@@ -22,7 +23,8 @@ struct NowPlayingArtworkBackdrop: View {
     init(
         artworkURL: URL?,
         trackID: String? = nil,
-        transitionEnd: TimeInterval? = nil,
+        handoff: PlayerVisualHandoff? = nil,
+        nextArtworkURL: URL? = nil,
         isPlaying: Bool = true,
         ignoresSafeArea: Bool = true,
         onFrameChange: ((CGRect) -> Void)? = nil,
@@ -30,7 +32,8 @@ struct NowPlayingArtworkBackdrop: View {
     ) {
         self.artworkURL = artworkURL
         self.trackID = trackID
-        self.transitionEnd = transitionEnd
+        self.handoff = handoff
+        self.nextArtworkURL = nextArtworkURL
         self.isPlaying = isPlaying
         _renderedTrackID = State(initialValue: trackID)
         self.ignoresSafeArea = ignoresSafeArea
@@ -58,22 +61,34 @@ struct NowPlayingArtworkBackdrop: View {
         visualsActive && scenePhase == .active && !accessibilityReduceMotion
     }
 
+    private var displayedPalette: NowPlayingBackdropPalette? {
+        if handoff != nil, renderedTrackID != trackID {
+            return artworkURL.flatMap { NowPlayingBackdropCache.shared.cached(for: $0) }
+        }
+        return palette
+    }
+
     var body: some View {
         GeometryReader { proxy in
             ZStack {
                 Color.black
 
-                if let palette {
-                    NowPlayingMeshBackdrop(
-                        palette: palette,
-                        animates: animatesGradient,
-                        reduceMotion: accessibilityReduceMotion
-                    )
-                    .transition(.opacity)
+                if let displayedPalette {
+                    mesh(for: displayedPalette)
+                        .transition(.opacity)
+                }
+                if let handoff, handoff.outgoingTrack.coverURL != artworkURL {
+                    HandoffOutgoingLayer(handoff: handoff) {
+                        if let outgoingPalette = handoff.outgoingTrack.coverURL.flatMap({ NowPlayingBackdropCache.shared.cached(for: $0) }) {
+                            mesh(for: outgoingPalette)
+                        } else {
+                            Color.black
+                        }
+                    }
                 }
             }
-            .animation(crossfadesTracks && hasDisplayedPalette ? .easeInOut(duration: transitionEnd.map { max(0, $0 - ProcessInfo.processInfo.systemUptime) } ?? 0.6) : nil,
-                       value: palette)
+            .animation(crossfadesTracks && hasDisplayedPalette && handoff == nil ? .easeInOut(duration: 0.6) : nil,
+                       value: displayedPalette)
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()
             .background { if let geometry { PlayerMenuAnchor(location: geometry.backdropAnchor) } }
@@ -85,32 +100,40 @@ struct NowPlayingArtworkBackdrop: View {
         }
         .ignoresSafeArea(edges: ignoresSafeArea ? .all : [])
         .accessibilityHidden(true)
-        .onChange(of: palette, initial: true) { _, newValue in
+        .onChange(of: displayedPalette, initial: true) { _, newValue in
             if newValue != nil { hasDisplayedPalette = true }
             onPaletteChange?(newValue)
         }
         .task(id: BackdropRequestID(url: artworkURL, trackID: trackID)) {
-            guard let artworkURL, let request = Self.request(for: artworkURL) else {
+            guard let artworkURL else {
                 if trackID == nil || renderedTrackID != trackID {
                     palette = nil
                 }
                 return
             }
-            let cache = NowPlayingBackdropCache.shared
-
-            let nextPalette: NowPlayingBackdropPalette?
-            if let cached = cache.cached(for: artworkURL) {
-                nextPalette = cached
-            } else if let loaded = try? await services?.artwork.load(request), !Task.isCancelled {
-                nextPalette = await cache.prepare(loaded, for: artworkURL)
-            } else {
-                nextPalette = nil
-            }
+            let nextPalette = await loadPalette(for: artworkURL)
             guard !Task.isCancelled else { return }
             if nextPalette == nil, trackID != nil, renderedTrackID == trackID { return }
             renderedTrackID = trackID
             palette = nextPalette
         }
+        .task(id: nextArtworkURL) {
+            if let nextArtworkURL, nextArtworkURL != artworkURL {
+                _ = await loadPalette(for: nextArtworkURL)
+            }
+        }
+    }
+
+    private func mesh(for palette: NowPlayingBackdropPalette) -> some View {
+        NowPlayingMeshBackdrop(palette: palette, animates: animatesGradient, reduceMotion: accessibilityReduceMotion)
+    }
+
+    private func loadPalette(for url: URL) async -> NowPlayingBackdropPalette? {
+        let cache = NowPlayingBackdropCache.shared
+        if let cached = cache.cached(for: url) { return cached }
+        guard let request = Self.request(for: url),
+              let loaded = try? await services?.artwork.load(request), !Task.isCancelled else { return nil }
+        return await cache.prepare(loaded, for: url)
     }
 }
 

@@ -143,8 +143,36 @@ public struct PlayerTimelineAnchor: Equatable, Sendable {
     }
 }
 
-/// A scheduled visual transition between the two audible tracks, in system uptime.
-public typealias PlayerVisualHandoff = (track: PlayerTrack, interval: Range<TimeInterval>, destinationFraction: Double)
+/// The presentation captured when the arriving AutoMix track becomes dominant.
+public struct PlayerVisualHandoff: Equatable, Sendable {
+    /// Supplies the incoming artwork and progress while both audio decks are still active.
+    public struct Destination: Equatable, Sendable {
+        public let track: PlayerTrack
+        public let queueIndex: Int
+        public let playbackGeneration: UInt64
+        public let timeline: PlayerTimelineAnchor
+
+        public init(track: PlayerTrack, queueIndex: Int, playbackGeneration: UInt64, timeline: PlayerTimelineAnchor) {
+            self.track = track
+            self.queueIndex = queueIndex
+            self.playbackGeneration = playbackGeneration
+            self.timeline = timeline
+        }
+    }
+
+    public let outgoingTrack: PlayerTrack
+    public let startedAt: TimeInterval
+    public let outgoingFraction: Double
+    public let destination: Destination?
+
+    public init(outgoingTrack: PlayerTrack, startedAt: TimeInterval, outgoingFraction: Double,
+                destination: Destination? = nil) {
+        self.outgoingTrack = outgoingTrack
+        self.startedAt = startedAt
+        self.outgoingFraction = min(1, max(0, outgoingFraction))
+        self.destination = destination
+    }
+}
 
 @MainActor public protocol PlayerPlaybackSource: AnyObject, Observable {
     var tracks: [PlayerTrack] { get }
@@ -174,6 +202,7 @@ public typealias PlayerVisualHandoff = (track: PlayerTrack, interval: Range<Time
     var playbackHistory: [PlayerHistoryEntry] { get }
     func togglePlayback()
     func seek(to value: Double)
+    func seekPresentedProgress(to value: Double)
     func next()
     func previous()
     func skip(toQueueIndex index: Int)
@@ -191,6 +220,7 @@ public typealias PlayerVisualHandoff = (track: PlayerTrack, interval: Range<Time
 
 public extension PlayerPlaybackSource {
     var visualHandoff: PlayerVisualHandoff? { nil }
+    func seekPresentedProgress(to value: Double) { seek(to: value) }
     var playbackGeneration: UInt64 { 0 }
     var playbackHistory: [PlayerHistoryEntry] { [] }
     func playFromHistory(_ eventID: UUID) {}
@@ -220,6 +250,13 @@ public extension PlayerPlaybackSource {
         "\(currentTrack?.id ?? ""):\(currentQueueIndex):\(playbackGeneration)"
     }
     var visualHandoff: PlayerVisualHandoff? { source.visualHandoff }
+    var presentedArtworkTrack: PlayerTrack? { visualHandoff?.destination?.track ?? currentTrack }
+    var presentedProgressTimeline: PlayerTimelineAnchor { visualHandoff?.destination?.timeline ?? timelineAnchor }
+    var presentedProgressTrackKey: String {
+        guard let destination = visualHandoff?.destination else { return currentTrackTransitionKey }
+        return "\(destination.track.id):\(destination.queueIndex):\(destination.playbackGeneration)"
+    }
+    func seekPresentedProgress(to value: Double) { source.seekPresentedProgress(to: value) }
     public var isLoading: Bool { source.isLoading }
     public var issue: String? { source.issue }
     public var duration: Double { source.duration }
