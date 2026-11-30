@@ -33,6 +33,9 @@ public struct PlaylistEditor: View {
     @State private var title = ""
     @State private var description = ""
     @State private var showsOnProfile = true
+    @State private var submission = PlaylistSubmission()
+    @State private var confirmsPublish = false
+    @State private var savedCover: UIImage?
     @State private var tracks: [LibrarySongItem] = []
     @State private var selectedTracks: Set<String> = []
     @State private var artwork: Artwork = .playlist
@@ -58,7 +61,8 @@ public struct PlaylistEditor: View {
         NavigationStack {
             List(selection: $selectedTracks) {
                 PlaylistEditorFields(title: $title, description: $description, artwork: artwork,
-                                     coverSelection: coverSelection)
+                                     coverSelection: coverSelection, privacy: privacyField)
+                    .disabled(initialDraft == nil)
                     .selectionDisabled(true)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
                     .listRowSeparator(.hidden)
@@ -91,13 +95,10 @@ public struct PlaylistEditor: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(pageText("完成"), systemImage: "checkmark") {
-                        let result = coverSelection.image.map { Artwork.image(Image(uiImage: $0)) } ?? artwork
-                        library.savePlaylist(playlistID, title: title, description: description,
-                                             showsOnProfile: showsOnProfile, artwork: result, songs: tracks)
-                        dismiss()
+                        submission.perform { try await save() }
                     }
                     .buttonStyle(.glassProminent).tint(.blue)
-                    .disabled(title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coverSelection.isLoading)
+                    .disabled(initialDraft == nil || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coverSelection.isLoading)
                 }
                 ToolbarItem(placement: .bottomBar) {
                     Button(pageText("移除所选歌曲"), systemImage: "trash") {
@@ -117,11 +118,14 @@ public struct PlaylistEditor: View {
                     playlists: library.playlists,
                     existingIDs: Set(tracks.map(\.id)),
                     playlistLibrary: library
-                ) { selected in tracks.append(contentsOf: selected) }
+                ) { selected in
+                    if library.playlist(playlistID)?.isAccountEditable == true { tracks.insert(contentsOf: selected, at: 0) }
+                    else { tracks.append(contentsOf: selected) }
+                }
                 .preferredColorScheme(colorScheme)
             }
             .modifier(PlaylistCoverPicker(selection: coverSelection))
-            .interactiveDismissDisabled(hasChanges)
+            .interactiveDismissDisabled(hasChanges || submission.busy)
             .onSheetDismissAttempt(requestDismiss)
             .alert("", isPresented: $showsDiscard) {
                 Button(pageText("放弃更改"), role: .destructive, action: close)
@@ -129,19 +133,66 @@ public struct PlaylistEditor: View {
             } message: {
                 Text(pageText("确定要放弃更改吗？"))
             }
-            .onAppear {
+            .playlistSubmission(submission)
+            .alert(pageText("公开这张歌单？"), isPresented: $confirmsPublish) {
+                Button(pageText("转为公开")) {
+                    submission.perform {
+                        try await library.accountWriter?.apply(.publish, to: playlistID)
+                        showsOnProfile = true
+                    }
+                }
+                Button(pageText("取消"), role: .cancel) {}
+            } message: { Text(pageText("公开后，其他人可以看到这张歌单。")) }
+            .task(id: playlistID) {
                 guard initialDraft == nil, let playlist = library.playlist(playlistID) else { return }
-                title = initialText?.title ?? playlist.title
-                description = initialText?.description ?? playlist.description
-                showsOnProfile = playlist.showsOnProfile
-                artwork = playlist.artwork
-                tracks = library.songs(in: playlistID)
+                if playlist.isAccountEditable, let writer = library.accountWriter {
+                    do { tracks = try await writer.editingTracks(in: playlistID) }
+                    catch { submission.message = error.localizedDescription; return }
+                } else { tracks = library.songs(in: playlistID) }
+                guard let loaded = library.playlist(playlistID) else { return }
+                title = initialText?.title ?? loaded.title
+                description = initialText?.description ?? loaded.description
+                showsOnProfile = loaded.showsOnProfile
+                artwork = loaded.artwork
                 initialDraft = PlaylistDraftSnapshot(title: title, description: description, songIDs: tracks.map(\.id))
             }
         }
     }
 
+    private var privacyField: AnyView? {
+        guard let item = library.playlist(playlistID), item.isAccountEditable else { return nil }
+        return AnyView(HStack {
+            Text(pageText("公开范围"))
+            Spacer()
+            if !item.accountPrivacyIsKnown { Text(pageText("未知")).foregroundStyle(.secondary) }
+            else if item.showsOnProfile { Text(pageText("公开")).foregroundStyle(.secondary) }
+            else { Button(pageText("私密 · 转为公开")) { confirmsPublish = true } }
+        }.frame(minHeight: 40))
+    }
+
+    private func save() async throws {
+        guard let item = library.playlist(playlistID), let original = initialDraft else { throw CancellationError() }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if item.isAccountEditable, let writer = library.accountWriter {
+            if name != original.title, name != item.title { try await writer.apply(.title(name), to: playlistID) }
+            if description != original.description, description != item.description { try await writer.apply(.description(description), to: playlistID) }
+            if let image = coverSelection.image, image !== savedCover {
+                guard let data = image.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
+                try await writer.apply(.coverJPEG(data), to: playlistID)
+                savedCover = image
+            }
+            if tracks.map(\.id) != original.songIDs {
+                try await writer.apply(.order(original: original.songIDs, tracks: tracks), to: playlistID)
+            }
+        } else {
+            let result = coverSelection.image.map { Artwork.image(Image(uiImage: $0)) } ?? artwork
+            library.savePlaylist(playlistID, title: name, description: description, showsOnProfile: showsOnProfile, artwork: result, songs: tracks)
+        }
+        dismiss()
+    }
+
     private func requestDismiss() {
+        guard !submission.busy else { return }
         if hasChanges { showsDiscard = true } else { close() }
     }
 
@@ -162,7 +213,7 @@ public struct PlaylistFormCover: View {
             Color(.tertiarySystemFill)
             if let image = selection.image {
                 Image(uiImage: image).resizable().scaledToFill()
-            } else if case .image = artwork {
+            } else if case .playlist = artwork { Color.clear } else {
                 ArtworkView(artwork: artwork, cornerRadius: DesignTokens.Radius.songRowCover)
             }
             PlaylistCoverMenu(selection: selection, accessibilityLabel: accessibilityLabel)
@@ -180,6 +231,7 @@ private struct PlaylistEditorFields: View {
     @Binding var description: String
     var artwork: Artwork = .playlist
     let coverSelection: PlaylistCoverSelection
+    let privacy: AnyView?
     @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = DesignTokens.Typography.sectionHeadingSize
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 15
     @ScaledMetric(relativeTo: .subheadline) private var descriptionHeight: CGFloat = 58
@@ -201,10 +253,12 @@ private struct PlaylistEditorFields: View {
             }
             .frame(height: descriptionHeight)
             Divider()
-            Toggle(pageText("在个人资料页和搜索中显示"), isOn: .constant(false))
+            if let privacy { privacy } else {
+                Toggle(pageText("在个人资料页和搜索中显示"), isOn: .constant(false))
                 .font(.subheadline).tint(.green).frame(minHeight: 40)
                 .disabled(true)
                 .accessibilityHint(pageText("本地播放列表暂不支持公开显示"))
+            }
             Divider()
         }
         .frame(maxWidth: .infinity)
@@ -401,13 +455,16 @@ public struct PlaylistDestinationPicker: View {
     public let excluding: String
     public let songs: [LibrarySongItem]
     @Environment(\.dismiss) private var dismiss
-    private var destinations: [LibraryPlaylistItem] { library.playlists.filter { !$0.isSystem && $0.id != excluding } }
+    @State private var submission = PlaylistSubmission()
+    private var destinations: [LibraryPlaylistItem] { library.playlists.filter { !$0.isSystem && $0.canEditTracks && $0.id != excluding } }
     public var body: some View {
         NavigationStack {
             List(destinations) { playlist in
                 Button {
-                    library.addSongs(songs, to: playlist.id)
-                    dismiss()
+                    submission.perform {
+                        _ = try await library.insertTracks(songs, into: playlist.id)
+                        dismiss()
+                    }
                 } label: {
                     HStack(spacing: 12) {
                         ArtworkView(artwork: playlist.artwork)
@@ -419,6 +476,7 @@ public struct PlaylistDestinationPicker: View {
             .overlay {
                 if destinations.isEmpty { ContentUnavailableView(pageText("没有其他播放列表"), systemImage: "music.note.list") }
             }
+            .playlistSubmission(submission)
             .navigationTitle(pageText("添加到播放列表"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(pageText("取消"), systemImage: "xmark") { dismiss() } } }

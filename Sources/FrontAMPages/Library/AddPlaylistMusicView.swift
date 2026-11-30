@@ -10,10 +10,11 @@ public struct AddPlaylistMusicView: View {
     public var playlistLibrary: (any FrontAMPlaylistSource)? = nil
     public var playlistSongs: [String: [LibrarySongItem]] = [:]
     public var recentlyPlayedSongs: [LibrarySongItem] = []
-    public let onCommit: ([LibrarySongItem]) -> Void
+    public let onCommit: @MainActor ([LibrarySongItem]) async throws -> Void
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.musicPickerSource) private var environmentSource
+    @State private var submission = PlaylistSubmission()
     @State private var selectedSongs: [LibrarySongItem] = []
     @State private var selectedIDSet: Set<String> = []
     @State private var query = ""
@@ -52,10 +53,11 @@ public struct AddPlaylistMusicView: View {
                         .toolbar { confirmControl }
                 }
         }
+        .playlistSubmission(submission)
         .presentationDetents([.large])
         .presentationDragIndicator(.hidden)
         .tint(.blue)
-        .interactiveDismissDisabled(!selectedSongs.isEmpty)
+        .interactiveDismissDisabled(!selectedSongs.isEmpty || submission.busy)
         .onSheetDismissAttempt { confirmsDiscard = true }
         .alert("", isPresented: $confirmsDiscard) {
             Button(pageText("放弃所选内容"), role: .destructive) { dismiss() }
@@ -81,8 +83,10 @@ public struct AddPlaylistMusicView: View {
     @ToolbarContentBuilder private var confirmControl: some ToolbarContent {
         ToolbarItem(placement: .confirmationAction) {
             Button(selectedSongs.isEmpty ? pageText("完成") : pageText("添加\(selectedSongs.count)首"), systemImage: "checkmark") {
-                onCommit(selectedSongs)
-                dismiss()
+                submission.perform {
+                    try await onCommit(selectedSongs)
+                    dismiss()
+                }
             }
             .buttonStyle(.glassProminent)
             .tint(.blue)
@@ -369,7 +373,7 @@ public struct AddPlaylistMusicView: View {
                 playlistLibrary: (any FrontAMPlaylistSource)? = nil,
                 playlistSongs: [String: [LibrarySongItem]] = [:],
                 recentlyPlayedSongs: [LibrarySongItem] = [],
-                onCommit: @escaping ([LibrarySongItem]) -> Void) {
+                onCommit: @escaping @MainActor ([LibrarySongItem]) async throws -> Void) {
         self.title = title
         self.songs = songs
         self.playlists = playlists

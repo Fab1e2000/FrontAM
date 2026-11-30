@@ -240,3 +240,15 @@
 "风格" = "Genre";
 "，%lld 首失败" = ", %lld failed";
 "，进度 %lld%%" = ", %lld%% complete";
+"删除后，这张歌单也会从网易云音乐账号中删除。" = "This playlist will also be deleted from your NetEase Music account.";
+"操作未完成" = "Couldn’t complete the action";
+"公开这张歌单？" = "Make this playlist public?";
+"转为公开" = "Make Public";
+"公开后，其他人可以看到这张歌单。" = "Other people will be able to see this playlist.";
+"公开范围" = "Visibility";
+"未知" = "Unknown";
+"公开" = "Public";
+"私密 · 转为公开" = "Private · Make Public";
+"歌单已创建，封面未保存。" = "Playlist created. The cover could not be saved. ";
+"歌单已创建，添加歌曲未完成。" = "Playlist created. Adding tracks did not finish. ";
+"未能确认歌单是否已创建。请返回播放列表核对后再新建。" = "The creation request could not be confirmed. Check your playlists before creating another one.";

@@ -147,6 +147,7 @@ public struct CollectionMenuActions {
     public var playNext: (LibraryRoute) -> Void = { _ in }
     public var playLater: (LibraryRoute) -> Void = { _ in }
     public var toggleFavorite: (LibraryRoute) -> Void = { _ in }
+    public var usesHostDeletionConfirmation: (LibraryRoute) -> Bool = { _ in false }
     public var usesManagedCollectionActions: (String) -> Bool = { _ in false }
     public var togglePin: (LibraryRoute) -> Void = { _ in }
     public var addToPlaylist: (LibraryRoute) -> Void = { _ in }
@@ -308,6 +309,7 @@ public struct CollectionMenuActions {
                 playNext: @escaping (LibraryRoute) -> Void = { _ in },
                 playLater: @escaping (LibraryRoute) -> Void = { _ in },
                 toggleFavorite: @escaping (LibraryRoute) -> Void = { _ in },
+                usesHostDeletionConfirmation: @escaping (LibraryRoute) -> Bool = { _ in false },
                 usesManagedCollectionActions: @escaping (String) -> Bool = { _ in false },
                 togglePin: @escaping (LibraryRoute) -> Void = { _ in },
                 addToPlaylist: @escaping (LibraryRoute) -> Void = { _ in },
@@ -331,6 +333,7 @@ public struct CollectionMenuActions {
         self.playNext = playNext
         self.playLater = playLater
         self.toggleFavorite = toggleFavorite
+        self.usesHostDeletionConfirmation = usesHostDeletionConfirmation
         self.usesManagedCollectionActions = usesManagedCollectionActions
         self.togglePin = togglePin
         self.addToPlaylist = addToPlaylist
@@ -393,7 +396,10 @@ public struct CollectionCardLink<Label: View>: View {
                 .nativeContextMenu(identity: item.id,
                                    menu: {
                                        var local = actions
-                                       local.requestDelete = { _ in isConfirmingDeletion = true }
+                                       local.requestDelete = { route in
+                                           if actions.usesHostDeletionConfirmation(route) { actions.requestDelete(route) }
+                                           else { isConfirmingDeletion = true }
+                                       }
                                        return (menuSections?(local) ?? local.sections(for: item, route: route))
                                            .nativeMenu(firstSectionIsRow: firstSectionIsRow)
                                    },

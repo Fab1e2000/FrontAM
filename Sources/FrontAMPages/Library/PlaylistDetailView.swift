@@ -21,6 +21,7 @@ public struct PlaylistDetailView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     public let playlistID: String
+    @State private var submission = PlaylistSubmission()
     public let library: any FrontAMPlaylistSource
     public let songs: [LibrarySongItem]
     public var availableSongs: (@MainActor () -> [LibrarySongItem])? = nil
@@ -131,6 +132,7 @@ public struct PlaylistDetailView: View {
         .onChange(of: sort) { _, _ in pendingPlayback = nil }
         .onChange(of: playlistID) { _, _ in pendingPlayback = nil }
         .onDisappear { pendingPlayback = nil }
+        .playlistSubmission(submission, colorScheme: preparedBackdrop?.colorScheme)
         .playlistDeletionConfirmation(library)
         .onChange(of: playlist == nil) { _, missing in
             if missing {
@@ -197,15 +199,19 @@ public struct PlaylistDetailView: View {
                 .padding(.bottom, tracks.isEmpty ? 39 : 24)),
             banner: errorBanner,
             footer: summaryFooter,
-            showsAddMusicRow: query.isEmpty && !playlist.isReadOnly,
+            showsAddMusicRow: query.isEmpty && playlist.canEditTracks,
             pageColor: UIColor(pageBackground),
             scheme: scheme,
             rowCornerRadius: 5,
             headerSeparatorInset: 20,
             lastSongSeparatorLeading: 20,
-            swipeMode: playlist.isReadOnly
+            swipeMode: !playlist.canEditTracks
                 ? .standard(animateFavoriteRemoval: false)
-                : .editablePlaylist(remove: { song in withAnimation(reducesMotion ? nil : .default) { library.removeSong(song.id, from: playlistID) } }),
+                : .editablePlaylist(remove: { song in
+                    if playlist.isAccountEditable, let writer = library.accountWriter {
+                        submission.perform { try await writer.apply(.remove(song.id), to: playlistID) }
+                    } else { withAnimation(reducesMotion ? nil : .default) { library.removeSong(song.id, from: playlistID) } }
+                }),
             pendingPlaybackSongID: pendingPlayback?.songID,
             onPlaySong: { song, _ in requestPlayback(of: song, in: playlist) },
             onAddMusic: { showsAddMusic = true },
@@ -364,7 +370,6 @@ public struct PlaylistDetailView: View {
             pendingPlayback = nil
             finishPlayback(selection.outcome(in: ordered))
         } else {
-            LibraryHaptics.impact()
             pendingPlayback = selection
             AccessibilityNotification.Announcement(pageText("正在准备播放")).post()
         }
@@ -466,7 +471,7 @@ public struct PlaylistDetailView: View {
             }.disabled(tracks.isEmpty)
         }
         Section {
-            if !playlist.isReadOnly { Button(pageText("编辑"), systemImage: "pencil") { showsEditor = true } }
+            if playlist.canEditTracks { Button(pageText("编辑"), systemImage: "pencil") { showsEditor = true } }
             Button(pageText("开始协作"), systemImage: "person.badge.plus") {}.disabled(true)
             Menu(pageText("排序方式"), systemImage: "arrow.up.arrow.down") {
                 Picker(pageText("排序方式"), selection: $sort) {
@@ -488,7 +493,7 @@ public struct PlaylistDetailView: View {
         LibraryMenuContents(sections: [
             collectionActions.queueItems(.playlist(playlistID), isDisabled: tracks.isEmpty)
         ], firstSectionIsRow: false)
-        if !playlist.isReadOnly || playlist.isSubscribed { Section {
+        if playlist.canEditTracks || playlist.isSubscribed { Section {
             Button(pageText("从资料库删除"), systemImage: "trash", role: .destructive) { library.pendingDeletion = playlist }
         } }
     }
@@ -636,7 +641,7 @@ private struct PlaylistAddMusicContent: View {
             playlistLibrary: library,
             recentlyPlayedSongs: recentlyPlayedSongs
         ) { selected in
-            library.addSongs(selected, to: playlistID)
+            _ = try await library.insertTracks(selected, into: playlistID)
         }
     }
 }

@@ -22,6 +22,9 @@ public struct LibraryPlaylistItem: Identifiable, Equatable {
     public var subtitle: String? = nil
     public var isReadOnlyContent = false
     public var isDownloadedSnapshot = false
+    public var isAccountEditable = false
+    public var accountPrivacyIsKnown = false
+    public var canEditTracks: Bool { isAccountEditable || !isReadOnly }
     public var isSubscribed = false
     public var isReadOnly: Bool { sourceOwnerID != nil || isReadOnlyContent || isDownloadedSnapshot }
 
@@ -577,24 +580,35 @@ private struct PlaylistDeletionConfirmation: ViewModifier {
     let library: any FrontAMPlaylistSource
     var enabled: Bool
     @Environment(\.libraryNavigationChrome) private var chrome
+    @State private var submission = PlaylistSubmission()
     private var isActive: Bool { enabled && (chrome?.isActive ?? true) }
 
     func body(content: Content) -> some View {
         let pendingDeletion = library.pendingDeletion
+        let message = pendingDeletion?.isAccountEditable == true
+            ? library.accountWriter?.accountDeletionMessage ?? pageText("删除播放列表")
+            : pageText("确定要删除此播放列表吗？这会将播放列表从资料库删除。")
         return content.nativeAlert(
-            message: pageText("确定要删除此播放列表吗？这会将播放列表从资料库删除。"),
+            message: message,
             isPresented: Binding(get: { isActive && library.pendingDeletion != nil },
-                                 set: { if !$0, isActive, pendingDeletion?.id == library.pendingDeletion?.id { library.pendingDeletion = nil } }),
+                                 set: {
+                if !$0, isActive, pendingDeletion?.id == library.pendingDeletion?.id { library.pendingDeletion = nil }
+            }),
             colorScheme: chrome?.colorScheme,
             actions: [
                 NativeAlertAction(pageText("删除播放列表"), style: .destructive) {
                     guard isActive, let playlist = pendingDeletion, library.pendingDeletion?.id == playlist.id else { return }
                     if !playlist.isSubscribed { LibraryHaptics.mediumImpact() }
-                    withAnimation(reducesMotion ? nil : .default) { library.deletePlaylist(playlist.id) }
+                    if playlist.isAccountEditable, let writer = library.accountWriter {
+                        submission.perform { try await writer.apply(.delete, to: playlist.id) }
+                    } else {
+                        withAnimation(reducesMotion ? nil : .default) { library.deletePlaylist(playlist.id) }
+                    }
                 },
                 NativeAlertAction(pageText("取消"), style: .cancel),
             ]
         )
+        .playlistSubmission(submission, colorScheme: chrome?.colorScheme)
     }
 }
 

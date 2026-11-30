@@ -54,22 +54,23 @@ private struct AddToPlaylistList: View {
     @Binding var selection: Set<String>?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @State private var submission = PlaylistSubmission()
     @State private var query = ""
     @State private var isCreatingPlaylist = false
     @State private var isNamingFolder = false
 
     private var recent: [LibraryPlaylistItem] {
-        Array(library.playlists.filter { !$0.isSystem && !$0.isReadOnly }.sorted { $0.lastPlayedOrder > $1.lastPlayedOrder }.prefix(3))
+        Array(library.playlists.filter { !$0.isSystem && $0.canEditTracks }.sorted { $0.lastPlayedOrder > $1.lastPlayedOrder }.prefix(3))
     }
 
     private var entries: [PlaylistEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if !trimmed.isEmpty {
-            return library.playlists.filter { !$0.isSystem && !$0.isReadOnly && $0.title.localizedStandardContains(trimmed) }
+            return library.playlists.filter { !$0.isSystem && $0.canEditTracks && $0.title.localizedStandardContains(trimmed) }
                 .map(PlaylistEntry.playlist).sorted(by: sort)
         }
-        let folders = library.folders(in: folderID).map { PlaylistEntry.folder($0, playlists: library.playlists(in: $0.id).filter { !$0.isReadOnly && !$0.isSystem }) }
-        let playlists = library.playlists(in: folderID).filter { !$0.isSystem && !$0.isReadOnly }.map(PlaylistEntry.playlist)
+        let folders = library.folders(in: folderID).map { PlaylistEntry.folder($0, playlists: library.playlists(in: $0.id).filter { $0.canEditTracks && !$0.isSystem }) }
+        let playlists = library.playlists(in: folderID).filter { !$0.isSystem && $0.canEditTracks }.map(PlaylistEntry.playlist)
         return (folders + playlists).sorted(by: sort)
     }
 
@@ -133,9 +134,16 @@ private struct AddToPlaylistList: View {
                 }
             }
         }
+        .playlistSubmission(submission)
+        .interactiveDismissDisabled(submission.busy)
         .sheet(isPresented: $isCreatingPlaylist) {
-            NewPlaylistView(library: library, folderID: folderID)
-                .preferredColorScheme(colorScheme)
+            NewPlaylistView(library: library, folderID: folderID, initialSongs: songs) { id, count in
+                if let item = library.playlist(id) {
+                    added(.addedToPlaylist(count: count, title: item.title, artwork: library.displayArtwork(of: item), playlistID: id))
+                }
+                library.pendingAddition = nil
+            }
+            .preferredColorScheme(colorScheme)
         }
         .createFolderAlert(isPresented: $isNamingFolder) { name in
             library.createFolder(named: name, in: folderID)
@@ -168,10 +176,12 @@ private struct AddToPlaylistList: View {
                     if current.remove(playlist.id) == nil { current.insert(playlist.id) }
                     selection = current
                 } else {
-                    let count = library.addSongs(songs, to: playlist.id)
-                    added(.addedToPlaylist(count: count, title: playlist.title,
-                                           artwork: library.displayArtwork(of: playlist), playlistID: playlist.id))
-                    library.pendingAddition = nil
+                    submission.perform {
+                        let count = try await library.insertTracks(songs, into: playlist.id)
+                        added(.addedToPlaylist(count: count, title: playlist.title,
+                                               artwork: library.displayArtwork(of: playlist), playlistID: playlist.id))
+                        library.pendingAddition = nil
+                    }
                 }
             } label: {
                 label(entry)
@@ -216,10 +226,16 @@ private struct AddToPlaylistList: View {
     }
 
     private func addToSelection(_ ids: Set<String>) {
-        let targets = library.playlists.filter { ids.contains($0.id) && !$0.isSystem && !$0.isReadOnly }
-        let count = targets.reduce(0) { $0 + library.addSongs(songs, to: $1.id) }
-        added(.addedToPlaylists(count: count, playlistCount: targets.count))
-        library.pendingAddition = nil
+        let targets = library.playlists.filter { ids.contains($0.id) && !$0.isSystem && $0.canEditTracks }
+        submission.perform {
+            var count = 0
+            for target in targets {
+                count += try await library.insertTracks(songs, into: target.id)
+                selection?.remove(target.id)
+            }
+            added(.addedToPlaylists(count: count, playlistCount: targets.count))
+            library.pendingAddition = nil
+        }
     }
 }
 

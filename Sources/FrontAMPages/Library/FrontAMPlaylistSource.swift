@@ -38,6 +38,7 @@ public struct FrontAMRecentPlaylistMove: Equatable {
 }
 
 @MainActor public protocol FrontAMPlaylistSource: AnyObject {
+    var accountWriter: (any AccountPlaylistWriting)? { get }
     var playlists: [LibraryPlaylistItem] { get }
     var folders: [PlaylistFolder] { get }
     var placement: [String: String] { get }
