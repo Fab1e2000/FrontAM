@@ -2,17 +2,19 @@ import FrontAMCore
 import SwiftUI
 
 extension View {
-    public func moveToFolderSheet(_ library: any FrontAMPlaylistSource) -> some View {
-        modifier(MoveToFolderSheet(library: library))
+    public func moveToFolderSheet(_ library: any FrontAMPlaylistSource, colorScheme: ColorScheme? = nil) -> some View {
+        modifier(MoveToFolderSheet(library: library, colorScheme: colorScheme))
     }
 }
 
 private struct MoveToFolderSheet: ViewModifier {
     let library: any FrontAMPlaylistSource
+    let colorScheme: ColorScheme?
 
     func body(content: Content) -> some View {
         content.sheet(item: Binding(get: { library.pendingMove }, set: { library.pendingMove = $0 })) { playlist in
             MoveToFolderView(library: library, playlist: playlist)
+                .preferredColorScheme(colorScheme)
         }
     }
 }
@@ -47,7 +49,6 @@ private struct MoveToFolderList: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var isNamingFolder = false
-    @State private var folderName = ""
 
     private var entries: [PlaylistEntry] {
         let folders = library.folders(in: folderID).map { PlaylistEntry.folder($0, playlists: library.playlists(in: $0.id)) }
@@ -99,23 +100,13 @@ private struct MoveToFolderList: View {
             }
             ToolbarItem(placement: .bottomBar) {
                 Button(pageText("新建文件夹"), systemImage: "plus") {
-                    folderName = ""
                     isNamingFolder = true
                 }
             }
             ToolbarSpacer(.flexible, placement: .bottomBar)
         }
-        .alert(pageText("新建文件夹"), isPresented: $isNamingFolder) {
-            TextField(pageText("文件夹名称"), text: $folderName)
-            Button(pageText("取消"), role: .cancel) {}
-            Button(pageText("创建")) {
-                let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty else { return }
-                library.createFolder(named: name, in: folderID)
-            }
-            .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } message: {
-            Text(pageText("请为此文件夹输入名称。"))
+        .createFolderAlert(isPresented: $isNamingFolder) { name in
+            library.createFolder(named: name, in: folderID)
         }
     }
 

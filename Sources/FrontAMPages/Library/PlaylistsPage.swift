@@ -184,13 +184,11 @@ public struct PlaylistsListView: View {
     @Environment(\.libraryToastCenter) private var toastCenter
     @Environment(\.frontAMLinkedPlaylistProvider) private var linkedProvider
     @Environment(\.libraryNavigationChrome) private var chrome
-    @State private var folderName = ""
     @State private var renamingFolder: PlaylistFolder?
     @State private var deletingFolder: PlaylistFolder?
     @Environment(\.openLibraryRoute) private var openLibraryRoute
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closeLibraryDetail) private var closeLibraryDetail
-    @State private var renameText = ""
 
     private var title: String { folderID.flatMap { library.folder($0)?.name } ?? pageText("播放列表") }
 
@@ -421,7 +419,6 @@ public struct PlaylistsListView: View {
                     Menu {
                         Button(pageText("新建播放列表"), systemImage: "text.badge.plus") { isCreatingPlaylist = true }
                         Button(pageText("创建新文件夹"), systemImage: "folder.badge.plus") {
-                            folderName = ""
                             isNamingFolder = true
                         }
                     } label: {
@@ -439,18 +436,8 @@ public struct PlaylistsListView: View {
                                     leading: Array(folderActions.dropLast()), trailing: Array(folderActions.suffix(1)))
                 }
             }
-            .alert(pageText("新建文件夹"), isPresented: $isNamingFolder) {
-                TextField(pageText("文件夹名称"), text: $folderName)
-                    .submitLabel(.done)
-                Button(pageText("取消"), role: .cancel) {}
-                Button(pageText("创建")) {
-                    let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard !name.isEmpty else { return }
-                    withAnimation(reducesMotion ? nil : .default) { _ = library.createFolder(named: name, in: folderID) }
-                }
-                .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-            } message: {
-                Text(pageText("请为此文件夹输入名称。"))
+            .createFolderAlert(isPresented: $isNamingFolder, colorScheme: chrome?.colorScheme) { name in
+                withAnimation(reducesMotion ? nil : .default) { _ = library.createFolder(named: name, in: folderID) }
             }
             .sheet(isPresented: $isCreatingPlaylist) {
                 NewPlaylistView(library: library, folderID: folderID)
@@ -469,13 +456,17 @@ public struct PlaylistsListView: View {
             } message: { _ in
                 Text(pageText("确定要删除此文件夹吗？这会删除其中的本地播放列表，\(linkedProvider)播放列表将移回最外层。"))
             }
-            .alert(pageText("重新命名"), isPresented: Binding(get: { renamingFolder != nil }, set: { if !$0 { renamingFolder = nil } })) {
-                TextField(pageText("文件夹名称"), text: $renameText)
-                Button(pageText("取消"), role: .cancel) {}
-                Button(pageText("存储")) {
-                    let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-                    if let folder = renamingFolder, !name.isEmpty { withAnimation(reducesMotion ? nil : .default) { library.renameFolder(folder.id, to: name) } }
-                }
+            .nativeTextInputAlert(
+                pageText("重新命名"),
+                isPresented: Binding(get: { renamingFolder != nil }, set: { if !$0 { renamingFolder = nil } }),
+                colorScheme: chrome?.colorScheme,
+                text: renamingFolder?.name ?? "",
+                placeholder: pageText("文件夹名称"),
+                cancelTitle: pageText("取消"),
+                submitTitle: pageText("存储")
+            ) { name in
+                guard let folder = renamingFolder else { return }
+                withAnimation(reducesMotion ? nil : .default) { library.renameFolder(folder.id, to: name) }
             }
     }
 
@@ -503,7 +494,6 @@ public struct PlaylistsListView: View {
         }
         return [[
             LibraryMenuItem(title: pageText("重新命名"), systemImage: "pencil") {
-                renameText = folder.name
                 renamingFolder = folder
             },
             move,
@@ -570,6 +560,13 @@ extension PlaylistEntry {
 }
 
 extension View {
+    func createFolderAlert(isPresented: Binding<Bool>, colorScheme: ColorScheme? = nil,
+                           create: @escaping @MainActor (String) -> Void) -> some View {
+        nativeTextInputAlert(pageText("新建文件夹"), message: pageText("请为此文件夹输入名称。"),
+                             isPresented: isPresented, colorScheme: colorScheme, placeholder: pageText("文件夹名称"),
+                             cancelTitle: pageText("取消"), submitTitle: pageText("创建"), onSubmit: create)
+    }
+
     public func playlistDeletionConfirmation(_ library: any FrontAMPlaylistSource, enabled: Bool = true) -> some View {
         modifier(PlaylistDeletionConfirmation(library: library, enabled: enabled))
     }
@@ -583,19 +580,21 @@ private struct PlaylistDeletionConfirmation: ViewModifier {
     private var isActive: Bool { enabled && (chrome?.isActive ?? true) }
 
     func body(content: Content) -> some View {
-        content.alert(
-            "",
-            isPresented: Binding(get: { isActive && library.pendingDeletion != nil }, set: { if !$0 && isActive { library.pendingDeletion = nil } }),
-            presenting: library.pendingDeletion
-        ) { playlist in
-            Button(pageText("删除播放列表"), role: .destructive) {
-                if !playlist.isSubscribed { LibraryHaptics.mediumImpact() }
-                withAnimation(reducesMotion ? nil : .default) { library.deletePlaylist(playlist.id) }
-            }
-            Button(pageText("取消"), role: .cancel) {}
-        } message: { _ in
-            Text(pageText("确定要删除此播放列表吗？这会将播放列表从资料库删除。"))
-        }
+        let pendingDeletion = library.pendingDeletion
+        return content.nativeAlert(
+            message: pageText("确定要删除此播放列表吗？这会将播放列表从资料库删除。"),
+            isPresented: Binding(get: { isActive && library.pendingDeletion != nil },
+                                 set: { if !$0, isActive, pendingDeletion?.id == library.pendingDeletion?.id { library.pendingDeletion = nil } }),
+            colorScheme: chrome?.colorScheme,
+            actions: [
+                NativeAlertAction(pageText("删除播放列表"), style: .destructive) {
+                    guard isActive, let playlist = pendingDeletion, library.pendingDeletion?.id == playlist.id else { return }
+                    if !playlist.isSubscribed { LibraryHaptics.mediumImpact() }
+                    withAnimation(reducesMotion ? nil : .default) { library.deletePlaylist(playlist.id) }
+                },
+                NativeAlertAction(pageText("取消"), style: .cancel),
+            ]
+        )
     }
 }
 

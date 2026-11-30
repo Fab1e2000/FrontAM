@@ -5,6 +5,7 @@ struct NowPlayingAudioQualityControl: View {
     let quality: PlayerAudioQuality?
     var openAudioQualitySettings: (() -> Void)?
     @Environment(PlayerState.self) private var player: PlayerState?
+    @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @State private var presenter = PlayerQualityPresentationController()
     @State private var displayedQuality: PlayerAudioQuality?
@@ -30,7 +31,8 @@ struct NowPlayingAudioQualityControl: View {
     var body: some View {
         Button {
             guard let quality else { return }
-            presenter.show(quality: quality, openSettings: quality.isLocalFormat ? nil : openAudioQualitySettings)
+            presenter.show(quality: quality, colorScheme: geometry?.presentationColorScheme ?? .dark,
+                           openSettings: quality.isLocalFormat ? nil : openAudioQualitySettings)
         } label: {
             ZStack {
                 if let displayedQuality {
@@ -107,13 +109,13 @@ private final class PlayerQualityPresentationController: UIViewController, UIVie
         dismiss(animated: true)
     }
 
-    func show(quality: PlayerAudioQuality, openSettings: (() -> Void)?) {
+    func show(quality: PlayerAudioQuality, colorScheme: ColorScheme, openSettings: (() -> Void)?) {
         guard presentedViewController == nil, let window = view.window else { return }
         let content = PlayerQualityInformation(quality: quality, canOpenSettings: openSettings != nil,
             openSettings: { [weak self] in self?.dismiss(animated: true, completion: openSettings) },
             done: { [weak self] in self?.dismiss(animated: true) })
         let host = UIHostingController(rootView: content)
-        host.overrideUserInterfaceStyle = .dark
+        host.overrideUserInterfaceStyle = UIUserInterfaceStyle(colorScheme)
         host.view.backgroundColor = .clear
         host.modalPresentationStyle = .custom
         host.transitioningDelegate = self
@@ -236,7 +238,7 @@ private struct PlayerQualityInformation: View {
                     Image(systemName: "waveform").resizable().scaledToFit()
                 }
             }
-            .foregroundStyle(LinearGradient(colors: [.white.opacity(0.5), Color(red: 1, green: 0.35, blue: 0.43)],
+            .foregroundStyle(LinearGradient(colors: [.primary.opacity(0.5), Color(red: 1, green: 0.35, blue: 0.43)],
                                             startPoint: .leading, endPoint: .trailing))
             .frame(width: quality.isLocalFormat ? 104 : symbolWidth, height: quality.isLocalFormat ? 100 : symbolWidth * 36 / 66)
             .accessibilityHidden(true)
@@ -326,8 +328,10 @@ private struct PlayerQualityDialogButton: UIViewRepresentable {
                                                              bottom: verticalInset, trailing: 8)
         configuration.cornerStyle = .capsule
         configuration.titleLineBreakMode = allowsWrapping ? .byWordWrapping : .byClipping
-        configuration.baseForegroundColor = isPrimary ? .black : .white
-        if isPrimary { configuration.baseBackgroundColor = .white }
+        let ink: UIColor = context.environment.colorScheme == .dark ? .white : .black
+        let inverseInk: UIColor = context.environment.colorScheme == .dark ? .black : .white
+        configuration.baseForegroundColor = isPrimary ? inverseInk : ink
+        if isPrimary { configuration.baseBackgroundColor = ink }
         let buttonFontSize = fontSize
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var attributes = incoming

@@ -80,12 +80,13 @@ public enum CollectionTrackUI {
                                            mode: NativePlaylistSwipeMode,
                                            downloads: (any FrontAMDownloadSource)?,
                                            songActions: SongMenuActions,
-                                           notify: @escaping (LibraryToast) -> Void) -> UISwipeActionsConfiguration? {
+                                           notify: @escaping (LibraryToast) -> Void,
+                                           colorScheme: ColorScheme? = nil, source: UIView? = nil) -> UISwipeActionsConfiguration? {
         switch mode {
         case .editablePlaylist(let remove):
-            let removeAction = UIContextualAction(style: .normal, title: nil) { _, _, done in
+            let removeAction = UIContextualAction(style: .normal, title: nil) { [weak source] _, _, done in
                 done(true)
-                CenteredActionSheet.confirmRemoveFromPlaylist { remove(song) }
+                CenteredActionSheet.confirmRemoveFromPlaylist(colorScheme: colorScheme, from: source) { remove(song) }
             }
             removeAction.image = UIImage(systemName: "minus.circle.fill")
             removeAction.backgroundColor = .systemRed
@@ -103,7 +104,8 @@ public enum CollectionTrackUI {
             )
             let items = chosen.map { action in
                 standardTrailingAction(action, song: song, animateFavoriteRemoval: animateFavoriteRemoval,
-                                       downloads: downloads, songActions: songActions, notify: notify)
+                                       downloads: downloads, songActions: songActions, notify: notify,
+                                       colorScheme: colorScheme, source: source)
             }
             guard !items.isEmpty else { return nil }
             let configuration = UISwipeActionsConfiguration(actions: items)
@@ -117,7 +119,8 @@ public enum CollectionTrackUI {
                                                animateFavoriteRemoval: Bool,
                                                downloads: (any FrontAMDownloadSource)?,
                                                songActions: SongMenuActions,
-                                               notify: @escaping (LibraryToast) -> Void) -> UIContextualAction {
+                                               notify: @escaping (LibraryToast) -> Void,
+                                               colorScheme: ColorScheme?, source: UIView?) -> UIContextualAction {
         switch action {
         case .like:
             let like = UIContextualAction(style: .normal, title: nil) { _, _, done in
@@ -144,10 +147,10 @@ public enum CollectionTrackUI {
             download.image?.accessibilityLabel = active ? pageText("停止下载") : pageText("下载")
             return download
         case .removeFromLiked:
-            let remove = UIContextualAction(style: .normal, title: nil) { _, _, done in
+            let remove = UIContextualAction(style: .normal, title: nil) { [weak source] _, _, done in
                 done(true)
                 let asyncFavorite = songActions.isAsynchronousFavorite(song)
-                CenteredActionSheet.confirmRemoveFromLiked {
+                CenteredActionSheet.confirmRemoveFromLiked(colorScheme: colorScheme, from: source) {
                     if !asyncFavorite { LibraryHaptics.success() }
                     if animateFavoriteRemoval && !UIAccessibility.isReduceMotionEnabled {
                         withAnimation { songActions.removeFromFavorites(song) }
@@ -384,7 +387,8 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                 mode: model.swipeMode,
                 downloads: environment.libraryDownloads,
                 songActions: environment.songMenuActions,
-                notify: environment.collectionMenuActions.notify
+                notify: environment.collectionMenuActions.notify,
+                colorScheme: model.scheme, source: collectionView
             )
         }
         collectionView.setCollectionViewLayout(UICollectionViewCompositionalLayout { section, environment in
@@ -746,13 +750,15 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             let sections = environment.songMenuActions.albumTrackSections(for: song,
                 isDownloaded: downloads?.state(of: id) == .downloaded,
                 download: { downloads?.download([song]) }, removeDownload: { downloads?.requestRemoval([song]) },
-                notify: environment.collectionMenuActions.notify, open: { open($0) })
+                notify: environment.collectionMenuActions.notify, colorScheme: model?.scheme,
+                source: { [weak self] in self?.collectionView }, open: { open($0) })
             return sections.nativeMenu(firstSectionIsRow: (sections.first?.count ?? 0) > 1)
         }
         let sections = environment.songMenuActions.rowMenuSections(
             for: song,
             inAlbum: false,
             removeFromPlaylist: removeAction,
+            colorScheme: model?.scheme, source: { [weak self] in self?.collectionView },
             open: { [actions = environment.songMenuActions] route in open(route, preview: actions.albumPreview(song, route)) }
         )
         return sections.nativeMenu(firstSectionIsRow: (sections.first?.count ?? 0) > 1)

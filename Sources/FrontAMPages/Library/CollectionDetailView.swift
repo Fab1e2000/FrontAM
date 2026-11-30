@@ -247,6 +247,15 @@ private struct CollectionDetailContent: View {
         .librarySearchable(text: $query, prompt: pageText("搜索"), enabled: detail.kind != .album)
         .toolbar { if !awaitingDetail && !detail.isOfflineArtistAlbum { detailToolbar } }
         .libraryRootAccountButton()
+        .nativeAlert(message: detail.route?.deletionMessage, isPresented: $isConfirmingAlbumDeletion,
+                     colorScheme: albumBackdrop?.colorScheme, actions: [
+            NativeAlertAction(pageText("从资料库删除"), style: .destructive) {
+                guard let route = detail.route else { return }
+                closeDetail()
+                withAnimation(reducesMotion ? nil : .default) { collectionActions.delete(route) }
+            },
+            NativeAlertAction(pageText("取消"), style: .cancel),
+        ])
     }
 
     @ToolbarContentBuilder private var detailToolbar: some ToolbarContent {
@@ -259,16 +268,6 @@ private struct CollectionDetailContent: View {
                 }
             }
             .menuOrder(.fixed)
-            .alert("", isPresented: $isConfirmingAlbumDeletion) {
-                Button(pageText("从资料库删除"), role: .destructive) {
-                    guard let route = detail.route else { return }
-                    closeDetail()
-                    withAnimation(reducesMotion ? nil : .default) { collectionActions.delete(route) }
-                }
-                Button(pageText("取消"), role: .cancel) {}
-            } message: {
-                Text(detail.route?.deletionMessage ?? "")
-            }
         }
     }
 

@@ -140,12 +140,15 @@ public struct PlaylistDetailView: View {
         .sheet(isPresented: $showsAddMusic) {
             PlaylistAddMusicContent(playlistID: playlistID, library: library, songs: availableSongsProvider,
                                     recentlyPlayedSongs: recentlyPlayedSongs)
+                .preferredColorScheme(preparedBackdrop?.colorScheme)
         }
         .sheet(isPresented: $showsEditor) {
             PlaylistEditorContent(playlistID: playlistID, library: library, songs: availableSongsProvider)
+                .preferredColorScheme(preparedBackdrop?.colorScheme)
         }
         .sheet(item: $pendingAddition) { addition in
             PlaylistDestinationPicker(library: library, excluding: playlistID, songs: addition.songs)
+                .preferredColorScheme(preparedBackdrop?.colorScheme)
         }
     }
 
@@ -588,18 +591,22 @@ private struct PlaylistDetailSearch: ViewModifier {
 }
 
 extension View {
-    public func playlistEditSheet(_ library: any FrontAMPlaylistSource, songs: @escaping @MainActor () -> [LibrarySongItem]) -> some View {
-        modifier(PlaylistEditSheet(library: library, songs: songs))
+    public func playlistEditSheet(_ library: any FrontAMPlaylistSource,
+                                  songs: @escaping @MainActor () -> [LibrarySongItem],
+                                  colorScheme: ColorScheme? = nil) -> some View {
+        modifier(PlaylistEditSheet(library: library, songs: songs, colorScheme: colorScheme))
     }
 }
 
 private struct PlaylistEditSheet: ViewModifier {
     let library: any FrontAMPlaylistSource
     let songs: @MainActor () -> [LibrarySongItem]
+    let colorScheme: ColorScheme?
 
     func body(content: Content) -> some View {
         content.sheet(item: Binding(get: { library.pendingEdit }, set: { library.pendingEdit = $0 })) { playlist in
             PlaylistEditorContent(playlistID: playlist.id, library: library, songs: songs)
+                .preferredColorScheme(colorScheme)
         }
     }
 }

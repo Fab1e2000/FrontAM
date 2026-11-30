@@ -6,6 +6,7 @@ public struct LibraryStatusMessage: View {
     public var title = pageText("资料库状态")
     public var isError = false
     @State private var showsDetails = false
+    @Environment(\.colorScheme) private var colorScheme
 
     private var summary: String { message.components(separatedBy: .newlines).first ?? message }
 
@@ -39,6 +40,7 @@ public struct LibraryStatusMessage: View {
                     }
                 }
             }
+            .preferredColorScheme(colorScheme)
         }
     }
 
