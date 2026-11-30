@@ -7,16 +7,21 @@ public struct FullScreenPlayerView<ArtworkTransition: ViewModifier>: View {
     private let isActive: Bool
     private let onDismiss: (() -> Void)?
     private let artworkTransition: ArtworkTransition
+    private let onPresentationColorSchemeChange: ((ColorScheme) -> Void)?
 
     public init(player: PlayerState, services: PlayerServices, initialPage: NowPlayingPage = .artwork,
-                isActive: Bool = true, onDismiss: (() -> Void)? = nil, artworkTransition: ArtworkTransition) {
+                isActive: Bool = true, onDismiss: (() -> Void)? = nil,
+                onPresentationColorSchemeChange: ((ColorScheme) -> Void)? = nil,
+                artworkTransition: ArtworkTransition) {
         self.player = player; self.services = services; self.initialPage = initialPage
         self.isActive = isActive; self.onDismiss = onDismiss; self.artworkTransition = artworkTransition
+        self.onPresentationColorSchemeChange = onPresentationColorSchemeChange
     }
 
     public var body: some View {
         NowPlayingContent(artworkTransition: artworkTransition, initialPage: initialPage,
-                          onDismiss: onDismiss, isActive: isActive)
+                          onDismiss: onDismiss, isActive: isActive,
+                          onPresentationColorSchemeChange: onPresentationColorSchemeChange)
             .environment(player)
             .environment(services)
             .environment(services.actions)

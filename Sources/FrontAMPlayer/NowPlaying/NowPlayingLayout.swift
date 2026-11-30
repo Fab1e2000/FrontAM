@@ -7,7 +7,17 @@ nonisolated enum NowPlayingContentCoordinateSpace {
 @Observable
 final class NowPlayingGeometry {
     var backdropFrame: CGRect = .zero
-    @ObservationIgnored var palette: NowPlayingBackdropPalette?
+    var palette: NowPlayingBackdropPalette?
+    var presentationColorScheme: ColorScheme {
+        palette?.menuScheme(at: CGPoint(x: 0.5, y: 0.5)) ?? .dark
+    }
+
+    func scheme(at point: CGPoint) -> ColorScheme {
+        guard let palette, backdropFrame.width > 0, backdropFrame.height > 0 else { return .dark }
+        return palette.menuScheme(at: CGPoint(x: (point.x - backdropFrame.minX) / backdropFrame.width,
+                                              y: (point.y - backdropFrame.minY) / backdropFrame.height))
+    }
+
     let backdropAnchor = PlayerMenuAnchor.Location()
 
     @MainActor func menuScheme(at source: UIView?) -> ColorScheme {

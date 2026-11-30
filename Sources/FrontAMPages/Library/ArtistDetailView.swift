@@ -1,6 +1,7 @@
 import FrontAMCore
 import FrontAMNavigation
 import SwiftUI
+import UIKit
 
 @MainActor public func artistPreview(_ artist: LibraryArtistItem) -> LibraryNavigationPreview {
     .init(route: .artist(artist.id), ownerID: nil, title: artist.name, artwork: artist.artwork ?? .missing)
@@ -67,6 +68,7 @@ public struct ArtistDetailView: View {
     @ScaledMetric(relativeTo: .title3) private var headingSize = 20.0
     @Environment(\.libraryNavigationChrome) private var chrome
     @State private var biography = false
+    @State private var shareSource = ArtistShareSource()
     @State private var shade: CGFloat = 96
     @State private var menuCenter: CGPoint?
     @State private var headerMenuScheme: ColorScheme?
@@ -187,7 +189,10 @@ public struct ArtistDetailView: View {
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if let url = detail.shareURL {
-                    ShareLink(item: url) { Image(systemName: "square.and.arrow.up").foregroundStyle(barInk) }
+                    Button { shareSource.share(url, colorScheme: barScheme) } label: {
+                        Image(systemName: "square.and.arrow.up").foregroundStyle(barInk)
+                    }
+                    .accessibilityLabel(pageText("共享"))
                 }
                 Menu {
                     Button(detail.isFavorite ? pageText("取消喜爱") : pageText("喜爱"),
@@ -214,8 +219,10 @@ public struct ArtistDetailView: View {
             return Int((raw * 2).rounded())
         } action: { _, quantized in shade = CGFloat(quantized) / 2 }
         .background { fill.ignoresSafeArea() }
+        .background { if detail.shareURL != nil { ArtistShareAnchor(source: shareSource) } }
         .sheet(isPresented: $biography) {
             NavigationStack { ScrollView { Text(detail.biography).frame(maxWidth: .infinity, alignment: .leading).padding(20) }.navigationTitle(detail.name).toolbar { ToolbarItem(placement: .confirmationAction) { Button(pageText("完成")) { biography = false } } } }.presentationDetents([.large])
+                .preferredColorScheme(scheme)
         }
     }
     private var pageBackground: ArtistPageBackground {
@@ -384,4 +391,32 @@ private struct ArtistSongRow: View {
         }
         .songContextMenu(song)
     }
+}
+
+@MainActor
+private final class ArtistShareSource {
+    weak var view: UIView?
+
+    func share(_ url: URL, colorScheme: ColorScheme) {
+        guard let view, let (owner, presenter) = NativePresentation.presenters(for: view),
+              owner === presenter else { return }
+        let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        activity.overrideUserInterfaceStyle = UIUserInterfaceStyle(colorScheme)
+        activity.popoverPresentationController?.sourceView = view
+        activity.popoverPresentationController?.sourceRect = view.bounds
+        presenter.present(activity, animated: true)
+    }
+}
+
+private struct ArtistShareAnchor: UIViewRepresentable {
+    let source: ArtistShareSource
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) { source.view = view }
 }

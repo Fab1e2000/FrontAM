@@ -213,7 +213,7 @@ private struct SongListRowModifier: ViewModifier {
             OnlineSongTrailingSwipeButtons(song: song, items: items, animateRemoval: animateRemoval)
         case .editablePlaylist(let remove):
             Button(pageText("移除"), systemImage: "minus.circle.fill") {
-                CenteredActionSheet.confirmRemoveFromPlaylist(remove)
+                CenteredActionSheet.confirmRemoveFromPlaylist(colorScheme: explicitColorScheme ?? environmentColorScheme, remove)
             }
             .labelStyle(.iconOnly)
             .tint(.red)

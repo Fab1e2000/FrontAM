@@ -2,14 +2,16 @@ import FrontAMCore
 import SwiftUI
 
 extension View {
-    public func addToPlaylistSheet(_ library: any FrontAMPlaylistSource, toasts: LibraryToastCenter) -> some View {
-        modifier(AddToPlaylistSheet(library: library, toasts: toasts))
+    public func addToPlaylistSheet(_ library: any FrontAMPlaylistSource, toasts: LibraryToastCenter,
+                                   colorScheme: ColorScheme? = nil) -> some View {
+        modifier(AddToPlaylistSheet(library: library, toasts: toasts, colorScheme: colorScheme))
     }
 }
 
 private struct AddToPlaylistSheet: ViewModifier {
     let library: any FrontAMPlaylistSource
     let toasts: LibraryToastCenter
+    let colorScheme: ColorScheme?
     @State private var pendingToast: LibraryToast?
 
     func body(content: Content) -> some View {
@@ -19,6 +21,7 @@ private struct AddToPlaylistSheet: ViewModifier {
         }) { addition in
             AddToPlaylistView(library: library, songs: addition.songs) { pendingToast = $0 }
                 .presentationDetents([.large])
+                .preferredColorScheme(colorScheme)
         }
     }
 }
@@ -50,10 +53,10 @@ private struct AddToPlaylistList: View {
     @Binding var sort: PlaylistSort
     @Binding var selection: Set<String>?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var query = ""
     @State private var isCreatingPlaylist = false
     @State private var isNamingFolder = false
-    @State private var folderName = ""
 
     private var recent: [LibraryPlaylistItem] {
         Array(library.playlists.filter { !$0.isSystem && !$0.isReadOnly }.sorted { $0.lastPlayedOrder > $1.lastPlayedOrder }.prefix(3))
@@ -115,7 +118,6 @@ private struct AddToPlaylistList: View {
                 ToolbarItem(placement: .bottomBar) {
                     Menu(pageText("新建"), systemImage: "plus") {
                         Button(pageText("新建文件夹"), systemImage: "folder.badge.plus") {
-                            folderName = ""
                             isNamingFolder = true
                         }
                         Button(pageText("新建播放列表"), systemImage: "text.badge.plus") { isCreatingPlaylist = true }
@@ -133,18 +135,10 @@ private struct AddToPlaylistList: View {
         }
         .sheet(isPresented: $isCreatingPlaylist) {
             NewPlaylistView(library: library, folderID: folderID)
+                .preferredColorScheme(colorScheme)
         }
-        .alert(pageText("新建文件夹"), isPresented: $isNamingFolder) {
-            TextField(pageText("文件夹名称"), text: $folderName)
-            Button(pageText("取消"), role: .cancel) {}
-            Button(pageText("创建")) {
-                let name = folderName.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !name.isEmpty else { return }
-                library.createFolder(named: name, in: folderID)
-            }
-            .disabled(folderName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-        } message: {
-            Text(pageText("请为此文件夹输入名称。"))
+        .createFolderAlert(isPresented: $isNamingFolder) { name in
+            library.createFolder(named: name, in: folderID)
         }
     }
 

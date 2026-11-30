@@ -383,6 +383,7 @@ public struct CollectionCardLink<Label: View>: View {
     @Environment(\.collectionMenuActions) private var actions
     @Environment(\.libraryZoomNamespace) private var zoomNamespace
     @State private var isConfirmingDeletion = false
+    @Environment(\.colorScheme) private var colorScheme
 
     public var body: some View {
         if let route = item.route {
@@ -406,14 +407,13 @@ public struct CollectionCardLink<Label: View>: View {
                                    }, tap: tap,
                                    drag: drag, drop: drop)
                 .padding(-8)
-                .alert("", isPresented: $isConfirmingDeletion) {
-                    Button(pageText("从资料库删除"), role: .destructive) {
+                .nativeAlert(message: route.deletionMessage, isPresented: $isConfirmingDeletion,
+                             colorScheme: colorScheme, actions: [
+                    NativeAlertAction(pageText("从资料库删除"), style: .destructive) {
                         withAnimation(reducesMotion ? nil : .default) { actions.delete(route) }
-                    }
-                    Button(pageText("取消"), role: .cancel) {}
-                } message: {
-                    Text(route.deletionMessage)
-                }
+                    },
+                    NativeAlertAction(pageText("取消"), style: .cancel),
+                ])
                 .libraryZoomSource(route, in: zoomNamespace)
         } else {
             label
@@ -476,8 +476,10 @@ public struct SongMenuActions {
     @MainActor public func albumTrackSections(for song: LibrarySongItem, isDownloaded: Bool,
                                        download: @escaping () -> Void, removeDownload: @escaping () -> Void,
                                        notify: @escaping (LibraryToast) -> Void,
+                                       colorScheme: ColorScheme? = nil, source: @escaping () -> UIView? = { nil },
                                        open: @escaping (LibraryRoute) -> Void = { _ in }) -> LibraryMenuSections {
-        rowMenuSections(for: song, inAlbum: true, explicitNotify: notify, open: open)
+        rowMenuSections(for: song, inAlbum: true, explicitNotify: notify,
+                        colorScheme: colorScheme, source: source, open: open)
     }
 
     @MainActor private func downloadItem(for song: LibrarySongItem) -> LibraryMenuItem? {
@@ -503,12 +505,13 @@ public struct SongMenuActions {
 
     @MainActor public func sections(for song: LibrarySongItem, notify explicitNotify: ((LibraryToast) -> Void)? = nil,
                             removeFromPlaylist: (() -> Void)? = nil,
+                            colorScheme: ColorScheme? = nil, source: @escaping () -> UIView? = { nil },
                             goToAlbum: @escaping () -> Void) -> LibraryMenuSections {
         let notify = explicitNotify ?? self.notify
         let asyncFavorite = isAsynchronousFavorite(song)
         var quick = [favoriteItem(isFavorite: song.isFavorite) {
             if song.isFavorite {
-                CenteredActionSheet.confirmRemoveFromLiked {
+                CenteredActionSheet.confirmRemoveFromLiked(colorScheme: colorScheme, from: source()) {
                     if !asyncFavorite { LibraryHaptics.success() }
                     removeFromFavorites(song)
                     if !asyncFavorite { notify(.unfavorited) }
@@ -523,7 +526,7 @@ public struct SongMenuActions {
         var additions = [LibraryMenuItem(title: pageText("添加到播放列表"), systemImage: "text.badge.plus") { addToPlaylist(song) }]
         if let removeFromPlaylist {
             additions.append(LibraryMenuItem(title: pageText("从歌单移除"), systemImage: "minus.circle", isDestructive: true) {
-                CenteredActionSheet.confirmRemoveFromPlaylist(removeFromPlaylist)
+                CenteredActionSheet.confirmRemoveFromPlaylist(colorScheme: colorScheme, from: source(), removeFromPlaylist)
             })
         }
         var groups: LibraryMenuSections = [quick, additions,
@@ -537,8 +540,10 @@ public struct SongMenuActions {
     @MainActor public func rowMenuSections(for song: LibrarySongItem, inAlbum: Bool = false,
                                     removeFromPlaylist: (() -> Void)? = nil,
                                     explicitNotify: ((LibraryToast) -> Void)? = nil,
+                                    colorScheme: ColorScheme? = nil, source: @escaping () -> UIView? = { nil },
                                     open: @escaping (LibraryRoute) -> Void) -> LibraryMenuSections {
-        var groups = sections(for: song, notify: explicitNotify, removeFromPlaylist: removeFromPlaylist, goToAlbum: { openAlbum(song, open) })
+        var groups = sections(for: song, notify: explicitNotify, removeFromPlaylist: removeFromPlaylist,
+                              colorScheme: colorScheme, source: source, goToAlbum: { openAlbum(song, open) })
         var links: [LibraryMenuItem] = []
         let usesCatalog = song.hasCatalogActions || downloads?.canRemove(song) == true
         if !inAlbum {
@@ -629,6 +634,7 @@ public struct OnlineSongTrailingSwipeButtons: View {
     public let song: LibrarySongItem
     public let items: [OnlineSongTrailingSwipe]
     public var animateRemoval = false
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.songMenuActions) private var songActions
     @Environment(\.libraryDownloads) private var downloads
 
@@ -663,7 +669,7 @@ public struct OnlineSongTrailingSwipeButtons: View {
         if items.contains(.removeFromLiked) {
             Button(pageText("从喜欢歌曲移除"), systemImage: "trash") {
                 let asyncFavorite = songActions.isAsynchronousFavorite(song)
-                CenteredActionSheet.confirmRemoveFromLiked {
+                CenteredActionSheet.confirmRemoveFromLiked(colorScheme: colorScheme) {
                     if !asyncFavorite { LibraryHaptics.success() }
                     if animateRemoval {
                         withAnimation { songActions.removeFromFavorites(song) }
@@ -691,7 +697,7 @@ private struct SongContextMenu: ViewModifier {
     func body(content: Content) -> some View {
         let lines = [song.title, song.artist, song.album]
         content.contextMenu {
-            SongNavigationMenu(song: song, onRemoveFromPlaylist: onRemoveFromPlaylist)
+            SongNavigationMenu(song: song, onRemoveFromPlaylist: onRemoveFromPlaylist, colorScheme: scheme)
         } preview: {
             let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(textSize))
             let size = MenuPreviewCard.size(for: lines, compatibleWith: traits)
@@ -807,9 +813,12 @@ public struct MenuPreviewCard: View {
 private struct SongNavigationMenu: View {
     let song: LibrarySongItem
     var onRemoveFromPlaylist: (() -> Void)? = nil
+    var colorScheme: ColorScheme? = nil
+    @Environment(\.colorScheme) private var environmentColorScheme
     @Environment(\.songMenuActions) private var actions
     @Environment(\.openLibraryRoute) private var open
     var body: some View {
-        LibraryMenuContents(sections: actions.rowMenuSections(for: song, removeFromPlaylist: onRemoveFromPlaylist) { open($0, preview: actions.albumPreview(song, $0)) })
+        LibraryMenuContents(sections: actions.rowMenuSections(for: song, removeFromPlaylist: onRemoveFromPlaylist,
+            colorScheme: colorScheme ?? environmentColorScheme) { open($0, preview: actions.albumPreview(song, $0)) })
     }
 }

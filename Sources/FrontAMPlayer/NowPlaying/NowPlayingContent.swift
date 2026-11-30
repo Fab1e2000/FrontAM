@@ -29,6 +29,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @State private var pagePerformanceInterval: (() -> Void)?
     @Namespace private var pageArtworkNamespace
     private let onDismiss: (() -> Void)?
+    private let onPresentationColorSchemeChange: ((ColorScheme) -> Void)?
     private let isActive: Bool
     private var visualsActive: Bool { isActive && scenePhase == .active }
     private var animatesPageChanges: Bool { visualsActive && !accessibilityReduceMotion }
@@ -51,9 +52,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             : .easeInOut(duration: 0.12)
     }
     init(artworkTransition: ArtworkTransition, initialPage: NowPlayingPage = .artwork, onDismiss: (() -> Void)? = nil,
-         geometry: NowPlayingGeometry = NowPlayingGeometry(), isActive: Bool = true) {
+         geometry: NowPlayingGeometry = NowPlayingGeometry(), isActive: Bool = true,
+         onPresentationColorSchemeChange: ((ColorScheme) -> Void)? = nil) {
         self.artworkTransition = artworkTransition
         self.onDismiss = onDismiss
+        self.onPresentationColorSchemeChange = onPresentationColorSchemeChange
         self.isActive = isActive
         _page = State(initialValue: initialPage)
         _geometryState = State(initialValue: geometry)
@@ -122,6 +125,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
         .onChange(of: accessibilityReduceMotion) { _, reduced in
             if reduced { finishPageChange() }
+        }
+        .onChange(of: geometryState.presentationColorScheme, initial: true) { _, scheme in
+            onPresentationColorSchemeChange?(scheme)
         }
         .onChange(of: visualsActive) { _, active in
             if !active { finishPageChange() }

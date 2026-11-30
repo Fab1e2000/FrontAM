@@ -28,6 +28,7 @@ public struct PlaylistEditor: View {
     public let library: any FrontAMPlaylistSource
     public let availableSongs: [LibrarySongItem]
     @Environment(\.frontAMPlaylistEditorInitialText) private var initialText
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var description = ""
@@ -117,6 +118,7 @@ public struct PlaylistEditor: View {
                     existingIDs: Set(tracks.map(\.id)),
                     playlistLibrary: library
                 ) { selected in tracks.append(contentsOf: selected) }
+                .preferredColorScheme(colorScheme)
             }
             .modifier(PlaylistCoverPicker(selection: coverSelection))
             .interactiveDismissDisabled(hasChanges)
@@ -367,11 +369,14 @@ public struct PlaylistCoverMenu: View {
 
 public struct PlaylistCoverPicker: ViewModifier {
     @Bindable public var selection: PlaylistCoverSelection
+    @Environment(\.colorScheme) private var colorScheme
 
     public func body(content: Content) -> some View {
         content
             .fullScreenCover(isPresented: $selection.showsCamera) {
-                PlaylistCoverCamera(image: $selection.image).ignoresSafeArea()
+                PlaylistCoverCamera(image: $selection.image)
+                    .ignoresSafeArea()
+                    .preferredColorScheme(colorScheme)
             }
             .photosPicker(isPresented: $selection.showsPhotoPicker, selection: $selection.photo, matching: .images)
             .fileImporter(isPresented: $selection.showsFilePicker, allowedContentTypes: [.image]) { result in
@@ -429,10 +434,13 @@ private struct PlaylistCoverCamera: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
         picker.sourceType = .camera
+        picker.overrideUserInterfaceStyle = UIUserInterfaceStyle(context.environment.colorScheme)
         picker.delegate = context.coordinator
         return picker
     }
-    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {}
+    func updateUIViewController(_ controller: UIImagePickerController, context: Context) {
+        controller.overrideUserInterfaceStyle = UIUserInterfaceStyle(context.environment.colorScheme)
+    }
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
         let parent: PlaylistCoverCamera

@@ -1013,6 +1013,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
             guard let presenter, presenter.presentedViewController == nil else { return }
 
             let alert = UIAlertController(title: "清除播放历史？", message: nil, preferredStyle: .alert)
+            alert.overrideUserInterfaceStyle = UIUserInterfaceStyle(latest?.geometry?.presentationColorScheme ?? .dark)
             alert.addAction(UIAlertAction(title: "取消", style: .cancel))
             alert.addAction(UIAlertAction(title: "清除", style: .destructive) { [weak self] _ in
                 if let self {

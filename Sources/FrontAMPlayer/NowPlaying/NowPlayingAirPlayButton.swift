@@ -5,9 +5,13 @@ import CoreBluetooth
 struct ReferenceAirPlayButton: View {
     var opacity: Double = 0.72
     @State private var route = ReferenceAudioOutputRoute()
+    @State private var center: CGPoint?
+    @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
 
     var body: some View {
-        ReferenceAirPlayRoutePicker(opacity: route.symbol == nil ? opacity : 0)
+        let scheme = center.flatMap { geometry?.scheme(at: $0) } ?? .dark
+        let ink: UIColor = scheme == .dark ? .white : .black
+        ReferenceAirPlayRoutePicker(tint: ink.withAlphaComponent(route.symbol == nil ? opacity : 0), scheme: scheme)
             .scaleEffect(1.12)
             .overlay {
                 if let symbol = route.symbol {
@@ -15,16 +19,17 @@ struct ReferenceAirPlayButton: View {
                         .resizable()
                         .scaledToFit()
                         .frame(width: 70.0 / 3, height: 53.0 / 3)
-                        .foregroundStyle(.white.opacity(opacity))
+                        .foregroundStyle(Color(uiColor: ink).opacity(opacity))
                         .allowsHitTesting(false)
                 }
             }
-            .blendMode(.plusLighter)
+            .blendMode(scheme == .dark ? .plusLighter : .normal)
             .overlay(alignment: .top) {
                 if route.output.isExternal {
                     Text(route.output.name)
                         .font(.system(size: 13, weight: .semibold))
-                        .nowPlayingPlusLighter(opacity)
+                        .foregroundStyle(Color(uiColor: ink).opacity(opacity))
+                        .blendMode(scheme == .dark ? .plusLighter : .normal)
                         .lineLimit(1)
                         .frame(width: 180, height: 18)
                         .offset(y: 47)
@@ -32,6 +37,10 @@ struct ReferenceAirPlayButton: View {
                         .accessibilityHidden(true)
                 }
             }
+        .onGeometryChange(for: CGPoint.self) { proxy in
+            let frame = proxy.frame(in: .named(NowPlayingContentCoordinateSpace.name))
+            return CGPoint(x: frame.midX, y: frame.midY)
+        } action: { center = $0 }
         .accessibilityLabel("音频输出")
         .accessibilityValue(route.output.name)
         .accessibilityHint("选择播放设备")
@@ -210,7 +219,8 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
 }
 
 private struct ReferenceAirPlayRoutePicker: UIViewRepresentable {
-    let opacity: Double
+    let tint: UIColor
+    let scheme: ColorScheme
 
     func makeUIView(context: Context) -> AVRoutePickerView {
         let picker = AVRoutePickerView()
@@ -219,7 +229,8 @@ private struct ReferenceAirPlayRoutePicker: UIViewRepresentable {
     }
 
     func updateUIView(_ picker: AVRoutePickerView, context: Context) {
-        picker.tintColor = UIColor.white.withAlphaComponent(opacity)
-        picker.activeTintColor = UIColor.white.withAlphaComponent(opacity)
+        picker.overrideUserInterfaceStyle = UIUserInterfaceStyle(scheme)
+        picker.tintColor = tint
+        picker.activeTintColor = tint
     }
 }
