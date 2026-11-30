@@ -10,11 +10,6 @@ public struct NowPlayingMarqueeText: View {
     @State private var textWidth: CGFloat = 0
     @State private var containerWidth: CGFloat = 0
 
-    private static let gap: CGFloat = 40
-    private static let speed: CGFloat = 30
-    private static let pause: TimeInterval = 2.5
-    private static let fadeWidth: CGFloat = 12
-
     private var scrolls: Bool {
         isActive && visualsActive && scenePhase == .active && !accessibilityReduceMotion
             && containerWidth > 0 && textWidth > containerWidth + 0.5
@@ -48,43 +43,64 @@ public struct NowPlayingMarqueeText: View {
             }
             .overlay(alignment: .leading) {
                 if scrolls {
-                    scrollingText
+                    ScrollingTitle(text: text, textWidth: textWidth, width: containerWidth)
+                        .id(ScrollingTitle.Identity(text: text, textWidth: textWidth))
                         .transition(.identity)
+                        .accessibilityHidden(true)
                 }
             }
             .geometryGroup()
             .accessibilityLabel(text)
     }
 
-    private var scrollingText: some View {
-        let distance = textWidth + Self.gap
-        let scrollDuration = TimeInterval(distance / Self.speed)
-        let width = containerWidth
-        let fadeWidth = Self.fadeWidth
-        return HStack(spacing: Self.gap) {
-            Text(text).lineLimit(1).fixedSize()
-            Text(text).lineLimit(1).fixedSize()
+    private struct ScrollingTitle: View {
+        struct Identity: Hashable {
+            let text: String
+            let textWidth: CGFloat
         }
-        .keyframeAnimator(initialValue: CGFloat.zero) { content, progress in
-            content
-                .offset(x: -progress * distance)
-                .frame(width: width, alignment: .leading)
-                .clipped()
-                .modifier(MarqueeHorizontalEdgeMask(width: width, fadeWidth: fadeWidth, leadingFadeOpacity: progress > 0 ? 1 : 0))
-        } keyframes: { _ in
-            MoveKeyframe(CGFloat.zero)
-            LinearKeyframe(CGFloat.zero, duration: Self.pause)
-            LinearKeyframe(CGFloat(1), duration: scrollDuration)
+
+        let text: String
+        let textWidth: CGFloat
+        let width: CGFloat
+        @State private var started = false
+
+        private static let gap: CGFloat = 40
+        private static let speed: CGFloat = 30
+        private static let startDelay: TimeInterval = 2.5
+        private static let fadeWidth: CGFloat = 12
+
+        var body: some View {
+            let distance = textWidth + Self.gap
+            let movement = Animation.linear(duration: TimeInterval(distance / Self.speed))
+                .repeatForever(autoreverses: false)
+                .delay(Self.startDelay)
+            let leadingFade = Animation.linear(duration: TimeInterval(Self.fadeWidth / Self.speed))
+                .delay(Self.startDelay)
+            HStack(spacing: Self.gap) {
+                Text(text).lineLimit(1).fixedSize()
+                Text(text).lineLimit(1).fixedSize()
+            }
+            .offset(x: started ? -distance : 0)
+            .animation(movement, value: started)
+            .frame(width: width, alignment: .leading)
+            .clipped()
+            .modifier(MarqueeHorizontalEdgeMask(width: width, fadeWidth: Self.fadeWidth,
+                                               leadingFadeOpacity: started ? 1 : 0))
+            .animation(leadingFade, value: started)
+            .onAppear { started = true }
         }
-        .id(text)
-        .accessibilityHidden(true)
     }
 }
 
-private struct MarqueeHorizontalEdgeMask: ViewModifier {
+nonisolated private struct MarqueeHorizontalEdgeMask: ViewModifier, Animatable {
     let width: CGFloat
     let fadeWidth: CGFloat
-    let leadingFadeOpacity: Double
+    var leadingFadeOpacity: Double
+
+    var animatableData: Double {
+        get { leadingFadeOpacity }
+        set { leadingFadeOpacity = newValue }
+    }
 
     func body(content: Content) -> some View {
         let total = max(width, 1)
