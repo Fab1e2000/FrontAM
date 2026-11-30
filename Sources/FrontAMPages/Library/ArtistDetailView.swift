@@ -57,6 +57,7 @@ public struct ArtistDetail {
 public struct ArtistDetailView: View {
     public let detail: ArtistDetail
     public var playSong: ((LibrarySongItem) -> Void)?
+    private let playSongRow: ((LibrarySongItem) -> Void)?
     public var toggleFavorite: (() -> Void)?
     public var collectRelease: ((LibraryShelfItem) -> Void)?
     public var retry: ((String) -> Void)?
@@ -143,7 +144,7 @@ public struct ArtistDetailView: View {
                         heading(.songs)
                         VStack(spacing: 0) {
                             ForEach(detail.songs.prefix(5)) { song in
-                                ArtistSongRow(song: song, songs: detail.songs, source: detail.name, dark: true, playSong: playSong)
+                                ArtistSongRow(song: song, songs: detail.songs, source: detail.name, dark: true, playSong: playSongRow ?? playSong)
                             }
                         }
                     }.padding(.horizontal, 20).padding(.top, 24)
@@ -265,11 +266,13 @@ public struct ArtistDetailView: View {
 
     public init(detail: ArtistDetail,
                 playSong: ((LibrarySongItem) -> Void)? = nil,
+                playSongRow: ((LibrarySongItem) -> Void)? = nil,
                 toggleFavorite: (() -> Void)? = nil,
                 collectRelease: ((LibraryShelfItem) -> Void)? = nil,
                 retry: ((String) -> Void)? = nil) {
         self.detail = detail
         self.playSong = playSong
+        self.playSongRow = playSongRow
         self.toggleFavorite = toggleFavorite
         self.collectRelease = collectRelease
         self.retry = retry
