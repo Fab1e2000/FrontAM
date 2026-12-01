@@ -30,15 +30,16 @@ public struct AddToPlaylistView: View {
     public let library: any FrontAMPlaylistSource
     public let songs: [LibrarySongItem]
     public let added: (LibraryToast) -> Void
+    @State private var draft = AccountPlaylistDraft()
     @State private var sort = PlaylistSort.type
     @State private var selection: Set<String>?
 
     public var body: some View {
         NavigationStack {
-            AddToPlaylistList(library: library, songs: songs, added: added, folderID: nil,
+            AddToPlaylistList(library: library, songs: songs, added: added, draft: draft, folderID: nil,
                               sort: $sort, selection: $selection)
                 .navigationDestination(for: String.self) { folderID in
-                    AddToPlaylistList(library: library, songs: songs, added: added, folderID: folderID,
+                    AddToPlaylistList(library: library, songs: songs, added: added, draft: draft, folderID: folderID,
                                       sort: $sort, selection: $selection)
                 }
         }
@@ -49,6 +50,7 @@ private struct AddToPlaylistList: View {
     let library: any FrontAMPlaylistSource
     let songs: [LibrarySongItem]
     let added: (LibraryToast) -> Void
+    let draft: AccountPlaylistDraft
     let folderID: String?
     @Binding var sort: PlaylistSort
     @Binding var selection: Set<String>?
@@ -177,7 +179,7 @@ private struct AddToPlaylistList: View {
                     selection = current
                 } else {
                     submission.perform {
-                        let count = try await library.insertTracks(songs, into: playlist.id)
+                        let count = try await library.insertTracks(songs, into: playlist.id, draft: draft)
                         added(.addedToPlaylist(count: count, title: playlist.title,
                                                artwork: library.displayArtwork(of: playlist), playlistID: playlist.id))
                         library.pendingAddition = nil
@@ -230,7 +232,7 @@ private struct AddToPlaylistList: View {
         submission.perform {
             var count = 0
             for target in targets {
-                count += try await library.insertTracks(songs, into: target.id)
+                count += try await library.insertTracks(songs, into: target.id, draft: draft)
                 selection?.remove(target.id)
             }
             added(.addedToPlaylists(count: count, playlistCount: targets.count))

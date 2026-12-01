@@ -17,7 +17,9 @@ public struct LibrarySongDisplaySource: Equatable, Sendable {
 public struct LibrarySongItem: Identifiable, Equatable {
     public let displaySource: LibrarySongDisplaySource
     public let id: String
+    private let albumIdentity: KeyPath<Self, String>?
     public var albumID: String {
+        if let albumIdentity { return self[keyPath: albumIdentity] }
         if let onlineAlbumID, let prefix = displaySource.catalogAlbumIDPrefix { return prefix + String(onlineAlbumID) }
         return albumDirectory.map { "folder:" + $0 } ?? (albumArtist + "\u{001F}" + album)
     }
@@ -62,8 +64,9 @@ public struct LibrarySongItem: Identifiable, Equatable {
          duration: Int = 0, isPinned: Bool = false, addedOrder: Int = 0, isFavorite: Bool = false,
          favoriteAddedAt: Date? = nil, unavailabilityReason: String? = nil,
          onlineAlbumID: Int64? = nil, artistReferences: [LibraryArtistReference] = [], year: Int? = nil,
-         displaySource: LibrarySongDisplaySource) {
+         displaySource: LibrarySongDisplaySource, albumIdentity: KeyPath<Self, String>? = nil) {
         self.displaySource = displaySource
+        self.albumIdentity = albumIdentity
         self.id = id; self.title = title; self.artist = artist; self.album = album
         self.albumArtist = albumArtist; self.trackNumber = trackNumber
         self.albumDirectory = albumDirectory; self.discNumber = discNumber

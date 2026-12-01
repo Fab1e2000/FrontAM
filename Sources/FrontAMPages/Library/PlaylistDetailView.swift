@@ -209,7 +209,7 @@ public struct PlaylistDetailView: View {
                 ? .standard(animateFavoriteRemoval: false)
                 : .editablePlaylist(remove: { song in
                     if playlist.isAccountEditable, let writer = library.accountWriter {
-                        submission.perform { try await writer.apply(.remove(song.id), to: playlistID) }
+                        submission.perform { try await writer.apply(.remove(song.id), to: playlistID, draft: submission.draft) }
                     } else { withAnimation(reducesMotion ? nil : .default) { library.removeSong(song.id, from: playlistID) } }
                 }),
             pendingPlaybackSongID: pendingPlayback?.songID,
@@ -627,6 +627,7 @@ private struct PlaylistEditorContent: View {
 }
 
 private struct PlaylistAddMusicContent: View {
+    @State private var draft = AccountPlaylistDraft()
     let playlistID: String
     let library: any FrontAMPlaylistSource
     let songs: @MainActor () -> [LibrarySongItem]
@@ -641,7 +642,7 @@ private struct PlaylistAddMusicContent: View {
             playlistLibrary: library,
             recentlyPlayedSongs: recentlyPlayedSongs
         ) { selected in
-            _ = try await library.insertTracks(selected, into: playlistID)
+            _ = try await library.insertTracks(selected, into: playlistID, draft: draft)
         }
     }
 }

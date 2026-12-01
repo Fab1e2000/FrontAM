@@ -9,6 +9,16 @@ import SwiftUI
     func createAccountPlaylist(title: String, isPublic: Bool, folderID: String?) async throws -> String
     func editingTracks(in id: String) async throws -> [LibrarySongItem]
     @discardableResult func apply(_ change: AccountPlaylistEdit, to id: String) async throws -> Int
+    @discardableResult func apply(_ change: AccountPlaylistEdit, to id: String, draft: AccountPlaylistDraft) async throws -> Int
+}
+
+/// Identity shared by retries while the editing form is open.
+public final class AccountPlaylistDraft: NSObject {}
+
+public extension AccountPlaylistWriting {
+    @discardableResult func apply(_ change: AccountPlaylistEdit, to id: String, draft: AccountPlaylistDraft) async throws -> Int {
+        try await apply(change, to: id)
+    }
 }
 
 /// A write may have reached the server even though its identifier was lost.
@@ -32,9 +42,9 @@ extension FrontAMPlaylistSource {
     public var accountWriter: (any AccountPlaylistWriting)? { nil }
 
     @discardableResult
-    func insertTracks(_ tracks: [LibrarySongItem], into id: String) async throws -> Int {
+    func insertTracks(_ tracks: [LibrarySongItem], into id: String, draft: AccountPlaylistDraft) async throws -> Int {
         if playlist(id)?.isAccountEditable == true, let accountWriter {
-            return try await accountWriter.apply(.add(tracks), to: id)
+            return try await accountWriter.apply(.add(tracks), to: id, draft: draft)
         }
         return addSongs(tracks, to: id)
     }
@@ -43,6 +53,7 @@ extension FrontAMPlaylistSource {
 /// Keeps a single submission active per form and leaves failed drafts open.
 @MainActor @Observable
 final class PlaylistSubmission {
+    let draft = AccountPlaylistDraft()
     var busy = false
     var message: String?
 

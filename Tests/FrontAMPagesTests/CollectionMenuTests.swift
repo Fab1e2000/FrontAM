@@ -2,6 +2,17 @@ import FrontAMPages
 import XCTest
 
 final class CollectionMenuTests: XCTestCase {
+    @MainActor func testHostCanSupplyAnOpaqueAlbumIdentity() {
+        let track = LibrarySongItem(id: "track", title: "Track", artist: "Artist", album: "opaque-album-key",
+                                    albumArtist: "Artist", trackNumber: 1, artwork: .missing,
+                                    albumDirectory: "folder", displaySource: .init(), albumIdentity: \.album)
+        XCTAssertEqual(track.albumID, "opaque-album-key")
+        let legacy = LibrarySongItem(id: "track", title: "Track", artist: "Artist", album: "Album",
+                                     albumArtist: "Artist", trackNumber: 1, artwork: .missing,
+                                     albumDirectory: "folder", displaySource: .init())
+        XCTAssertEqual(legacy.albumID, "folder:folder")
+    }
+
     @MainActor func testPlaylistEditingUsesHostCapabilityWithOpaqueIDs() {
         let route = FrontAMRoute.playlist("opaque-id")
         let item = FrontAMShelfItem(id: "opaque-id", title: "Playlist", artwork: .playlist, route: route)

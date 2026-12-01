@@ -121,7 +121,7 @@ public struct NewPlaylistView: View {
             }
             var count = 0
             if !initialSongs.isEmpty {
-                do { count = try await writer.apply(.add(initialSongs), to: id) }
+                do { count = try await writer.apply(.add(initialSongs), to: id, draft: submission.draft) }
                 catch { throw NSError(domain: "Playlist", code: 2, userInfo: [NSLocalizedDescriptionKey: pageText("歌单已创建，添加歌曲未完成。") + error.localizedDescription]) }
             }
             dismiss()

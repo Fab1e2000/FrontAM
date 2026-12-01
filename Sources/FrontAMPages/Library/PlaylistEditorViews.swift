@@ -182,7 +182,7 @@ public struct PlaylistEditor: View {
                 savedCover = image
             }
             if tracks.map(\.id) != original.songIDs {
-                try await writer.apply(.order(original: original.songIDs, tracks: tracks), to: playlistID)
+                try await writer.apply(.order(original: original.songIDs, tracks: tracks), to: playlistID, draft: submission.draft)
             }
         } else {
             let result = coverSelection.image.map { Artwork.image(Image(uiImage: $0)) } ?? artwork
@@ -462,7 +462,7 @@ public struct PlaylistDestinationPicker: View {
             List(destinations) { playlist in
                 Button {
                     submission.perform {
-                        _ = try await library.insertTracks(songs, into: playlist.id)
+                        _ = try await library.insertTracks(songs, into: playlist.id, draft: submission.draft)
                         dismiss()
                     }
                 } label: {
