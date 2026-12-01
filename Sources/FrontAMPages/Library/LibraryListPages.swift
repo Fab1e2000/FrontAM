@@ -34,6 +34,13 @@ public struct LibrarySongItem: Identifiable, Equatable {
         get { artworkState.value.artwork }
         set { var value = artworkState.snapshot; value.artwork = newValue; artworkState = SongArtworkState(value) }
     }
+
+    // A list diff and the initial cell configuration take a snapshot. The cell observes future changes.
+    var rowArtworkSnapshot: Artwork { artworkState.snapshot.artwork }
+
+    func hasSameRowArtwork(as other: Self) -> Bool {
+        artworkState === other.artworkState || rowArtworkSnapshot == other.rowArtworkSnapshot
+    }
     public var albumDirectory: String? = nil
     public var discNumber: Int = 1
     public var artworkData: Data? {
@@ -227,10 +234,14 @@ public struct SongsListView: View {
     public struct Projection {
         public let sections: [TitleSection<LibrarySongItem>]
         public let ordered: [LibrarySongItem]
+        public let indexedSections: [NativeTrackSection]?
 
-        public var indexedSections: [NativeTrackSection]? {
-            guard sections.first?.letter.isEmpty == false else { return nil }
-            return sections.map { NativeTrackSection(title: $0.letter, songIDs: $0.items.map(\.id)) }
+        init(sections: [TitleSection<LibrarySongItem>], ordered: [LibrarySongItem]) {
+            self.sections = sections
+            self.ordered = ordered
+            indexedSections = sections.first?.letter.isEmpty == false
+                ? sections.map { NativeTrackSection(title: $0.letter, songIDs: $0.items.map(\.id)) }
+                : nil
         }
     }
 

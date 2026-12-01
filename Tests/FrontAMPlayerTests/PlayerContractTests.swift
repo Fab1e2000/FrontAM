@@ -102,6 +102,11 @@ private struct TestTransition: ViewModifier {
     var issue: String?
     var duration = 120.0
     var progress = 0.0
+    @ObservationIgnored var timelineReads = 0
+    var timelineAnchor: PlayerTimelineAnchor {
+        timelineReads += 1
+        return PlayerTimelineAnchor(baseElapsed: progress, rate: isPlaying ? 1 : 0, duration: duration)
+    }
     var isCrossfadeEnabled = false
     var isShuffled = false
     var repeatMode = PlayerRepeatMode.off

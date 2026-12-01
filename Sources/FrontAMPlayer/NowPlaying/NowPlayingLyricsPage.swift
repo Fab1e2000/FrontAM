@@ -292,7 +292,7 @@ private struct NowPlayingLyricsLoadingRequest: Equatable {
     }
 }
 
-private struct LyricLineObserver: View {
+struct LyricLineObserver: View {
     let lyrics: PlayerLyrics?
     let isActive: Bool
     let fallback: Int?
@@ -308,6 +308,7 @@ private struct LyricLineObserver: View {
 
     private func resolvedLine(anchor: PlayerTimelineAnchor) -> Int? {
         guard isActive, let lyrics else { return fallback }
+        guard lyrics.isTimed else { return nil }
         let liveProgress = anchor.elapsed()
         if let interaction = progressInteraction {
             if let scrubbingTime = interaction.scrubbingProgress {
@@ -322,8 +323,8 @@ private struct LyricLineObserver: View {
     }
 
     var body: some View {
-        let anchor = player.timelineAnchor
-        let animatesLive = isActive && lyrics != nil && anchor.rate > 0 && !scrubbing
+        let anchor = isActive && lyrics?.isTimed == true ? player.timelineAnchor : .zero
+        let animatesLive = anchor.rate > 0 && !scrubbing
 
         Group {
             if animatesLive {
