@@ -301,7 +301,7 @@ struct NowPlayingBackdropPalette: Hashable, Sendable {
     }
 }
 
-final class NowPlayingBackdropCache: @unchecked Sendable {
+@MainActor final class NowPlayingBackdropCache {
     static let shared = NowPlayingBackdropCache()
 
     private final class Entry: NSObject {
@@ -309,7 +309,17 @@ final class NowPlayingBackdropCache: @unchecked Sendable {
         init(_ palette: NowPlayingBackdropPalette) { self.palette = palette }
     }
 
+    private final class Flight {
+        let id = UUID()
+        let task: Task<NowPlayingBackdropPalette?, Never>
+        var waiters: Set<UUID> = []
+
+        init(task: Task<NowPlayingBackdropPalette?, Never>) {
+            self.task = task
+        }
+    }
     private let cache = NSCache<NSURL, Entry>()
+    private var flights: [URL: Flight] = [:]
 
     init() {
         cache.countLimit = 64
@@ -321,19 +331,59 @@ final class NowPlayingBackdropCache: @unchecked Sendable {
 
     func removeCached(for url: URL) {
         cache.removeObject(forKey: url as NSURL)
+        flights.removeValue(forKey: url)?.task.cancel()
     }
 
     func prepare(_ image: UIImage, for url: URL) async -> NowPlayingBackdropPalette? {
-        if let existing = cached(for: url) { return existing }
-        let palette = await Task.detached(priority: .userInitiated) {
-            Self.analyze(image)
-        }.value
-        guard let palette else { return nil }
-        cache.setObject(Entry(palette), forKey: url as NSURL)
-        return palette
+        await prepare(for: url) { image }
     }
 
-    private static func analyze(_ image: UIImage) -> NowPlayingBackdropPalette? {
+    func prepare(for url: URL, load: @escaping @MainActor () async -> UIImage?) async -> NowPlayingBackdropPalette? {
+        guard !Task.isCancelled else { return nil }
+        if let existing = cached(for: url) { return existing }
+
+        let flight: Flight
+        if let existing = flights[url] {
+            flight = existing
+        } else {
+            let task = Task<NowPlayingBackdropPalette?, Never> {
+                guard !Task.isCancelled, let image = await load(), !Task.isCancelled else { return nil }
+                let analysis = Task.detached(priority: .userInitiated) {
+                    Task.isCancelled ? nil : Self.analyze(image)
+                }
+                return await withTaskCancellationHandler {
+                    await analysis.value
+                } onCancel: {
+                    analysis.cancel()
+                }
+            }
+            flight = Flight(task: task)
+            flights[url] = flight
+        }
+        let waiter = UUID()
+        let flightID = flight.id
+        flight.waiters.insert(waiter)
+        let palette = await withTaskCancellationHandler {
+            await flight.task.value
+        } onCancel: {
+            Task { @MainActor in self.release(waiter, for: url, flightID: flightID) }
+        }
+        let valid = !Task.isCancelled && flights[url]?.id == flightID
+        if valid, let palette { cache.setObject(Entry(palette), forKey: url as NSURL) }
+        release(waiter, for: url, flightID: flightID)
+        return valid ? palette : nil
+    }
+
+    private func release(_ waiter: UUID, for url: URL, flightID: UUID) {
+        guard let flight = flights[url], flight.id == flightID else { return }
+        flight.waiters.remove(waiter)
+        if flight.waiters.isEmpty {
+            flights.removeValue(forKey: url)
+            flight.task.cancel()
+        }
+    }
+
+    private nonisolated static func analyze(_ image: UIImage) -> NowPlayingBackdropPalette? {
         guard let cgImage = image.cgImage else { return nil }
         let size = 128
         let bytesPerRow = size * 4

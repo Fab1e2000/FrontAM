@@ -520,6 +520,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
         }
 
         private(set) var latest: NowPlayingQueueList?
+        private var previousVisibleList: NowPlayingQueueList?
         private var entriesByID: [PlayerQueueEntry.ID: PlayerQueueEntry] = [:]
         private var historyByID: [PlayerHistoryEntry.ID: PlayerHistoryEntry] = [:]
         private var displayedHistory: [PlayerHistoryEntry] = []
@@ -607,12 +608,22 @@ struct NowPlayingQueueList: UIViewRepresentable {
 
         @discardableResult
         func update(with list: NowPlayingQueueList, nativeOrder: [Item]? = nil) -> Bool {
+            let wasVisible = latest?.visualsActive == true
+            latest = list
+            guard list.visualsActive else {
+                if wasVisible {
+                    isReturningAfterHistoryClear = false
+                    collectionView?.prefetchDataSource = nil
+                    cancelArtworkRequests()
+                }
+                return false
+            }
             let interval = list.services?.diagnostics?.begin("QueueUpdate")
             defer { interval?() }
             guard let dataSource else { return false }
-            let previousList = latest
-            latest = list
-            if !list.visualsActive || previousList?.player !== list.player
+            let previousList = previousVisibleList
+            previousVisibleList = list
+            if previousList?.player !== list.player
                 || (isReturningAfterHistoryClear && (!list.history.isEmpty || collectionView?.isScrollAnimating != true)) {
                 isReturningAfterHistoryClear = false
             }
@@ -659,12 +670,11 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 cell.contentView.isHidden = !list.showsSongHeader
                 refreshed = true
             }
-            let visualsChanged = previousList?.visualsActive != list.visualsActive
-            let becameActive = list.visualsActive && previousList?.visualsActive == false
+            let becameActive = !wasVisible
             let servicesChanged = previousList?.services !== list.services
-            if !list.visualsActive || servicesChanged { cancelArtworkRequests() }
-            if !hasApplied || visualsChanged {
-                collectionView?.prefetchDataSource = list.visualsActive ? self : nil
+            if servicesChanged { cancelArtworkRequests() }
+            if !hasApplied || becameActive {
+                collectionView?.prefetchDataSource = self
             }
             let dependenciesChanged = previousList.map {
                 $0.player !== list.player || $0.actions !== list.actions
@@ -695,7 +705,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 nativeOrderMatches = nativeOrder == requestedItemIdentifiers
             }
             guard entriesChanged || historyChanged || !nativeOrderMatches || insetChanged || headerChanged
-                    || dependenciesChanged || servicesChanged || visualsChanged else { return refreshed }
+                    || dependenciesChanged || servicesChanged || becameActive else { return refreshed }
             contentRevision &+= 1
 
             var changedItems: Set<Item> = []
@@ -794,7 +804,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 }
                 snapshotApplicationCount += 1
                 let application = snapshotApplicationCount
-                let animatesDifferences = hasApplied && !returnsToQueue && !isReturningAfterHistoryClear
+                let animatesDifferences = hasApplied && !becameActive && !returnsToQueue && !isReturningAfterHistoryClear
                     && !historyOrderChanged && !trackChanged && !headerHeightChanged
                 if animatesDifferences {
                     dataSource.apply(snapshot, animatingDifferences: true) { [weak self] in
@@ -819,7 +829,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                         }
                     }
                     self.snapshotTargetOffset = nil
-                    if hasApplied, !returnsToQueue, !isReturningAfterHistoryClear, let collectionView {
+                    if hasApplied, !becameActive, !returnsToQueue, !isReturningAfterHistoryClear, let collectionView {
                         let historySlideY: CGFloat = if followsNewestHistory {
                             if historyAppendedCount > 0 {
                                 CGFloat(min(historyAppendedCount, 2)) * NowPlayingQueueList.historyRowHeight
@@ -862,7 +872,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                         case .track, .history:
                             needsRefresh = dependenciesChanged || insetChanged
                         case .songHeader:
-                            needsRefresh = visualsChanged
+                            needsRefresh = becameActive
                         case .empty:
                             needsRefresh = false
                         }

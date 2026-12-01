@@ -67,11 +67,14 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 player.nextInOrder?.track.artworkLoadID].compactMap { $0 }
     }
 
-    private var lyricsLoadKey: String {
-        "\(player.currentTrack?.id ?? "")/\(library.contentRevision)/\(lyricsModel.revision)"
+    private var lyricsLoadKey: NowPlayingLyricsModel.LoadKey? {
+        guard visualsActive, let trackID = player.currentTrack?.id else { return nil }
+        return .init(trackID: trackID, library: ObjectIdentifier(library), libraryRevision: library.contentRevision,
+                     importRevision: lyricsModel.revision)
     }
 
     var body: some View {
+        let lyricsLoadKey = lyricsLoadKey
         GeometryReader { geometry in
             let columns = NowPlayingColumns(size: geometry.size)
             let layout = columns.map { ReferenceNowPlayingLayout(columnWidth: $0.contentWidth, height: geometry.size.height) }
@@ -115,8 +118,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             for identity in Set(artworkPreparationIDs) { services?.artwork.prepare(identity) }
         }
         .task(id: lyricsLoadKey) {
-            guard let track = player.currentTrack else { return }
-            await lyricsModel.load(track: track, library: library, player: player)
+            guard let lyricsLoadKey else { return }
+            await lyricsModel.load(key: lyricsLoadKey, library: library)
         }
         .transaction {
             if !animatesPageChanges { $0.animation = nil; $0.disablesAnimations = true }
@@ -323,7 +326,10 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private func sharedSongHeader(for song: PlayerTrack) -> some View {
-        NowPlayingSongHeader(
+        let fadingOut = pageChange?.destination == .artwork
+            && (pageChange?.source == .lyrics
+                || (pageChange?.source == .queue && !queueHeaderOffset.isArtworkOffscreen))
+        return NowPlayingSongHeader(
             song: song,
             artworkNamespace: pageArtworkNamespace,
             usesReferenceLayout: true,
@@ -339,6 +345,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .animation(sharedSongHeaderOpacityAnimation, value: showsSharedSongHeader)
         .allowsHitTesting(showsSharedSongHeader)
         .accessibilityHidden(!showsSharedSongHeader)
+        .environment(\.playerVisualsActive, visualsActive && (showsSharedSongHeader || fadingOut))
         .frame(maxHeight: .infinity, alignment: .top)
         .modifier(QueueArtworkScrollMask(page: page, pageChange: pageChange, offset: queueHeaderOffset))
         .transaction { transaction in

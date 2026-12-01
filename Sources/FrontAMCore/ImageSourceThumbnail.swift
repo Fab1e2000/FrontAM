@@ -27,6 +27,15 @@ public enum ImageSourceThumbnail {
 
     public static func decode(_ data: Data, size: Size) -> Decoded? {
         guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions) else { return nil }
+        return decode(source, size: size)
+    }
+
+    public static func decode(at url: URL, size: Size) -> Decoded? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
+        return decode(source, size: size)
+    }
+
+    private static func decode(_ source: CGImageSource, size: Size) -> Decoded? {
         let dimensions = orientedSize(of: source)
         guard let image = image(from: source, maxPixels: size.maximumDimension(for: dimensions)) else { return nil }
         return Decoded(image: image, sourceSize: dimensions)

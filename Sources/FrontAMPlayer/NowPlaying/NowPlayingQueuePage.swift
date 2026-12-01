@@ -7,6 +7,7 @@ struct NowPlayingQueuePage: View {
     @Environment(PlayerState.self) private var player
     @Environment(\.nowPlayingLayout) private var layout
     @Environment(\.nowPlayingControlsOverflow) private var controlsOverflow
+    @Environment(\.playerVisualsActive) private var visualsActive
 
     let header: NowPlayingQueueSongHeader
     var showsSongHeader = true
@@ -20,9 +21,9 @@ struct NowPlayingQueuePage: View {
 
     var body: some View {
         NowPlayingQueueList(
-            entries: player.upcomingQueueEntries,
+            entries: visualsActive ? player.upcomingQueueEntries : [],
             version: player.upcomingQueueVersion,
-            history: player.playbackHistory,
+            history: visualsActive ? player.playbackHistory : [],
             trackTransitionKey: player.currentTrackTransitionKey,
             subtitle: player.automaticContinuationDescription,
             songHeader: header,

@@ -49,26 +49,29 @@ struct NowPlayingArtworkBackdrop: View {
         let trackID: String?
     }
 
-    private static func request(for url: URL?) -> PlayerArtworkRequest? {
-        url.map { PlayerArtworkRequest(url: $0, pixelWidth: 240, pixelHeight: 240) }
+    private var canPrepare: Bool {
+        visualsActive && scenePhase == .active
     }
 
     private var animatesGradient: Bool {
-        visualsActive && scenePhase == .active && isPlaying && !accessibilityReduceMotion
+        canPrepare && isPlaying && !accessibilityReduceMotion
     }
 
     private var crossfadesTracks: Bool {
-        visualsActive && scenePhase == .active && !accessibilityReduceMotion
+        canPrepare && !accessibilityReduceMotion
     }
 
     private var displayedPalette: NowPlayingBackdropPalette? {
-        if handoff != nil, renderedTrackID != trackID {
-            return artworkURL.flatMap { NowPlayingBackdropCache.shared.cached(for: $0) }
+        if renderedTrackID != trackID {
+            let cached = artworkURL.flatMap { NowPlayingBackdropCache.shared.cached(for: $0) }
+            if cached != nil || artworkURL == nil || handoff != nil { return cached }
         }
         return palette
     }
 
     var body: some View {
+        let currentRequest = canPrepare ? BackdropRequestID(url: artworkURL, trackID: trackID) : nil
+        let nextRequest = canPrepare && nextArtworkURL != artworkURL ? nextArtworkURL : nil
         GeometryReader { proxy in
             ZStack {
                 Color.black
@@ -104,22 +107,23 @@ struct NowPlayingArtworkBackdrop: View {
             if newValue != nil { hasDisplayedPalette = true }
             onPaletteChange?(newValue)
         }
-        .task(id: BackdropRequestID(url: artworkURL, trackID: trackID)) {
-            guard let artworkURL else {
-                if trackID == nil || renderedTrackID != trackID {
+        .task(id: currentRequest) {
+            guard let currentRequest else { return }
+            guard let artworkURL = currentRequest.url else {
+                if currentRequest.trackID == nil || renderedTrackID != currentRequest.trackID {
                     palette = nil
                 }
                 return
             }
             let nextPalette = await loadPalette(for: artworkURL)
             guard !Task.isCancelled else { return }
-            if nextPalette == nil, trackID != nil, renderedTrackID == trackID { return }
-            renderedTrackID = trackID
+            if nextPalette == nil, currentRequest.trackID != nil, renderedTrackID == currentRequest.trackID { return }
+            renderedTrackID = currentRequest.trackID
             palette = nextPalette
         }
-        .task(id: nextArtworkURL) {
-            if let nextArtworkURL, nextArtworkURL != artworkURL {
-                _ = await loadPalette(for: nextArtworkURL)
+        .task(id: nextRequest) {
+            if let nextRequest {
+                _ = await loadPalette(for: nextRequest)
             }
         }
     }
@@ -130,10 +134,11 @@ struct NowPlayingArtworkBackdrop: View {
 
     private func loadPalette(for url: URL) async -> NowPlayingBackdropPalette? {
         let cache = NowPlayingBackdropCache.shared
-        if let cached = cache.cached(for: url) { return cached }
-        guard let request = Self.request(for: url),
-              let loaded = try? await services?.artwork.load(request), !Task.isCancelled else { return nil }
-        return await cache.prepare(loaded, for: url)
+        let artwork = services?.artwork
+        let request = PlayerArtworkRequest(url: url, pixelWidth: 240, pixelHeight: 240)
+        return await cache.prepare(for: url) {
+            try? await artwork?.load(request)
+        }
     }
 }
 

@@ -62,7 +62,7 @@ final class ArtworkTests: XCTestCase {
     }
 
     @MainActor func testFileProviderDecodesAndReusesImageIOThumbnail() async throws {
-        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".png")
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".image")
         defer { try? FileManager.default.removeItem(at: url) }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
@@ -86,5 +86,95 @@ final class ArtworkTests: XCTestCase {
         let other = FrontAMLocalArtworkProvider()
         XCTAssertNil(other.resolvedURL(for: "opaque-cover"))
         XCTAssertNil(other.cached(url, pixels: 80))
+    }
+
+    @MainActor func testCancelledArtworkConsumerReturnsWhileSharedDecodeContinues() async throws {
+        let url = URL(fileURLWithPath: "/shared.image")
+        let decodeStarted = expectation(description: "Shared decode started")
+        let secondStarted = expectation(description: "Second request entered the provider")
+        let firstFinished = expectation(description: "Cancelled request returned before decode finished")
+        let gate = ThumbnailDecodeGate(started: decodeStarted)
+        let provider = FrontAMLocalArtworkProvider(decode: { _, _ in await gate.decode() })
+        let first = Task {
+            let result = await provider.load(url, pixels: 80)
+            firstFinished.fulfill()
+            return result
+        }
+        await fulfillment(of: [decodeStarted], timeout: 3)
+        let second = Task {
+            secondStarted.fulfill()
+            return await provider.load(url, pixels: 80)
+        }
+        await fulfillment(of: [secondStarted], timeout: 3)
+        first.cancel()
+        await fulfillment(of: [firstFinished], timeout: 3)
+        gate.finish()
+
+        let cancelledImage = await first.value
+        let visibleImage = await second.value
+        XCTAssertNil(cancelledImage)
+        XCTAssertNotNil(visibleImage)
+        XCTAssertTrue(provider.cached(url, pixels: 80) === visibleImage)
+        XCTAssertEqual(gate.runs, 1)
+    }
+
+    @MainActor func testLastArtworkConsumerCancelsDecodeAndItsResultIsDiscarded() async throws {
+        let url = URL(fileURLWithPath: "/cancelled.image")
+        let decodeStarted = expectation(description: "Image decode started")
+        let decodeCancelled = expectation(description: "Provider cancelled work with no callers")
+        let decodeFinished = expectation(description: "Image decoder returned its stale result")
+        let gate = ThumbnailDecodeGate(started: decodeStarted, cancelled: decodeCancelled, finished: decodeFinished)
+        let provider = FrontAMLocalArtworkProvider(decode: { _, _ in await gate.decode() })
+        let request = Task { await provider.load(url, pixels: 80) }
+        await fulfillment(of: [decodeStarted], timeout: 3)
+        request.cancel()
+        await fulfillment(of: [decodeCancelled], timeout: 3)
+        gate.finish()
+        await fulfillment(of: [decodeFinished], timeout: 3)
+
+        let cancelledImage = await request.value
+        XCTAssertNil(cancelledImage)
+        XCTAssertNil(provider.cached(url, pixels: 80))
+    }
+}
+
+@MainActor private final class ThumbnailDecodeGate {
+    private let started: XCTestExpectation
+    private let cancelled: XCTestExpectation?
+    private let finished: XCTestExpectation?
+    private var continuation: CheckedContinuation<Void, Never>?
+    private var released = false
+    private(set) var runs = 0
+
+    init(started: XCTestExpectation, cancelled: XCTestExpectation? = nil, finished: XCTestExpectation? = nil) {
+        self.started = started
+        self.cancelled = cancelled
+        self.finished = finished
+    }
+
+    func decode() async -> ImageSourceThumbnail.Decoded? {
+        runs += 1
+        if !released, continuation == nil {
+            await withTaskCancellationHandler {
+                await withCheckedContinuation { continuation in
+                    self.continuation = continuation
+                    started.fulfill()
+                }
+            } onCancel: { [cancelled] in
+                cancelled?.fulfill()
+            }
+        }
+        let size = CGSize(width: 80, height: 80)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+        finished?.fulfill()
+        return image.cgImage.map { ImageSourceThumbnail.Decoded(image: $0, sourceSize: size) }
+    }
+
+    func finish() {
+        released = true
+        continuation?.resume()
+        continuation = nil
     }
 }

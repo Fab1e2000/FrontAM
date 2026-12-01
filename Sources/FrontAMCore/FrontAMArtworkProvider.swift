@@ -22,7 +22,14 @@ public enum FrontAMArtworkSize {
 
 @MainActor public final class FrontAMLocalArtworkProvider: FrontAMArtworkProvider {
     public static let shared = FrontAMLocalArtworkProvider()
-    public init() {}
+    private let decode: @Sendable (URL, ImageSourceThumbnail.Size) async -> ImageSourceThumbnail.Decoded?
+
+    public convenience init() { self.init(decode: ArtworkDecoder.load) }
+
+    init(decode: @escaping @Sendable (URL, ImageSourceThumbnail.Size) async -> ImageSourceThumbnail.Decoded?) {
+        self.decode = decode
+    }
+
     private final class Variants {
         var images: [Int: UIImage] = [:]
         var sourceSize: CGSize?
@@ -51,7 +58,18 @@ public enum FrontAMArtworkSize {
         let url: URL
         let size: ImageSourceThumbnail.Size
     }
-    private var loading: [Request: Task<UIImage?, Never>] = [:]
+    private final class Load {
+        let id: UUID
+        let task: Task<Void, Never>
+        var consumers: [UUID: CheckedContinuation<UIImage?, Never>]
+
+        init(id: UUID, task: Task<Void, Never>, consumer: UUID, continuation: CheckedContinuation<UIImage?, Never>) {
+            self.id = id
+            self.task = task
+            consumers = [consumer: continuation]
+        }
+    }
+    private var loading: [Request: Load] = [:]
 
     public func cached(_ url: URL, pixels: Int) -> UIImage? {
         cached(url, size: .maximumDimension(pixels), allowingSmaller: true)
@@ -107,44 +125,61 @@ public enum FrontAMArtworkSize {
             variants.sourceSize.map { _ in ImageSourceThumbnail.Size.maximumDimension(variants.requiredPixels(for: size)) }
         } ?? size
         let request = Request(url: url, size: requestedSize)
-        let task: Task<UIImage?, Never>
-        if let pending = loading[request] {
-            task = pending
-        } else {
-            task = Task {
-                defer { loading[request] = nil }
-                guard let prepared = await ArtworkDecoder.load(url, size: requestedSize) else { return nil }
-                let variants = images.object(forKey: url as NSURL) ?? Variants()
-                variants.images[prepared.pixels] = prepared.image
-                if let sourceSize = prepared.sourceSize { variants.sourceSize = sourceSize }
-                images.setObject(variants, forKey: url as NSURL, cost: variants.cost)
-                return prepared.image
+        let consumer = UUID()
+        let image: UIImage? = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { continuation.resume(returning: nil); return }
+                if let pending = loading[request] {
+                    pending.consumers[consumer] = continuation
+                } else {
+                    let id = UUID()
+                    let task = Task {
+                        let thumbnail = await decode(url, requestedSize)
+                        finish(request, id: id, thumbnail: thumbnail)
+                    }
+                    loading[request] = Load(id: id, task: task, consumer: consumer, continuation: continuation)
+                }
             }
-            loading[request] = task
+        } onCancel: { [weak self] in
+            Task { @MainActor in self?.cancel(request, consumer: consumer) }
         }
-        let image = await task.value
         return Task.isCancelled ? nil : image
+    }
+
+    private func cancel(_ request: Request, consumer: UUID) {
+        guard let pending = loading[request], let continuation = pending.consumers.removeValue(forKey: consumer) else { return }
+        if pending.consumers.isEmpty {
+            loading[request] = nil
+            pending.task.cancel()
+        }
+        continuation.resume(returning: nil)
+    }
+
+    private func finish(_ request: Request, id: UUID, thumbnail: ImageSourceThumbnail.Decoded?) {
+        guard let pending = loading[request], pending.id == id else { return }
+        loading[request] = nil
+        let image = thumbnail.map { thumbnail in
+            let result = UIImage(cgImage: thumbnail.image)
+            let pixels = max(thumbnail.image.width, thumbnail.image.height)
+            let key = request.url as NSURL
+            let variants = images.object(forKey: key) ?? Variants()
+            variants.images[pixels] = result
+            if let sourceSize = thumbnail.sourceSize { variants.sourceSize = sourceSize }
+            images.setObject(variants, forKey: key, cost: variants.cost)
+            return result
+        }
+        for continuation in pending.consumers.values { continuation.resume(returning: image) }
     }
 }
 
 private actor ArtworkDecoder {
-    struct Prepared: Sendable {
-        let image: UIImage
-        let pixels: Int
-        let sourceSize: CGSize?
-    }
     @concurrent static func loadBackdrop(_ url: URL) async -> AlbumArtworkBackdrop? {
         guard url.isFileURL, !Task.isCancelled, let data = try? Data(contentsOf: url) else { return nil }
         return AlbumArtworkBackdrop.extract(from: data)
     }
 
-    @concurrent static func load(_ url: URL, size: ImageSourceThumbnail.Size) async -> Prepared? {
+    @concurrent static func load(_ url: URL, size: ImageSourceThumbnail.Size) async -> ImageSourceThumbnail.Decoded? {
         guard url.isFileURL, !Task.isCancelled else { return nil }
-        guard let data = try? Data(contentsOf: url) else { return nil }
-        return autoreleasepool {
-            guard let thumbnail = ImageSourceThumbnail.decode(data, size: size) else { return nil }
-            return Prepared(image: UIImage(cgImage: thumbnail.image),
-                            pixels: max(thumbnail.image.width, thumbnail.image.height), sourceSize: thumbnail.sourceSize)
-        }
+        return autoreleasepool { ImageSourceThumbnail.decode(at: url, size: size) }
     }
 }

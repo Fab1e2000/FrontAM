@@ -72,7 +72,7 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
         private var configuredColorScheme: ColorScheme?
         private var configuredDynamicTypeSize: DynamicTypeSize?
         private var configuredLocale: Locale?
-        private var prefetchTasks: [IndexPath: Task<Void, Never>] = [:]
+        private let prefetchTasks = CollectionArtworkPrefetchTasks()
 
         private static var separatorLeading: CGFloat { 20 + 64 + 12 }
         private static var rowHeight: CGFloat { 80 }
@@ -95,26 +95,34 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
             guard let dataSource else { return }
             self.environment = environment
             let previous = itemsByID
+            let previousList = latest
             latest = list
             itemsByID = Dictionary(list.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
-            var snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
-            snapshot.appendSections([0])
-            if list.header != nil {
-                snapshot.appendItems([.header])
-                if let path = dataSource.indexPath(for: .header),
-                   let cell = collectionView?.cellForItem(at: path) as? UICollectionViewListCell {
-                    configureHeader(cell)
-                }
+            if list.header != nil, let path = dataSource.indexPath(for: .header),
+               let cell = collectionView?.cellForItem(at: path) as? UICollectionViewListCell {
+                configureHeader(cell)
             }
-            snapshot.appendItems(list.items.map { .item($0.id) })
             let appearanceChanged = configuredColorScheme != environment.colorScheme
                 || configuredDynamicTypeSize != environment.dynamicTypeSize || configuredLocale != environment.locale
-            let changed = list.items.filter { item in
-                previous[item.id].map { $0 != item || appearanceChanged } ?? false
-            }.map(\.id)
-            snapshot.reconfigureItems(changed.map(Row.item))
-            if hasApplied, changed.isEmpty, dataSource.snapshot().itemIdentifiers == snapshot.itemIdentifiers { return }
+            let changed: [Row] = list.items.compactMap { item in
+                guard let old = previous[item.id], old != item || appearanceChanged else { return nil }
+                return .item(item.id)
+            }
+            let sameStructure = (previousList?.header != nil) == (list.header != nil)
+                && previousList?.items.elementsEqual(list.items, by: { $0.id == $1.id }) == true
+            if hasApplied, sameStructure, changed.isEmpty { return }
+
+            var snapshot: NSDiffableDataSourceSnapshot<Int, Row>
+            if hasApplied, sameStructure {
+                snapshot = dataSource.snapshot()
+            } else {
+                snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
+                snapshot.appendSections([0])
+                if list.header != nil { snapshot.appendItems([.header]) }
+                snapshot.appendItems(list.items.map { .item($0.id) })
+            }
+            snapshot.reconfigureItems(changed)
             let needsLayout = configuredDynamicTypeSize != environment.dynamicTypeSize
             configuredColorScheme = environment.colorScheme
             configuredDynamicTypeSize = environment.dynamicTypeSize
@@ -292,27 +300,24 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
             guard let latest else { return }
             let pixels = FrontAMArtworkSize.pixelSize(64 * max(1, collectionView.traitCollection.displayScale))
             let loadAction = environment.artworkLoadAction
-            for path in indexPaths where prefetchTasks[path] == nil {
+            for path in indexPaths {
                 guard let item = item(at: path) else { continue }
                 let artwork = latest.shelfItem(item).artwork
                 switch artwork {
                 case .file(let url):
                     guard loadAction.provider.cached(url, pixels: pixels) == nil else { continue }
-                    prefetchTasks[path] = Task { [weak self] in
-                        defer { self?.prefetchTasks[path] = nil }
+                    prefetchTasks.start(at: path, itemID: item.id) {
                         _ = await loadAction.provider.loadThumbnail(url, pixels: pixels)
                     }
                 case .deferred(let loadID, _):
                     if loadAction.provider.cachedResolved(loadID, pixels: pixels) != nil { continue }
                     if let resolved = loadAction.provider.resolvedURL(for: loadID) {
-                        prefetchTasks[path] = Task { [weak self] in
-                            defer { self?.prefetchTasks[path] = nil }
+                        prefetchTasks.start(at: path, itemID: item.id) {
                             _ = await loadAction.provider.loadThumbnail(resolved, pixels: pixels)
                         }
                         continue
                     }
-                    prefetchTasks[path] = Task { [weak self] in
-                        defer { self?.prefetchTasks[path] = nil }
+                    prefetchTasks.start(at: path, itemID: item.id) {
                         if let file = await loadAction.resolve?(loadID) {
                             guard !Task.isCancelled else { return }
                             loadAction.provider.registerResolvedArtwork(loadID, url: file)
@@ -329,10 +334,40 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
         }
 
         public func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-            for path in indexPaths {
-                prefetchTasks.removeValue(forKey: path)?.cancel()
-            }
+            prefetchTasks.cancel(at: indexPaths)
         }
+    }
+}
+
+@MainActor final class CollectionArtworkPrefetchTasks {
+    private struct Entry: Sendable {
+        let id: UUID
+        let itemID: String
+        let task: Task<Void, Never>
+    }
+
+    private var entries: [IndexPath: Entry] = [:]
+
+    deinit {
+        for entry in entries.values { entry.task.cancel() }
+    }
+
+    func start(at path: IndexPath, itemID: String, operation: @escaping @MainActor () async -> Void) {
+        guard entries[path]?.itemID != itemID else { return }
+        entries[path]?.task.cancel()
+        let id = UUID()
+        let task = Task { [weak self] in
+            defer {
+                if self?.entries[path]?.id == id { self?.entries[path] = nil }
+            }
+            guard !Task.isCancelled else { return }
+            await operation()
+        }
+        entries[path] = Entry(id: id, itemID: itemID, task: task)
+    }
+
+    func cancel(at paths: [IndexPath]) {
+        for path in paths { entries.removeValue(forKey: path)?.task.cancel() }
     }
 }
 

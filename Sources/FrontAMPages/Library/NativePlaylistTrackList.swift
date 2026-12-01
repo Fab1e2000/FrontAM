@@ -311,7 +311,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
     private var source: TrackDataSource!
     private let headerHost = UIHostingController(rootView: AnyView(EmptyView()))
     private let bannerHost = UIHostingController(rootView: AnyView(EmptyView()))
-    private var prefetchTasks: [IndexPath: Task<Void, Never>] = [:]
+    private let prefetchTasks = CollectionArtworkPrefetchTasks()
     private var observedSongID: String?
     private weak var observedAnalyzer: (any FrontAMSpectrumSource)?
     private var observedActive = false
@@ -507,6 +507,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let previousHeader = self.model?.header != nil
         let previousTitle = self.model?.title
         let sectionsChanged = self.model?.indexedSections != model.indexedSections
+        let rowStyleChanged = self.model?.rowStyle != model.rowStyle
         let previousLastID = uniqueSongIDs.last
         let previousPendingSongID = self.model?.pendingPlaybackSongID
         let songsChanged = self.model?.songs != model.songs
@@ -542,9 +543,9 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         if previousBanner && model.banner == nil { lastReachedEndCount = nil }
         let ids = uniqueSongIDs
 
-        overrideUserInterfaceStyle = model.scheme == .dark ? .dark : .light
-        collectionView.backgroundColor = model.pageColor
-        collectionView.clipsToBounds = model.rowStyle == .trackNumber
+        if schemeChanged { overrideUserInterfaceStyle = model.scheme == .dark ? .dark : .light }
+        if backgroundChanged { collectionView.backgroundColor = model.pageColor }
+        if rowStyleChanged { collectionView.clipsToBounds = model.rowStyle == .trackNumber }
         headerHost.rootView = model.header.map { AnyView(hosted($0)) } ?? AnyView(EmptyView())
         bannerHost.rootView = model.banner.map { AnyView(hosted($0)) } ?? AnyView(EmptyView())
 
@@ -566,9 +567,16 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let globalAppearanceChanged = schemeChanged || backgroundChanged || environmentChanged
         let albumTitleChanged = model.rowStyle == .trackNumber && previousTitle != model.title
         let albumPlaybackChanged = model.rowStyle == .trackNumber && playbackVisualsChanged
-        guard songsChanged || structureChanged || globalAppearanceChanged || albumTitleChanged || albumPlaybackChanged || footerContentChanged
+        guard songsChanged || structureChanged || globalAppearanceChanged || albumTitleChanged || footerContentChanged
             || (ids.isEmpty && model.footer != nil) else {
-            if playbackVisualsChanged { observePlayback() }
+            if albumPlaybackChanged, let id = environment.songRowPlayback?.currentSongID,
+               source.indexPath(for: .song(id)) != nil {
+                var snapshot = source.snapshot()
+                snapshot.reconfigureItems([.song(id)])
+                source.apply(snapshot, animatingDifferences: false)
+            } else if playbackVisualsChanged {
+                observePlayback()
+            }
             return
         }
 
@@ -848,26 +856,22 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let provider = loadAction.provider
         for path in indexPaths {
             guard case .song(let id) = source.itemIdentifier(for: path),
-                  let song = songsByID[id],
-                  prefetchTasks[path] == nil else { continue }
+                  let song = songsByID[id] else { continue }
             switch song.artwork {
             case .file(let url):
                 guard provider.cached(url, pixels: pixels) == nil else { continue }
-                prefetchTasks[path] = Task { [weak self] in
-                    defer { self?.prefetchTasks[path] = nil }
+                prefetchTasks.start(at: path, itemID: id) {
                     _ = await provider.loadThumbnail(url, pixels: pixels)
                 }
             case .deferred(let loadID, _):
                 if provider.cachedResolved(loadID, pixels: pixels) != nil { continue }
                 if let resolved = provider.resolvedURL(for: loadID) {
-                    prefetchTasks[path] = Task { [weak self] in
-                        defer { self?.prefetchTasks[path] = nil }
+                    prefetchTasks.start(at: path, itemID: id) {
                         _ = await provider.loadThumbnail(resolved, pixels: pixels)
                     }
                     continue
                 }
-                prefetchTasks[path] = Task { [weak self] in
-                    defer { self?.prefetchTasks[path] = nil }
+                prefetchTasks.start(at: path, itemID: id) {
                     if let file = await loadAction.resolve?(loadID) {
                         guard !Task.isCancelled else { return }
                         provider.registerResolvedArtwork(loadID, url: file)
@@ -884,9 +888,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
     }
 
     public func collectionView(_ collectionView: UICollectionView, cancelPrefetchingForItemsAt indexPaths: [IndexPath]) {
-        for path in indexPaths {
-            prefetchTasks.removeValue(forKey: path)?.cancel()
-        }
+        prefetchTasks.cancel(at: indexPaths)
     }
 }
 

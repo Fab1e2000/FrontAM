@@ -7,6 +7,10 @@ struct ReferenceAirPlayButton: View {
     @State private var route = ReferenceAudioOutputRoute()
     @State private var center: CGPoint?
     @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
+    @Environment(\.playerVisualsActive) private var visualsActive
+    @Environment(\.scenePhase) private var scenePhase
+
+    private var isVisible: Bool { visualsActive && scenePhase == .active }
 
     var body: some View {
         let scheme = center.flatMap { geometry?.scheme(at: $0) } ?? .dark
@@ -41,6 +45,9 @@ struct ReferenceAirPlayButton: View {
             let frame = proxy.frame(in: .named(NowPlayingContentCoordinateSpace.name))
             return CGPoint(x: frame.midX, y: frame.midY)
         } action: { center = $0 }
+        .onAppear { route.setActive(isVisible) }
+        .onChange(of: isVisible) { _, visible in route.setActive(visible) }
+        .onDisappear { route.setActive(false) }
         .accessibilityLabel("音频输出")
         .accessibilityValue(route.output.name)
         .accessibilityHint("选择播放设备")
@@ -77,7 +84,7 @@ enum HeadphoneModelSymbol {
 private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
     private(set) var output = ReferenceAudioOutput(outputs: [])
     private(set) var symbol: String?
-    @ObservationIgnored private var observers: [NSObjectProtocol] = []
+    @ObservationIgnored private var routeObserver: NSObjectProtocol?
     @ObservationIgnored private var central: CBCentralManager?
     @ObservationIgnored private var peripheral: CBPeripheral?
     @ObservationIgnored private var timeout: Task<Void, Never>?
@@ -86,26 +93,36 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
     @ObservationIgnored private var symbols: [UUID: String] = [:]
     @ObservationIgnored private var candidates: [CBPeripheral] = []
     @ObservationIgnored private var resolvedSymbols = Set<String>()
+    @ObservationIgnored private var nextIdentificationAttempt = ContinuousClock.now
+    @ObservationIgnored private var identifiedRoute = false
     private let informationService = CBUUID(string: "180A")
     private let modelCharacteristic = CBUUID(string: "2A24")
 
-    override init() {
-        super.init()
-        for name in [AVAudioSession.routeChangeNotification, UIApplication.didBecomeActiveNotification] {
-            observers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+    func setActive(_ active: Bool) {
+        if active {
+            guard routeObserver == nil else { return }
+            routeObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refresh() }
-            })
+            }
+            refresh()
+        } else if let routeObserver {
+            NotificationCenter.default.removeObserver(routeObserver)
+            self.routeObserver = nil
+            endRead()
+            central = nil
         }
-        refresh()
     }
 
     isolated deinit {
-        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
         timeout?.cancel()
         if let peripheral { central?.cancelPeripheralConnection(peripheral) }
     }
 
-    func refresh() {
+    private func refresh() {
+        guard routeObserver != nil else { return }
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
         output = ReferenceAudioOutput(outputs: outputs.map { ($0.portType, $0.portName) })
         let newID = outputs.map { $0.uid }.joined(separator: "|")
@@ -113,16 +130,19 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
         if newID != routeID {
             endRead()
             routeID = newID
+            identifiedRoute = false
+            nextIdentificationAttempt = .now
             symbol = bluetooth || outputs.contains(where: { $0.portType == .headphones }) ? "headphones" : nil
         }
         bluetoothName = bluetooth ? outputs[0].portName : nil
-        guard bluetoothName != nil else { return }
+        guard bluetoothName != nil, !identifiedRoute else { return }
         if central == nil {
             central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
         } else { identify() }
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        guard central === self.central else { return }
         if central.state == .poweredOn { identify() }
         else {
             endRead()
@@ -131,7 +151,9 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
     }
 
     private func identify() {
-        guard let central, central.state == .poweredOn, let bluetoothName, peripheral == nil else { return }
+        guard routeObserver != nil, !identifiedRoute, .now >= nextIdentificationAttempt,
+              let central, central.state == .poweredOn, let bluetoothName, peripheral == nil else { return }
+        nextIdentificationAttempt = .now.advanced(by: .seconds(30))
         candidates = central.retrieveConnectedPeripherals(withServices: [informationService])
             .filter { $0.name == bluetoothName }
         resolvedSymbols.removeAll()
@@ -141,6 +163,7 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
 
     private func readNext() {
         guard let candidate = candidates.first else {
+            identifiedRoute = resolvedSymbols.count == 1
             symbol = resolvedSymbols.count == 1 ? resolvedSymbols.first : "headphones"
             return
         }
@@ -186,12 +209,12 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
-        guard isCurrent(peripheral) else { return }
+        guard central === self.central, isCurrent(peripheral) else { return }
         peripheral.discoverServices([informationService])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
-        if isCurrent(peripheral) { completeRead(symbol: nil) }
+        if central === self.central, isCurrent(peripheral) { completeRead(symbol: nil) }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
