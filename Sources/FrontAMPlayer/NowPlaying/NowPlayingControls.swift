@@ -117,7 +117,7 @@ struct NowPlayingProgressControl: View {
 
     private func progressSlider(allowsSpatialExpansion: Bool) -> some View {
         NowPlayingProgressSliderView(
-            maximum: progressMaximum,
+            fallbackDuration: song.duration,
             interaction: interaction,
             allowsSpatialExpansion: allowsSpatialExpansion
         )
@@ -153,11 +153,6 @@ struct NowPlayingProgressControl: View {
             }
             .font(.system(size: timeFontSize, weight: .medium).monospacedDigit())
         }
-    }
-
-    private var progressMaximum: TimeInterval {
-        let duration = player.presentedProgressTimeline.duration
-        return duration > 0 ? duration : max(player.presentedArtworkTrack?.duration ?? song.duration, 1)
     }
 
 }
@@ -210,7 +205,7 @@ struct NowPlayingCapsuleTrack: View {
 }
 
 private struct NowPlayingProgressSliderView: View {
-    let maximum: TimeInterval
+    let fallbackDuration: TimeInterval
     let interaction: NowPlayingProgressInteraction
     let allowsSpatialExpansion: Bool
     @Environment(PlayerState.self) private var player
@@ -219,6 +214,7 @@ private struct NowPlayingProgressSliderView: View {
 
     var body: some View {
         let anchor = player.presentedProgressTimeline
+        let maximum = anchor.duration > 0 ? anchor.duration : max(player.presentedArtworkTrack?.duration ?? fallbackDuration, 1)
         let animatesLive = anchor.rate > 0 && visualsActive && interaction.scrubbingProgress == nil
 
         GeometryReader { proxy in
