@@ -5,10 +5,15 @@ import SwiftUI
 public struct MusicPickerSource {
     public var songs: @MainActor () -> [LibrarySongItem] = { [] }
     public var artists: @MainActor () -> [LibraryArtistItem] = { [] }
+    public var libraryArtists: (@MainActor () -> [LibraryArtistEntry])?
     public var albums: @MainActor () -> [LibraryShelfItem] = { [] }
     public var downloadedAlbums: @MainActor () -> [LibraryShelfItem] = { [] }
     public var recentlyAdded: @MainActor () -> [LibraryShelfItem] = { [] }
     public var recentlyPlayed: @MainActor () -> [LibrarySongItem] = { [] }
+    public var sessionID: @MainActor () -> UUID?
+    public var favoriteSongs: (@MainActor () -> [LibrarySongItem])?
+    public var prepareCompletePlaylist: (@MainActor (String) async -> Bool)?
+    public var hasReceivedPlaylistDetail: (@MainActor (String) -> Bool)?
     public var playlistLibrary: (any FrontAMPlaylistSource)? = nil
     public var albumSongs: @MainActor (String) -> [LibrarySongItem] = { _ in [] }
     public var loadAlbumSongs: (@MainActor (String) async throws -> [LibrarySongItem])? = nil
@@ -67,10 +72,15 @@ public struct MusicPickerSource {
 
     public init(songs: @escaping @MainActor () -> [LibrarySongItem] = { [] },
                 artists: @escaping @MainActor () -> [LibraryArtistItem] = { [] },
+                libraryArtists: (@MainActor () -> [LibraryArtistEntry])? = nil,
                 albums: @escaping @MainActor () -> [LibraryShelfItem] = { [] },
                 downloadedAlbums: @escaping @MainActor () -> [LibraryShelfItem] = { [] },
                 recentlyAdded: @escaping @MainActor () -> [LibraryShelfItem] = { [] },
                 recentlyPlayed: @escaping @MainActor () -> [LibrarySongItem] = { [] },
+                sessionID: @escaping @MainActor () -> UUID? = { nil },
+                favoriteSongs: (@MainActor () -> [LibrarySongItem])? = nil,
+                prepareCompletePlaylist: (@MainActor (String) async -> Bool)? = nil,
+                hasReceivedPlaylistDetail: (@MainActor (String) -> Bool)? = nil,
                 playlistLibrary: (any FrontAMPlaylistSource)? = nil,
                 albumSongs: @escaping @MainActor (String) -> [LibrarySongItem] = { _ in [] },
                 loadAlbumSongs: (@MainActor (String) async throws -> [LibrarySongItem])? = nil,
@@ -78,6 +88,11 @@ public struct MusicPickerSource {
                 canOpenCatalogArtist: @escaping @MainActor (String) -> Bool = { _ in false },
                 songByID: @escaping @MainActor (String) -> LibrarySongItem? = { _ in nil }) {
         self.songs = songs
+        self.libraryArtists = libraryArtists
+        self.sessionID = sessionID
+        self.favoriteSongs = favoriteSongs
+        self.prepareCompletePlaylist = prepareCompletePlaylist
+        self.hasReceivedPlaylistDetail = hasReceivedPlaylistDetail
         self.artists = artists
         self.albums = albums
         self.downloadedAlbums = downloadedAlbums
@@ -89,6 +104,46 @@ public struct MusicPickerSource {
         self.loadArtistDetail = loadArtistDetail
         self.canOpenCatalogArtist = canOpenCatalogArtist
         self.songByID = songByID
+    }
+    func hasCloudDetail(_ playlist: LibraryPlaylistItem) -> Bool {
+        playlist.sourceOwnerID != nil || (playlist.isSystem && playlistLibrary?.onlineTrackCounts[playlist.id] != nil)
+    }
+
+    private func needsInitialDetail(_ playlist: LibraryPlaylistItem, library: any FrontAMPlaylistSource) -> Bool {
+        if let hasReceivedPlaylistDetail { return !hasReceivedPlaylistDetail(playlist.id) }
+        return library.isAwaitingInitialOnlineDetail(for: playlist)
+    }
+
+    func needsPlaylistPages(_ playlist: LibraryPlaylistItem) -> Bool {
+        guard hasCloudDetail(playlist), let library = playlistLibrary else { return false }
+        return needsInitialDetail(playlist, library: library) || library.onlineHasMore.contains(playlist.id)
+            || library.onlineErrors[playlist.id] != nil
+    }
+
+    public func completePlaylistTracks(_ playlist: LibraryPlaylistItem,
+                                       visibleTracks: () -> [LibrarySongItem]) async -> [LibrarySongItem]? {
+        guard !Task.isCancelled else { return nil }
+        guard hasCloudDetail(playlist), let library = playlistLibrary else {
+            if playlist.isSystem { return favoriteSongs?() ?? visibleTracks() }
+            return playlistLibrary?.songs(in: playlist.id) ?? visibleTracks()
+        }
+        let session = sessionID()
+        func isCurrent() -> Bool {
+            guard !Task.isCancelled, session == sessionID(), let current = library.playlist(playlist.id) else { return false }
+            return current.sourceOwnerID == playlist.sourceOwnerID && hasCloudDetail(current)
+        }
+        guard isCurrent() else { return nil }
+        if needsInitialDetail(playlist, library: library) || library.onlineErrors[playlist.id] != nil {
+            await library.loadOnlinePlaylist?(playlist.id)
+        }
+        guard isCurrent(), !needsInitialDetail(playlist, library: library),
+              library.onlineErrors[playlist.id] == nil else { return nil }
+        let completed: Bool
+        if let prepareCompletePlaylist { completed = await prepareCompletePlaylist(playlist.id) }
+        else { completed = await library.prepareCompleteCollection(playlist.id) }
+        guard completed, isCurrent(), library.onlineErrors[playlist.id] == nil, !library.onlineHasMore.contains(playlist.id) else { return nil }
+        if playlist.isSystem { return favoriteSongs?() ?? visibleTracks() }
+        return library.songs(in: playlist.id)
     }
 }
 
@@ -104,12 +159,12 @@ public final class MusicPickerSession {
     private(set) var allSongs: [LibrarySongItem] = []
     private(set) var sortedSongs: [LibrarySongItem] = []
     private(set) var recentFavorites: [LibrarySongItem] = []
-    private(set) var recentlyPlayed: [LibrarySongItem] = []
     private(set) var sortedArtists: [LibraryArtistItem] = []
     private(set) var sortedAlbums: [LibraryShelfItem] = []
     private(set) var sortedDownloadedAlbums: [LibraryShelfItem] = []
     private(set) var recentlyAdded: [LibraryShelfItem] = []
 
+    private var artistEntries: [String: LibraryArtistEntry] = [:]
     private var artistsByID: [String: LibraryArtistItem] = [:]
     private var albumsByID: [String: LibraryShelfItem] = [:]
     private var albumSongsCache: [String: [LibrarySongItem]] = [:]
@@ -138,9 +193,17 @@ public final class MusicPickerSession {
                 }
                 return lhs.addedOrder > rhs.addedOrder
             }
-        recentlyPlayed = source.recentlyPlayed()
 
-        let artists = source.artists().sorted(byName: \.name)
+        let artistRows: [LibraryArtistItem]
+        if let entries = source.libraryArtists?() {
+            artistEntries = Dictionary(entries.map { ($0.id.itemID, $0) }, uniquingKeysWith: { first, _ in first })
+            artistRows = entries.map {
+                LibraryArtistItem(id: $0.id.itemID, name: $0.name, artwork: $0.portrait, isFavorite: $0.isFavorite)
+            }
+        } else {
+            artistRows = source.artists()
+        }
+        let artists = artistRows.sorted(byName: \.name)
         sortedArtists = artists
         artistsByID = Dictionary(artists.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
 
@@ -168,19 +231,27 @@ public final class MusicPickerSession {
     }
 
     public func albums(for artist: LibraryArtistItem) -> [LibraryShelfItem] {
+        if let entry = artistEntries[artist.id] { return entry.albums }
         let matchedAlbumIDs = Set(songs(for: artist).map(\.albumID))
         let filtered = sortedAlbums.filter { album in
-            matchedAlbumIDs.contains(album.id) || album.subtitle == artist.name
+            matchedAlbumIDs.contains(album.id) || (album.artistReferences.isEmpty && artist.id == artist.name && album.subtitle == artist.name)
+                || album.artistReferences.contains { $0.id == artist.id }
         }
         return filtered.sorted { ($0.year ?? 0, $1.title) > ($1.year ?? 0, $0.title) }
     }
 
     public func songs(for artist: LibraryArtistItem) -> [LibrarySongItem] {
-        allSongs.filter { song in
-            song.artistReferences.contains { $0.id == artist.id }
-                || song.albumArtist == artist.name
-                || song.artist == artist.name
+        if let entry = artistEntries[artist.id] { return entry.songs }
+        return allSongs.filter { song in
+            if !song.artistReferences.isEmpty { return song.artistReferences.contains { $0.id == artist.id } }
+            return artist.id == artist.name && (song.albumArtist == artist.name || song.artist == artist.name)
         }
+    }
+
+    func libraryArtistTracks(_ artistID: String?, albumID: String) -> [LibrarySongItem]? {
+        guard let artistID, let entry = artistEntries[artistID] else { return nil }
+        let tracks = entry.songs.filter { $0.albumID == albumID }
+        return tracks.isEmpty ? nil : tracks
     }
 
     public func cachedAlbumSongs(id: String) -> [LibrarySongItem]? { albumSongsCache[id] }
@@ -201,7 +272,7 @@ public enum MusicPickerRoute: Hashable, Sendable {
     case artist(id: String, name: String)
     case artistCatalog(id: String, name: String)
     case artistCatalogSection(id: String, name: String, section: ArtistSection)
-    case album(id: String, title: String, subtitle: String?)
+    case album(id: String, title: String, subtitle: String?, artistID: String? = nil)
     case playlist(id: String, title: String)
     case playlistFolder(id: String, title: String)
 

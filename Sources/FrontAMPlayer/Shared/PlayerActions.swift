@@ -137,6 +137,10 @@ struct ReferenceSongMenuContents: View {
     let perform: () -> Void
 }
 
+extension EnvironmentValues {
+    @Entry var playerHistoryMenuEvent: UUID? = nil
+}
+
 struct SongMenuHost<Content: View>: View {
     let track: PlayerTrack
     var play: (() -> Void)? = nil
@@ -144,27 +148,32 @@ struct SongMenuHost<Content: View>: View {
     @ViewBuilder let content: (SongMenuConfiguration) -> Content
     @Environment(PlayerActions.self) private var actions
     @Environment(PlayerState.self) private var player
+    @Environment(\.playerHistoryMenuEvent) private var historyEvent
     var body: some View { content(configuration) }
+    private func enqueue(next: Bool) {
+        if let historyEvent {
+            guard player.enqueueHistoryEvent(historyEvent, next: next) else { return }
+        } else {
+            player.enqueue(track, next: next)
+        }
+        actions.notify(next ? .playingNext : .addedToQueue)
+    }
+
     private var configuration: SongMenuConfiguration {
         let liked = actions.isFavorite(track)
         var primary: [SongRowAction] = []
         if let play {
-            let current = player.currentTrack?.id == track.id
-            let pauses = current && player.isPlaying
-            primary.append(.init(id: "play", title: pauses ? "暂停" : "播放", systemImage: pauses ? "pause.fill" : "play.fill") {
-                if current { player.togglePlayback() } else { play() }
-            })
+            // Queue and history rows supply the action for this particular occurrence.
+            primary.append(.init(id: "play", title: "播放", systemImage: "play.fill", perform: play))
         }
         primary.append(.init(id: "favorite", title: liked ? "取消喜欢" : "喜欢", systemImage: "star.fill") { actions.toggleFavorite(track) })
         primary.append(.init(id: "playlist", title: "加入", systemImage: "text.badge.plus") { actions.addToPlaylist(track) })
         let secondary: [SongRowAction] = [
             .init(id: "playNext", title: "下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") {
-                player.enqueue(track, next: true)
-                actions.notify(.playingNext)
+                enqueue(next: true)
             },
             .init(id: "playLast", title: "最后播放", systemImage: "text.line.last.and.arrowtriangle.forward") {
-                player.enqueue(track, next: false)
-                actions.notify(.addedToQueue)
+                enqueue(next: false)
             },
             .init(id: "album", title: "查看专辑", systemImage: "music.note.square.stack") { actions.openAlbum(track) }
         ]

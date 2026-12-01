@@ -26,7 +26,12 @@ public enum FrontAMArtworkSize {
 
     public convenience init() { self.init(decode: ArtworkDecoder.load) }
 
-    init(decode: @escaping @Sendable (URL, ImageSourceThumbnail.Size) async -> ImageSourceThumbnail.Decoded?) {
+    convenience init(resolvedGenerationSize: Int) {
+        self.init(resolvedGenerationSize: resolvedGenerationSize, decode: ArtworkDecoder.load)
+    }
+
+    init(resolvedGenerationSize: Int = 1024, decode: @escaping @Sendable (URL, ImageSourceThumbnail.Size) async -> ImageSourceThumbnail.Decoded?) {
+        self.resolvedGenerationSize = max(1, resolvedGenerationSize)
         self.decode = decode
     }
 
@@ -79,16 +84,31 @@ public enum FrontAMArtworkSize {
         images.object(forKey: url as NSURL)?.image(for: size, allowingSmaller: allowingSmaller)
     }
 
-    private var resolvedArtwork: [String: URL] = [:]
+    // Both generations are bounded. A lookup promotes an older URL without walking the index.
+    private let resolvedGenerationSize: Int
+    private var recentResolved: [String: URL] = [:]
+    private var olderResolved: [String: URL] = [:]
 
-    public func registerResolvedArtwork(_ id: String, url: URL) { resolvedArtwork[id] = url }
-
-    public func cachedResolved(_ id: String, pixels: Int) -> UIImage? {
-        guard let url = resolvedArtwork[id] else { return nil }
-        return cached(url, pixels: pixels)
+    public func registerResolvedArtwork(_ id: String, url: URL) {
+        if recentResolved[id] == nil, recentResolved.count >= resolvedGenerationSize {
+            olderResolved = recentResolved
+            recentResolved = [:]
+        }
+        olderResolved.removeValue(forKey: id)
+        recentResolved[id] = url
     }
 
-    public func resolvedURL(for id: String) -> URL? { resolvedArtwork[id] }
+    public func removeResolvedArtwork(where shouldRemove: (String) -> Bool) {
+        recentResolved = recentResolved.filter { !shouldRemove($0.key) }
+        olderResolved = olderResolved.filter { !shouldRemove($0.key) }
+    }
+
+    public func resolvedURL(for id: String) -> URL? {
+        if let url = recentResolved[id] { return url }
+        guard let url = olderResolved[id] else { return nil }
+        registerResolvedArtwork(id, url: url)
+        return url
+    }
 
     public func cachedBackdrop(for artwork: Artwork) -> AlbumArtworkBackdrop? {
         guard let url = artwork.resolvedFileURL(using: self) else { return nil }

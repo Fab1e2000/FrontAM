@@ -21,10 +21,30 @@ public final class AsyncListProjection<Input: Equatable, Output> {
     @ObservationIgnored private var fallbackInput: Input?
     @ObservationIgnored private var fallbackOutput: Output?
 
+    // A different artwork handle may compare equal today but receive different updates tomorrow.
+    private let sameResources: ((Input, Input) -> Bool)?
+    @ObservationIgnored private var fastResult: (input: Input, output: Output)?
+
+    public init() { sameResources = nil }
+
+    init(sameResources: @escaping (Input, Input) -> Bool) {
+        self.sameResources = sameResources
+    }
+
+    private func fastValue(for input: Input, using calculate: (Input) -> Output?) -> Output? {
+        guard let sameResources else { return calculate(input) }
+        if let fastResult, fastResult.input == input, sameResources(fastResult.input, input) {
+            return fastResult.output
+        }
+        let result = calculate(input)
+        if !Task.isCancelled { fastResult = result.map { (input, $0) } }
+        return result
+    }
+
     public func currentValue(for input: Input,
                       fastPath: (Input) -> Output?,
                       synchronousInitial: (Input) -> Output) -> Output {
-        if let fast = fastPath(input) { return fast }
+        if let fast = fastValue(for: input, using: fastPath) { return fast }
         if committedInput == input, let committedOutput { return committedOutput }
         if let committedOutput { return committedOutput }
         if fallbackInput == input, let fallbackOutput { return fallbackOutput }
@@ -37,13 +57,13 @@ public final class AsyncListProjection<Input: Equatable, Output> {
     public func currentValue(for input: Input,
                       fastPath: (Input) -> Output?,
                       placeholder: (Input) -> Output) -> Output {
-        if let fast = fastPath(input) { return fast }
+        if let fast = fastValue(for: input, using: fastPath) { return fast }
         if let committedOutput { return committedOutput }
         return placeholder(input)
     }
 
     public func isResolved(for input: Input, fastPath: (Input) -> Output?) -> Bool {
-        fastPath(input) != nil || resolvedValue(for: input) != nil
+        fastValue(for: input, using: fastPath) != nil || resolvedValue(for: input) != nil
     }
 
     public func resolvedValue(for input: Input) -> Output? {
@@ -58,7 +78,7 @@ public final class AsyncListProjection<Input: Equatable, Output> {
         background: @escaping @Sendable () -> Intermediate,
         finish: (Intermediate) -> Output
     ) async {
-        if let fast = fastPath(input) {
+        if let fast = fastValue(for: input, using: fastPath) {
             guard !Task.isCancelled else { return }
             commit(fast, for: input)
             return

@@ -10,7 +10,25 @@ import Observation
     }
 
     private(set) var lyrics: PlayerLyrics?
-    private(set) var error: String?
+    struct ImportFailure: Equatable {
+        let id: UUID
+        let message: String
+        let dismiss: @MainActor () -> Void
+
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+    }
+
+    struct Failure: Equatable {
+        let read: String?
+        let failedImport: ImportFailure?
+    }
+
+    private var loadError: String?
+    private(set) var importError: ImportFailure?
+    var error: Failure? {
+        guard loadError != nil || importError != nil else { return nil }
+        return Failure(read: loadError, failedImport: importError)
+    }
     private(set) var revision = 0
     enum Availability: Equatable {
         case loading, available, empty, failed
@@ -40,7 +58,8 @@ import Observation
         currentTrackID = trackID
         availability = .loading
         lyrics = nil
-        error = nil
+        loadError = nil
+        importError = nil
         do {
             let result = try await resolve()
             try Task.checkCancellation()
@@ -60,15 +79,27 @@ import Observation
         } catch is CancellationError { }
         catch {
             guard !Task.isCancelled, generation == loadGeneration else { return }
-            self.error = error.localizedDescription
+            loadError = error.localizedDescription
             availability = .failed
         }
     }
     func importFile(_ url: URL, trackID: String, reader: PlayerLyricsSource) async {
+        let generation = loadGeneration
+        if currentTrackID == trackID { importError = nil }
         do {
             try await reader.importFile(url, trackID: trackID)
+            try Task.checkCancellation()
             if currentTrackID == trackID { revision += 1 }
         }
-        catch { if currentTrackID == trackID { self.error = error.localizedDescription } }
+        catch is CancellationError { }
+        catch {
+            if !Task.isCancelled, currentTrackID == trackID, loadGeneration == generation {
+                let id = UUID()
+                importError = ImportFailure(id: id, message: error.localizedDescription) { [weak self] in
+                    guard self?.importError?.id == id else { return }
+                    self?.importError = nil
+                }
+            }
+        }
     }
 }

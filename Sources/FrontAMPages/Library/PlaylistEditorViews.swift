@@ -23,6 +23,37 @@ extension EnvironmentValues {
     @Entry public var frontAMPlaylistEditorInitialText: (title: String, description: String)? = nil
 }
 
+@MainActor @Observable
+final class PlaylistEditingDraft {
+    private(set) var original: PlaylistDraftSnapshot?
+    var tracks: [LibrarySongItem] = []
+    var isReady: Bool { original != nil }
+
+    func load(_ id: String, from library: any FrontAMPlaylistSource,
+              initialText: (title: String, description: String)?) async throws -> LibraryPlaylistItem? {
+        guard !isReady, let playlist = library.playlist(id) else { return nil }
+        let loadedTracks: [LibrarySongItem]
+        if playlist.isAccountEditable, let writer = library.accountWriter {
+            loadedTracks = try await writer.editingTracks(in: id)
+        } else {
+            loadedTracks = library.songs(in: id)
+        }
+        try Task.checkCancellation()
+        guard !isReady, let loaded = library.playlist(id) else { return nil }
+        tracks = loadedTracks
+        original = PlaylistDraftSnapshot(title: initialText?.title ?? loaded.title,
+                                         description: initialText?.description ?? loaded.description,
+                                         songIDs: loadedTracks.map(\.id))
+        return loaded
+    }
+
+    func add(_ songs: [LibrarySongItem], prepend: Bool) {
+        guard isReady else { return }
+        if prepend { tracks.insert(contentsOf: songs, at: 0) }
+        else { tracks.append(contentsOf: songs) }
+    }
+}
+
 public struct PlaylistEditor: View {
     public let playlistID: String
     public let library: any FrontAMPlaylistSource
@@ -36,13 +67,12 @@ public struct PlaylistEditor: View {
     @State private var submission = PlaylistSubmission()
     @State private var confirmsPublish = false
     @State private var savedCover: UIImage?
-    @State private var tracks: [LibrarySongItem] = []
+    @State private var draft = PlaylistEditingDraft()
     @State private var selectedTracks: Set<String> = []
     @State private var artwork: Artwork = .playlist
     @State private var coverSelection: PlaylistCoverSelection
     @State private var showsDiscard = false
     @State private var showsMusic = false
-    @State private var initialDraft: PlaylistDraftSnapshot?
 
     public init(playlistID: String, library: any FrontAMPlaylistSource, availableSongs: [LibrarySongItem],
          coverSelection: PlaylistCoverSelection? = nil) {
@@ -53,7 +83,7 @@ public struct PlaylistEditor: View {
     }
 
     private var hasChanges: Bool {
-        initialDraft?.hasChanges(title: title, description: description, songIDs: tracks.map(\.id),
+        draft.original?.hasChanges(title: title, description: description, songIDs: draft.tracks.map(\.id),
                                  hasCoverChange: coverSelection.image != nil) ?? false
     }
 
@@ -62,11 +92,11 @@ public struct PlaylistEditor: View {
             List(selection: $selectedTracks) {
                 PlaylistEditorFields(title: $title, description: $description, artwork: artwork,
                                      coverSelection: coverSelection, privacy: privacyField)
-                    .disabled(initialDraft == nil)
+                    .disabled(!draft.isReady)
                     .selectionDisabled(true)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
                     .listRowSeparator(.hidden)
-                ForEach(tracks) { song in
+                ForEach(draft.tracks) { song in
                     HStack(spacing: 8) {
                         PlaylistSongArtwork(song: song, cornerRadius: DesignTokens.Radius.songRowCover)
                             .frame(width: DesignTokens.Artwork.rowCoverSize, height: DesignTokens.Artwork.rowCoverSize)
@@ -81,7 +111,7 @@ public struct PlaylistEditor: View {
                     .tag(song.id)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 }
-                .onMove { tracks.move(fromOffsets: $0, toOffset: $1) }
+                .onMove { draft.tracks.move(fromOffsets: $0, toOffset: $1) }
             }
             .listStyle(.plain)
             .contentMargins(.top, 0, for: .scrollContent)
@@ -98,17 +128,18 @@ public struct PlaylistEditor: View {
                         submission.perform { try await save() }
                     }
                     .buttonStyle(.glassProminent).tint(.blue)
-                    .disabled(initialDraft == nil || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coverSelection.isLoading)
+                    .disabled(!draft.isReady || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || coverSelection.isLoading)
                 }
                 ToolbarItem(placement: .bottomBar) {
                     Button(pageText("移除所选歌曲"), systemImage: "trash") {
-                        tracks.removeAll { selectedTracks.contains($0.id) }
+                        draft.tracks.removeAll { selectedTracks.contains($0.id) }
                         selectedTracks.removeAll()
                     }.disabled(selectedTracks.isEmpty)
                 }
                 ToolbarSpacer(.flexible, placement: .bottomBar)
                 ToolbarItem(placement: .bottomBar) {
                     Button(pageText("添加音乐"), systemImage: "plus") { showsMusic = true }
+                        .disabled(!draft.isReady)
                 }
             }
             .sheet(isPresented: $showsMusic) {
@@ -116,11 +147,10 @@ public struct PlaylistEditor: View {
                     title: title,
                     songs: availableSongs,
                     playlists: library.playlists,
-                    existingIDs: Set(tracks.map(\.id)),
+                    existingIDs: Set(draft.tracks.map(\.id)),
                     playlistLibrary: library
                 ) { selected in
-                    if library.playlist(playlistID)?.isAccountEditable == true { tracks.insert(contentsOf: selected, at: 0) }
-                    else { tracks.append(contentsOf: selected) }
+                    draft.add(selected, prepend: library.playlist(playlistID)?.isAccountEditable == true)
                 }
                 .preferredColorScheme(colorScheme)
             }
@@ -144,17 +174,16 @@ public struct PlaylistEditor: View {
                 Button(pageText("取消"), role: .cancel) {}
             } message: { Text(pageText("公开后，其他人可以看到这张歌单。")) }
             .task(id: playlistID) {
-                guard initialDraft == nil, let playlist = library.playlist(playlistID) else { return }
-                if playlist.isAccountEditable, let writer = library.accountWriter {
-                    do { tracks = try await writer.editingTracks(in: playlistID) }
-                    catch { submission.message = error.localizedDescription; return }
-                } else { tracks = library.songs(in: playlistID) }
-                guard let loaded = library.playlist(playlistID) else { return }
-                title = initialText?.title ?? loaded.title
-                description = initialText?.description ?? loaded.description
-                showsOnProfile = loaded.showsOnProfile
-                artwork = loaded.artwork
-                initialDraft = PlaylistDraftSnapshot(title: title, description: description, songIDs: tracks.map(\.id))
+                do {
+                    guard let loaded = try await draft.load(playlistID, from: library, initialText: initialText) else { return }
+                    title = initialText?.title ?? loaded.title
+                    description = initialText?.description ?? loaded.description
+                    showsOnProfile = loaded.showsOnProfile
+                    artwork = loaded.artwork
+                } catch is CancellationError {
+                } catch {
+                    if !Task.isCancelled { submission.message = error.localizedDescription }
+                }
             }
         }
     }
@@ -171,22 +200,23 @@ public struct PlaylistEditor: View {
     }
 
     private func save() async throws {
-        guard let item = library.playlist(playlistID), let original = initialDraft else { throw CancellationError() }
+        guard let item = library.playlist(playlistID), let original = draft.original else { throw CancellationError() }
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if item.isAccountEditable, let writer = library.accountWriter {
             if name != original.title, name != item.title { try await writer.apply(.title(name), to: playlistID) }
             if description != original.description, description != item.description { try await writer.apply(.description(description), to: playlistID) }
             if let image = coverSelection.image, image !== savedCover {
-                guard let data = image.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
+                let data = try await PlaylistCoverSelection.encodeJPEG(image)
+                try Task.checkCancellation()
                 try await writer.apply(.coverJPEG(data), to: playlistID)
                 savedCover = image
             }
-            if tracks.map(\.id) != original.songIDs {
-                try await writer.apply(.order(original: original.songIDs, tracks: tracks), to: playlistID, draft: submission.draft)
+            if draft.tracks.map(\.id) != original.songIDs {
+                try await writer.apply(.order(original: original.songIDs, tracks: draft.tracks), to: playlistID, draft: submission.draft)
             }
         } else {
             let result = coverSelection.image.map { Artwork.image(Image(uiImage: $0)) } ?? artwork
-            library.savePlaylist(playlistID, title: name, description: description, showsOnProfile: showsOnProfile, artwork: result, songs: tracks)
+            library.savePlaylist(playlistID, title: name, description: description, showsOnProfile: showsOnProfile, artwork: result, songs: draft.tracks)
         }
         dismiss()
     }
@@ -369,6 +399,15 @@ public final class PlaylistCoverSelection {
                 photoError = true
             }
         }
+    }
+
+    @concurrent static func encodeJPEG(_ image: UIImage,
+        encode: @Sendable (UIImage) -> Data? = { $0.jpegData(compressionQuality: 0.85) }
+    ) async throws -> Data {
+        try Task.checkCancellation()
+        guard let data = encode(image) else { throw CocoaError(.fileWriteUnknown) }
+        try Task.checkCancellation()
+        return data
     }
 
     @concurrent private static func decodeFile(_ url: URL) async throws -> UIImage? {

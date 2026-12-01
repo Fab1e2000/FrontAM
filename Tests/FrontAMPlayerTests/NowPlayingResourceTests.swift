@@ -1,8 +1,18 @@
 import UIKit
 import XCTest
+import AVFoundation
 @testable import FrontAMPlayer
 
 @MainActor final class NowPlayingResourceTests: XCTestCase {
+    func testBluetoothIdentificationRequiresOneBluetoothOutput() {
+        for port: AVAudioSession.Port in [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE] {
+            XCTAssertTrue(ReferenceAudioOutput(outputs: [(port, "Headphones")]).isSingleBluetoothOutput)
+            XCTAssertFalse(ReferenceAudioOutput(outputs: [(port, "Headphones"), (.airPlay, "AirPlay")]).isSingleBluetoothOutput)
+        }
+        XCTAssertFalse(ReferenceAudioOutput(outputs: [(.builtInSpeaker, "Speaker")]).isSingleBluetoothOutput)
+        XCTAssertFalse(ReferenceAudioOutput(outputs: []).isSingleBluetoothOutput)
+    }
+
     func testReopeningPreservesLoadedLyricsUntilTheirRevisionChanges() async {
         let model = NowPlayingLyricsModel()
         var loads = 0

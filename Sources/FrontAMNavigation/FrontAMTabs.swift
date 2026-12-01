@@ -28,14 +28,17 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
     private let colorScheme: ColorScheme?
     private let orderStore: FrontAMTabStorage?
     private let order: () -> [Tab]
+    private let retainsHiddenTab: (Tab) -> Bool
     private let items: (EnvironmentValues) -> [FrontAMTabItem<Tab>]
 
     public init(selection: Binding<Tab>, colorScheme: ColorScheme? = nil, orderStore: FrontAMTabStorage? = nil,
-                order: @escaping () -> [Tab], items: @escaping (EnvironmentValues) -> [FrontAMTabItem<Tab>]) {
+                order: @escaping () -> [Tab], retainsHiddenTab: @escaping (Tab) -> Bool = { _ in false },
+                items: @escaping (EnvironmentValues) -> [FrontAMTabItem<Tab>]) {
         _selection = selection
         self.colorScheme = colorScheme
         self.orderStore = orderStore
         self.order = order
+        self.retainsHiddenTab = retainsHiddenTab
         self.items = items
     }
 
@@ -43,7 +46,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
 
     public func makeUIViewController(context: Context) -> UITabBarController {
         let coordinator = context.coordinator
-        coordinator.updateItems(items(context.environment))
+        coordinator.updateItems(items(context.environment), retaining: retainsHiddenTab)
         let controller = UITabBarController()
         controller.delegate = coordinator
         controller.tabBarMinimizeBehavior = .onScrollDown
@@ -71,7 +74,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         let coordinator = context.coordinator
         coordinator.selection = $selection
         coordinator.order = order
-        coordinator.updateItems(items(context.environment))
+        coordinator.updateItems(items(context.environment), retaining: retainsHiddenTab)
         coordinator.observeOrder(in: orderStore?.defaults)
         let desired = order()
         coordinator.apply(desired, to: controller, animated: !coordinator.appliedOrder.isEmpty)
@@ -124,10 +127,10 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
     @MainActor public final class Coordinator: NSObject, UITabBarControllerDelegate {
         fileprivate var selection: Binding<Tab>
         fileprivate var order: () -> [Tab]
-        fileprivate var builtTabs: [Tab: UITab] = [:]
+        private(set) var builtTabs: [Tab: UITab] = [:]
         fileprivate var appliedOrder: [Tab] = []
         fileprivate weak var controller: UITabBarController?
-        private var items: [FrontAMTabItem<Tab>] = []
+        private var items: [Tab: FrontAMTabItem<Tab>] = [:]
         private var observedDefaults: UserDefaults?
 
         fileprivate init(selection: Binding<Tab>, order: @escaping () -> [Tab]) {
@@ -135,11 +138,15 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             self.order = order
         }
 
-        fileprivate func updateItems(_ items: [FrontAMTabItem<Tab>]) {
-            self.items = items
-            let live = Set(items.map(\.id))
-            builtTabs = builtTabs.filter { live.contains($0.key) }
-            for item in items {
+        func updateItems(_ items: [FrontAMTabItem<Tab>], retaining: (Tab) -> Bool) {
+            self.items = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+            builtTabs = builtTabs.filter { self.items[$0.key] != nil || retaining($0.key) }
+            prepare(order())
+        }
+
+        private func prepare(_ visible: [Tab]) {
+            for id in visible {
+                guard let item = items[id] else { continue }
                 if let tab = builtTabs[item.id] {
                     if tab.title != item.title { tab.title = item.title }
                 } else if item.isSearch {
@@ -157,7 +164,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         }
 
         fileprivate func updateNavigationAppearance(systemStyle: UIUserInterfaceStyle) {
-            for item in items { item.updateNavigationAppearance?(systemStyle) }
+            for id in appliedOrder { items[id]?.updateNavigationAppearance?(systemStyle) }
         }
 
         fileprivate func observeOrder(in defaults: UserDefaults?) {
@@ -183,8 +190,9 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             order.first { builtTabs[$0] != nil && !(builtTabs[$0] is UISearchTab) } ?? order.first
         }
 
-        fileprivate func apply(_ order: [Tab], to controller: UITabBarController, animated: Bool) {
+        func apply(_ order: [Tab], to controller: UITabBarController, animated: Bool) {
             guard appliedOrder != order else { return }
+            prepare(order)
             let next = order.compactMap { builtTabs[$0] }
             guard next.count == order.count else { return }
             let selectedID = controller.selectedTab?.identifier

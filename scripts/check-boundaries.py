@@ -26,7 +26,7 @@ SWIFT_IMPORT = re.compile(
 )
 C_IMPORT = re.compile(r'^\s*(?:@import\s+|#\s*(?:import|include)\s+[<"])([\w./+-]+)', re.MULTILINE)
 HOST_REFERENCE = re.compile(
-    r"\b(?:NeoMusic\w*|Nuke(?:UI)?|NowPlayingModel|ReferenceLibrary|"
+    r"(?i:\bnetease\w*\b)|网易云|\b(?:NeoMusic\w*|Nuke(?:UI)?|NowPlayingModel|ReferenceLibrary|"
     r"ReferenceLyricsReader|LyricsReader|LyricsDocument|LocalLibrary\w*|LocalArtworkImages|LocalMusic\w*|"
     r"PlaylistLibrary\w*|LibraryDownloads|PerformanceDiagnostics|NavigationDiagnostics|"
     r"OnlineSongIdentity|CatalogRouteIdentity|DeferredArtworkKey|PlaylistRouteIdentity|"
@@ -90,7 +90,7 @@ def check_source(relative: Path, text: str) -> list[str]:
     if in_showcase:
         if relative.suffix != ".swift":
             errors.append("FrontAMShowcase app sources must be Swift")
-        if HOST_REFERENCE.search(text) or re.search(r"\bNetease\w*\b|网易云", text, re.IGNORECASE):
+        if HOST_REFERENCE.search(text):
             errors.append("FrontAMShowcase must use independent demo data")
 
     if in_package:
@@ -162,4 +162,16 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    if sys.argv[1:] == ["--self-test"]:
+        import unittest
+
+        class HostBoundaryTests(unittest.TestCase):
+            def test_host_types_are_rejected_in_package_and_showcase(self):
+                for path in [FRONTAM_CORE / "Model.swift", SHOWCASE / "Model.swift"]:
+                    for text in ["let client: NeteaseMusicClient", "let client: NeoMusicService"]:
+                        self.assertTrue(check_source(path, text), (path, text))
+                    self.assertEqual(check_source(path, "struct DisplayTitle {}"), [])
+
+        unittest.main(argv=[sys.argv[0]])
+    else:
+        sys.exit(main())

@@ -96,14 +96,24 @@ public struct NewPlaylistView: View {
         }
     }
 
+    static func create(unconfirmed: Binding<Bool>, using write: () async throws -> String) async throws -> String {
+        guard !unconfirmed.wrappedValue else { throw UnconfirmedPlaylistCreation() }
+        do { return try await write() }
+        catch let error as UnconfirmedPlaylistCreation {
+            unconfirmed.wrappedValue = true
+            throw error
+        }
+    }
+
     private func submit() async throws {
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if let writer = library.accountWriter {
             let id: String
             if let createdID { id = createdID }
             else {
-                do { id = try await writer.createAccountPlaylist(title: name, isPublic: isPublic, folderID: folderID) }
-                catch let error as UnconfirmedPlaylistCreation { creationUnconfirmed = true; throw error }
+                id = try await Self.create(unconfirmed: $creationUnconfirmed) {
+                    try await writer.createAccountPlaylist(title: name, isPublic: isPublic, folderID: folderID)
+                }
                 createdID = id
             }
             if !confirmedCreation {
@@ -112,10 +122,12 @@ public struct NewPlaylistView: View {
             }
             if !savedCover, let image = coverSelection.image {
                 do {
-                    guard let data = image.jpegData(compressionQuality: 0.85) else { throw CocoaError(.fileWriteUnknown) }
+                    let data = try await PlaylistCoverSelection.encodeJPEG(image)
+                    try Task.checkCancellation()
                     try await writer.apply(.coverJPEG(data), to: id)
                     savedCover = true
-                } catch {
+                } catch is CancellationError { throw CancellationError() }
+                catch {
                     throw NSError(domain: "Playlist", code: 1, userInfo: [NSLocalizedDescriptionKey: pageText("歌单已创建，封面未保存。") + error.localizedDescription])
                 }
             }

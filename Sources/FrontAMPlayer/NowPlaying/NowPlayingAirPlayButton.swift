@@ -58,9 +58,11 @@ struct ReferenceAudioOutput {
     let name: String
     let isAirPlay: Bool
     let isExternal: Bool
+    let isSingleBluetoothOutput: Bool
 
     init(outputs: [(port: AVAudioSession.Port, name: String)]) {
         name = outputs.map(\.name).filter { !$0.isEmpty }.joined(separator: "，")
+        isSingleBluetoothOutput = outputs.count == 1 && [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains(outputs[0].port)
         isAirPlay = outputs.contains { $0.port == .airPlay }
         isExternal = outputs.contains { $0.port != .builtInSpeaker && $0.port != .builtInReceiver }
     }
@@ -126,7 +128,7 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
         let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
         output = ReferenceAudioOutput(outputs: outputs.map { ($0.portType, $0.portName) })
         let newID = outputs.map { $0.uid }.joined(separator: "|")
-        let bluetooth = outputs.count == 1 && [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains(outputs[0].portType)
+        let bluetooth = output.isSingleBluetoothOutput
         if newID != routeID {
             endRead()
             routeID = newID

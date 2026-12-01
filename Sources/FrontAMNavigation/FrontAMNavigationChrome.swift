@@ -99,16 +99,17 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         }
         if usesStackedPlacement { controller.navigationItem.preferredSearchBarPlacement = .stacked }
         search?.searchBar.placeholder = prompt
-        if search?.searchBar.text != binding.wrappedValue { search?.searchBar.text = binding.wrappedValue }
+        if let bar = search?.searchBar, bar.searchTextField.markedTextRange == nil,
+           bar.text != binding.wrappedValue { bar.text = binding.wrappedValue }
     }
     public func updateSearchResults(for searchController: UISearchController) {
+        guard searchController.searchBar.searchTextField.markedTextRange == nil else { return }
+        let text = searchController.searchBar.text ?? ""
         if let searchPage {
             guard searchPage.isSearching() else { return }
-            guard searchController.searchBar.searchTextField.markedTextRange == nil else { return }
-            searchPage.query.wrappedValue = (searchController.searchBar.text ?? "")
+            if searchPage.query.wrappedValue != text { searchPage.query.wrappedValue = text }
             return
         }
-        let text = searchController.searchBar.text ?? ""
         if query?.wrappedValue != text { query?.wrappedValue = text }
     }
 

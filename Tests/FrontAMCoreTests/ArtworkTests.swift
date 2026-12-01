@@ -4,6 +4,27 @@ import XCTest
 @testable import FrontAMCore
 
 final class ArtworkTests: XCTestCase {
+    @MainActor func testDeferredURLIndexIsBoundedAndRecentLookupSurvivesRotation() async {
+        let provider = FrontAMLocalArtworkProvider(resolvedGenerationSize: 2)
+        let url = URL(fileURLWithPath: "/visible")
+        provider.registerResolvedArtwork("visible", url: url)
+        for id in ["old", "next", "another"] {
+            provider.registerResolvedArtwork(id, url: URL(fileURLWithPath: "/" + id))
+        }
+        XCTAssertEqual(provider.resolvedURL(for: "visible"), url)
+        XCTAssertNil(provider.resolvedURL(for: "old"))
+        var visibleFile: URL?
+        let action = ArtworkLoadAction(resolve: { _ in XCTFail("A registered URL is available"); return nil },
+                                       artworkProvider: provider)
+        await action.resolveDeferred("visible") { visibleFile = $0 }
+        for index in 0..<1000 { provider.registerResolvedArtwork(String(index), url: url) }
+        XCTAssertNil(provider.resolvedURL(for: "visible"))
+        XCTAssertEqual(visibleFile, url)
+        XCTAssertEqual((0..<1000).reversed().filter { provider.resolvedURL(for: String($0)) != nil }.count, 3)
+        provider.removeResolvedArtwork { _ in true }
+        XCTAssertNil(provider.resolvedURL(for: "999"))
+    }
+
     func testToastResourcesKeepChineseAndFormatEnglishCounts() throws {
         let chinese = try XCTUnwrap(Bundle.module.url(forResource: "zh-Hans", withExtension: "lproj").flatMap(Bundle.init(url:)))
         let english = try XCTUnwrap(Bundle.module.url(forResource: "en", withExtension: "lproj").flatMap(Bundle.init(url:)))

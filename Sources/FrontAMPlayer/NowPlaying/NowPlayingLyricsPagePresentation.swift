@@ -10,6 +10,12 @@ struct NowPlayingPagePresentation: ViewModifier {
     var animates = true
     var clipsAboveControls = true
 
+    static func scaleAnchor(top: CGFloat, height: CGFloat) -> UnitPoint {
+        guard height > 0, height.isFinite, top.isFinite else { return .center }
+        let fraction = top / height
+        return fraction.isFinite ? UnitPoint(x: 0.5, y: fraction) : .center
+    }
+
     func body(content: Content) -> some View {
         let selection = selectedPage ?? (isVisible ? page : .artwork)
         let direct = change.map {
@@ -40,7 +46,7 @@ struct NowPlayingPagePresentation: ViewModifier {
         }
         GeometryReader { proxy in
             let topExtension = page == .queue ? NowPlayingSongHeader.lift : 0
-            let anchor = UnitPoint(x: 0.5, y: (layout.pageY(319.3) + topExtension) / proxy.size.height)
+            let anchor = Self.scaleAnchor(top: layout.pageY(319.3) + topExtension, height: proxy.size.height)
             Color.clear
                 .frame(width: proxy.size.width,
                        height: clipsAboveControls ? layout.visiblePageHeight(proxy.size.height, topExtension: topExtension) : proxy.size.height)

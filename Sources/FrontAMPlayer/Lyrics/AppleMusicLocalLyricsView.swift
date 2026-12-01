@@ -327,6 +327,13 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             }
         }
         let next = activeRowIndex(for: value.activeID, updatingSuppression: true)
+        if previous?.isPlaying == false, value.isPlaying, browsing,
+           !reportsUserInteraction, !isTracking, !isDragging, !isDecelerating,
+           let anchor = layoutAnchorIndex(for: next), isRowVisibleInViewport(anchor) {
+            suppressedPreSeekActiveID = nil
+            browsing = false
+            needsFocus = true
+        }
         let changed = next != focusedIndex
         let unblurred = browsing || value.isScrubbing
         let exitedBrowsing = !unblurred && !scrubbingChanged && visibleRows.contains { $0.appearance.browsing }

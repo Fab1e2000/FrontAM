@@ -552,7 +552,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
             guard case .track(let id) = dataSource?.itemIdentifier(for: indexPath),
                   entriesByID[id] != nil else { return nil }
             let action = UIContextualAction(style: .destructive, title: nil) { [weak self] _, _, completion in
-                guard let self, let entry = self.entriesByID[id], let latest = self.latest else {
+                guard let latest = self?.latest, let entry = latest.player.upcomingQueueEntries.first(where: { $0.id == id }) else {
                     completion(false); return
                 }
                 latest.player.removeFromQueue(at: entry.queueIndex)
@@ -1118,8 +1118,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 guard let entry = entriesByID[id] else { return }
                 cell.contentConfiguration = UIHostingConfiguration {
                     NowPlayingQueueRow(song: { entry.song }) { [weak self] in
-                        guard let self, let index = self.entriesByID[id]?.queueIndex else { return }
-                        self.latest?.onPlay(index)
+                        self?.playUpcoming(id)
                     }
                     .environment(latest.player)
                     .environment(latest.actions)
@@ -1144,6 +1143,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     NowPlayingQueueRow(song: { entry.song }) { [weak self] in
                         self?.playFromHistory(id)
                     }
+                    .environment(\.playerHistoryMenuEvent, id)
                     .environment(latest.player)
                     .environment(latest.actions)
                     .environment(latest.services)
@@ -1156,6 +1156,11 @@ struct NowPlayingQueueList: UIViewRepresentable {
             }
             cell.contentView.isHidden = item == .songHeader && !latest.showsSongHeader
             (cell as? EdgeFadedListCell)?.contentRevision = contentRevision
+        }
+
+        func playUpcoming(_ id: UUID) {
+            guard let latest, let entry = latest.player.upcomingQueueEntries.first(where: { $0.id == id }) else { return }
+            latest.onPlay(entry.queueIndex)
         }
 
         func playFromHistory(_ id: PlayerHistoryEntry.ID) {
@@ -1291,6 +1296,19 @@ struct NowPlayingQueueList: UIViewRepresentable {
             return CGPoint(x: proposedContentOffset.x, y: snapshotTargetOffset)
         }
 
+        func moveUpcoming(_ id: UUID, relativeTo neighbor: UUID, after: Bool) {
+            guard let latest else { return }
+            let live = latest.player.upcomingQueueEntries
+            guard let source = live.firstIndex(where: { $0.id == id }),
+                  let adjacent = live.firstIndex(where: { $0.id == neighbor }) else {
+                if latest.version == latest.player.upcomingQueueVersion, !nativeOrderMatches {
+                    update(with: latest, nativeOrder: currentItemIdentifiers)
+                }
+                return
+            }
+            latest.onMove(IndexSet(integer: source), after ? adjacent + 1 : adjacent)
+        }
+
         private func didReorder(
             _ transaction: NSDiffableDataSourceTransaction<Section, Item>
         ) {
@@ -1299,8 +1317,12 @@ struct NowPlayingQueueList: UIViewRepresentable {
             nativeOrderMatches = currentItemIdentifiers == requestedItemIdentifiers
             guard let section = transaction.sectionTransactions.first(where: { $0.sectionIdentifier == .queue }) else { return }
             for change in section.difference.inferringMoves() {
-                guard case let .remove(source, _, associatedWith?) = change else { continue }
-                latest?.onMove(IndexSet(integer: source), associatedWith > source ? associatedWith + 1 : associatedWith)
+                guard case let .remove(source, .track(id), destination?) = change else { continue }
+                let final = section.finalSnapshot.items
+                let after = destination > source
+                let neighbor = after ? destination - 1 : destination + 1
+                guard final.indices.contains(neighbor), case .track(let neighborID) = final[neighbor] else { return }
+                moveUpcoming(id, relativeTo: neighborID, after: after)
                 return
             }
         }

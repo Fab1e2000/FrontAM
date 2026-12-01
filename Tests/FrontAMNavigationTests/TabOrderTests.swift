@@ -1,9 +1,78 @@
-import FrontAMNavigation
+@testable import FrontAMNavigation
+import SwiftUI
+import UIKit
 import XCTest
 
 final class TabOrderTests: XCTestCase {
     private let order = FrontAMTabOrder(fixed: ["search"], reorderable: ["home", "library"],
                                         fallback: "home", maxVisible: 2, decode: { $0 }, encode: { $0 })
+
+    @MainActor func testSearchRefreshPreservesMarkedTextUntilCommitted() throws {
+        var value = ""
+        var changes: [String] = []
+        let binding = Binding(get: { value }, set: { value = $0; changes.append($0) })
+        let presentation = FrontAMSearchPresentation(query: binding, prompt: "", isSearching: { true },
+            isSubmitted: { false }, onPresent: {}, onDismiss: {}, onSubmit: {}, onResumeEditing: {})
+        let chrome = FrontAMNavigationChrome(isRoot: true, title: "", mode: .never)
+        let controller = UIViewController()
+        chrome.attach(controller)
+        chrome.setSearchPage(presentation)
+        let search = try XCTUnwrap(controller.navigationItem.searchController)
+        let field = search.searchBar.searchTextField
+        field.setMarkedText("bei", selectedRange: NSRange(location: 3, length: 0))
+        XCTAssertNotNil(field.markedTextRange)
+        chrome.updateSearchResults(for: search)
+        chrome.setSearchPage(presentation)
+        XCTAssertEqual(field.text, "bei")
+        XCTAssertNotNil(field.markedTextRange)
+        XCTAssertTrue(changes.isEmpty)
+        field.setMarkedText("北", selectedRange: NSRange(location: 1, length: 0))
+        field.unmarkText()
+        chrome.updateSearchResults(for: search)
+        chrome.setSearchPage(presentation)
+        XCTAssertEqual(value, "北")
+        XCTAssertEqual(changes, ["北"])
+    }
+
+    @MainActor func testHiddenTabsAreLazyAndReinsertingVisitedTabPreservesItsNativeStack() throws {
+        var visible = ["library"]
+        let library = FrontAMTabItem(id: "library", identifier: "library", title: "Library",
+                                     makeController: { UIViewController() })
+        var opened = 0
+        let candidates = (0..<1000).map { n in
+            FrontAMTabItem(id: String(n), identifier: String(n), title: "Playlist \(n)", makeController: {
+                opened += 1
+                return UINavigationController(rootViewController: UIViewController())
+            })
+        }
+        let tabs = FrontAMTabs(selection: .constant("library"), order: { visible }) { _ in [library] + candidates }
+        let coordinator = tabs.makeCoordinator()
+        let controller = UITabBarController()
+        coordinator.updateItems([library] + candidates, retaining: { _ in false })
+        coordinator.apply(visible, to: controller, animated: false)
+        XCTAssertEqual(Array(coordinator.builtTabs.keys), ["library"])
+        XCTAssertEqual(opened, 0)
+        visible = ["library", "42"]
+        coordinator.updateItems([library, candidates[42]], retaining: { $0 == "42" })
+        coordinator.apply(visible, to: controller, animated: false)
+        let original = try XCTUnwrap(controller.tabs.last)
+        let stack = try XCTUnwrap(original.viewController as? UINavigationController)
+        let detail = UIViewController()
+        stack.pushViewController(detail, animated: false)
+        visible = ["library"]
+        coordinator.updateItems([library], retaining: { $0 == "42" })
+        coordinator.apply(visible, to: controller, animated: false)
+        visible = ["library", "42"]
+        coordinator.updateItems([library, candidates[42]], retaining: { _ in false })
+        coordinator.apply(visible, to: controller, animated: false)
+        XCTAssertTrue(controller.tabs.last === original)
+        XCTAssertTrue((controller.tabs.last?.viewController as? UINavigationController)?.topViewController === detail)
+        XCTAssertEqual(opened, 1)
+        visible = ["library"]
+        coordinator.updateItems([library], retaining: { _ in false })
+        coordinator.apply(visible, to: controller, animated: false)
+        XCTAssertNil(coordinator.builtTabs["42"])
+    }
 
     func testOrdersKnownTabsAndKeepsSearchFixed() {
         XCTAssertEqual(order.displayed(order: "unknown,search,library,library", hidden: nil),

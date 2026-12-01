@@ -8,9 +8,9 @@ enum NowPlayingLyricsPresentation: Equatable {
 
 struct NowPlayingLyricsContent {
     let lyrics: PlayerLyrics?
-    let error: String?
+    let error: NowPlayingLyricsModel.Failure?
 
-    init(availability: NowPlayingLyricsModel.Availability, lyrics: PlayerLyrics?, error: String?) {
+    init(availability: NowPlayingLyricsModel.Availability, lyrics: PlayerLyrics?, error: NowPlayingLyricsModel.Failure?) {
         self.lyrics = availability == .available ? lyrics : nil
         self.error = availability == .loading ? nil : error
     }
@@ -25,7 +25,8 @@ struct NowPlayingLyricsPage: View {
 
     let song: PlayerTrack
     let lyrics: PlayerLyrics?
-    let errorMessage: String?
+    let failure: NowPlayingLyricsModel.Failure?
+    private var errorMessage: String? { failure?.read }
     let isActive: Bool
     let isPageVisible: Bool
     let presentation: NowPlayingLyricsPresentation
@@ -47,7 +48,7 @@ struct NowPlayingLyricsPage: View {
     init(
         song: PlayerTrack,
         lyrics: PlayerLyrics?,
-        errorMessage: String?,
+        errorMessage: NowPlayingLyricsModel.Failure?,
         isActive: Bool = true,
         isPageVisible: Bool? = nil,
         presentation: NowPlayingLyricsPresentation = .portrait,
@@ -63,7 +64,7 @@ struct NowPlayingLyricsPage: View {
     ) {
         self.song = song
         self.lyrics = lyrics
-        self.errorMessage = errorMessage
+        self.failure = errorMessage
         self.isActive = isActive
         self.isPageVisible = isPageVisible ?? isActive
         self.presentation = presentation
@@ -92,6 +93,12 @@ struct NowPlayingLyricsPage: View {
             accessibilityReduceMotion ? nil : .smooth(duration: 0.3),
             value: presentation
         )
+        .alert("歌词导入失败", isPresented: Binding(
+            get: { failure?.failedImport != nil },
+            set: { if !$0 { failure?.failedImport?.dismiss() } }
+        )) {
+            Button("好", role: .cancel) {}
+        } message: { Text(failure?.failedImport?.message ?? "") }
         .background {
             LyricLineObserver(
                 lyrics: lyrics,
@@ -117,7 +124,7 @@ struct NowPlayingLyricsPage: View {
     @ViewBuilder
     private var lyricsStyleContent: some View {
         Group {
-            if let errorMessage {
+            if lyrics == nil, let errorMessage {
                 ContentUnavailableView("歌词读取失败", systemImage: "exclamationmark.bubble", description: Text(errorMessage))
                     .padding(.top, sharedSongHeaderInset)
                     .contentShape(Rectangle())
@@ -135,7 +142,7 @@ struct NowPlayingLyricsPage: View {
                         showsTranslation: showsTranslation,
                         isPlaying: player.isPlaying,
                         isScrubbing: isScrubbingProgress,
-                        timelineAnchor: player.timelineAnchor,
+                        timelineAnchor: isActive ? player.timelineAnchor : .zero,
                         progressInteraction: progressInteraction,
                         onInterfaceInteraction: onInterfaceInteraction,
                         onUserInteractionChange: onUserInteractionChange

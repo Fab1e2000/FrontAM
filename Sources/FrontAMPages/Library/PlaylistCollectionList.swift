@@ -61,7 +61,7 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
 
     @MainActor
     public final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching, UICollectionViewDragDelegate, UICollectionViewDropDelegate {
-        private enum Row: Hashable { case header, item(String) }
+        private typealias Row = PlaylistListController.Row
 
         private var latest: GenericCollectionList<Item>?
         private var itemsByID: [String: Item] = [:]
@@ -97,7 +97,9 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
             let previous = itemsByID
             let previousList = latest
             latest = list
-            itemsByID = Dictionary(list.items.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            var rows: [Row] = []
+            var unique: [String: Item] = [:]
+            var changed: [Row] = []
 
             if list.header != nil, let path = dataSource.indexPath(for: .header),
                let cell = collectionView?.cellForItem(at: path) as? UICollectionViewListCell {
@@ -105,10 +107,13 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
             }
             let appearanceChanged = configuredColorScheme != environment.colorScheme
                 || configuredDynamicTypeSize != environment.dynamicTypeSize || configuredLocale != environment.locale
-            let changed: [Row] = list.items.compactMap { item in
-                guard let old = previous[item.id], old != item || appearanceChanged else { return nil }
-                return .item(item.id)
+            for item in list.items where unique[item.id] == nil {
+                unique[item.id] = item
+                let row = Row.item(item.id)
+                rows.append(row)
+                if let old = previous[item.id], old != item || appearanceChanged { changed.append(row) }
             }
+            itemsByID = unique
             let sameStructure = (previousList?.header != nil) == (list.header != nil)
                 && previousList?.items.elementsEqual(list.items, by: { $0.id == $1.id }) == true
             if hasApplied, sameStructure, changed.isEmpty { return }
@@ -120,7 +125,7 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
                 snapshot = NSDiffableDataSourceSnapshot<Int, Row>()
                 snapshot.appendSections([0])
                 if list.header != nil { snapshot.appendItems([.header]) }
-                snapshot.appendItems(list.items.map { .item($0.id) })
+                snapshot.appendItems(rows)
             }
             snapshot.reconfigureItems(changed)
             let needsLayout = configuredDynamicTypeSize != environment.dynamicTypeSize
@@ -381,22 +386,38 @@ extension PlaylistEntry {
     }
 }
 
-private final class PlaylistListController: UICollectionViewController {
+final class PlaylistListController: UICollectionViewController {
+    enum Row: Hashable { case header, item(String) }
+
+    private var source: UICollectionViewDiffableDataSource<Int, Row>? {
+        collectionView.dataSource as? UICollectionViewDiffableDataSource<Int, Row>
+    }
+
+    func selectedRows() -> [Row] {
+        (collectionView.indexPathsForSelectedItems ?? []).compactMap { source?.itemIdentifier(for: $0) }
+    }
+
+    func updateSelection(of rows: [Row], selected: Bool, animated: Bool) {
+        for row in rows {
+            guard let path = source?.indexPath(for: row) else { continue }
+            if selected { collectionView.selectItem(at: path, animated: animated, scrollPosition: []) }
+            else { collectionView.deselectItem(at: path, animated: animated) }
+        }
+    }
+
     override func viewWillAppear(_ animated: Bool) {
         clearsSelectionOnViewWillAppear = false
         super.viewWillAppear(animated)
-        let selected = collectionView.indexPathsForSelectedItems ?? []
-        guard !selected.isEmpty else { return }
+        let rows = selectedRows()
+        guard !rows.isEmpty else { return }
         guard let transitionCoordinator else {
-            selected.forEach { collectionView.deselectItem(at: $0, animated: animated) }
+            updateSelection(of: rows, selected: false, animated: animated)
             return
         }
         transitionCoordinator.animate(alongsideTransition: { [weak self] _ in
-            guard let self else { return }
-            selected.forEach { self.collectionView.deselectItem(at: $0, animated: animated) }
+            self?.updateSelection(of: rows, selected: false, animated: animated)
         }, completion: { [weak self] context in
-            guard let self, context.isCancelled else { return }
-            selected.forEach { self.collectionView.selectItem(at: $0, animated: false, scrollPosition: []) }
+            if context.isCancelled { self?.updateSelection(of: rows, selected: true, animated: false) }
         })
     }
 }

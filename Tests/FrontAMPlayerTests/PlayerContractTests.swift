@@ -1,7 +1,7 @@
 import XCTest
 import SwiftUI
 import Observation
-import FrontAMPlayer
+@testable import FrontAMPlayer
 
 @MainActor final class PlayerContractTests: XCTestCase {
     func testPlaybackReadsStayLiveWithoutPublishingAnotherQueue() {
@@ -81,6 +81,93 @@ import FrontAMPlayer
         XCTAssertEqual(imports, ["arbitrary/identity"])
     }
 
+    func testRowMenuPlaysTheSelectedOccurrenceEvenWhenSongIsCurrent() throws {
+        let owner = TestPlaybackSource()
+        owner.isPlaying = true
+        let track = try XCTUnwrap(owner.currentTrack)
+        let player = PlayerState(source: owner)
+        var plays = 0
+        var configuration: SongMenuConfiguration?
+        let menu = SongMenuHost(track: track, play: { plays += 1 }) { value in
+            configuration = value
+            return Color.clear
+        }
+        let renderer = ImageRenderer(content: menu.environment(player).environment(makeServices().actions).frame(width: 4, height: 4))
+        XCTAssertNotNil(renderer.uiImage)
+        let command = try XCTUnwrap(configuration?.primary.first(where: { $0.id == "play" }))
+        XCTAssertEqual(command.systemImage, "play.fill")
+        command.perform()
+        XCTAssertEqual(plays, 1)
+        XCTAssertTrue(owner.isPlaying)
+    }
+
+    func testHistoricalQueueMenuNotifiesOnlyAfterOwnerAcceptsEvent() throws {
+        let owner = TestPlaybackSource()
+        let player = PlayerState(source: owner)
+        let track = try XCTUnwrap(owner.currentTrack)
+        let id = UUID()
+        var notices: [PlayerNotice] = []
+        let actions = PlayerActions(isFavorite: { _ in false }, toggleFavorite: { _ in },
+                                   addToPlaylist: { _ in }, openAlbum: { _ in }, openArtist: { _ in },
+                                   notify: { notices.append($0) })
+        var configuration: SongMenuConfiguration?
+        let menu = SongMenuHost(track: track, play: {}) { value in
+            configuration = value
+            return Color.clear
+        }
+        let renderer = ImageRenderer(content: menu.environment(player).environment(actions)
+            .environment(\.playerHistoryMenuEvent, id).frame(width: 4, height: 4))
+        XCTAssertNotNil(renderer.uiImage)
+        let next = try XCTUnwrap(configuration?.secondary.first(where: { $0.id == "playNext" }))
+        let last = try XCTUnwrap(configuration?.secondary.first(where: { $0.id == "playLast" }))
+        next.perform()
+        XCTAssertTrue(notices.isEmpty)
+        owner.acceptedHistoryEvent = id
+        next.perform()
+        last.perform()
+        XCTAssertEqual(notices.count, 2)
+        XCTAssertEqual(owner.historyEnqueueDirections, [true, false])
+    }
+
+    func testHistoryRowEqualityLeavesLiveArtworkInTheRow() throws {
+        let track = try XCTUnwrap(TestPlaybackSource().currentTrack)
+        var reads = 0
+        let identity = NSObject()
+        let entries = (0..<100).map { _ in
+            PlayerHistoryEntry(id: UUID(), artworkIdentity: ObjectIdentifier(identity)) {
+                reads += 1
+                return track
+            }
+        }
+        let rows = entries.map { $0 }
+        XCTAssertEqual(rows, entries)
+        XCTAssertEqual(reads, 0)
+        XCTAssertEqual(rows[5].song, track)
+        XCTAssertEqual(reads, 1)
+    }
+
+    func testTimedLyricLookupMatchesLastSourceLineAndBoundsComparisons() {
+        func line(_ index: Int, _ time: TimeInterval) -> PlayerLyricLine {
+            .init(id: index, time: time, text: "line")
+        }
+        var lyrics = PlayerLyrics(lines: (0..<8192).map { line($0, Double($0)) })
+        for time in [-1, 0, 1, 4152, 8191, 8192] {
+            var comparisons = 0
+            let id = lyrics.activeLine(at: Double(time)) { first, second in
+                comparisons += 1
+                return first <= second
+            }
+            XCTAssertEqual(id, lyrics.lines.last(where: { $0.time <= Double(time) })?.id)
+            XCTAssertLessThanOrEqual(comparisons, 14)
+        }
+        lyrics.lines = [line(1, 8), line(2, 2), line(3, 4), line(4, 2), line(5, .nan), line(6, 7)]
+        for time in [-Double.infinity, -1, 2, 4, 7, 8, .infinity, .nan] {
+            XCTAssertEqual(lyrics.activeLine(at: time), lyrics.lines.last(where: { $0.time <= time })?.id)
+        }
+        lyrics.lines.append(line(7, 1))
+        XCTAssertEqual(lyrics.activeLine(at: 8), 7)
+    }
+
     private func makeServices() -> PlayerServices {
         PlayerServices(actions: PlayerActions(isFavorite: { _ in false }, toggleFavorite: { _ in },
             addToPlaylist: { _ in }, openAlbum: { _ in }, openArtist: { _ in }),
@@ -121,6 +208,13 @@ private struct TestTransition: ViewModifier {
     var upcomingQueueVersion = PlayerQueueVersion(revision: 0, index: 0, repeatMode: .off)
     var upcomingQueueEntries: [PlayerQueueEntry] = []
     var commands: [String] = []
+    var acceptedHistoryEvent: UUID?
+    var historyEnqueueDirections: [Bool] = []
+    func enqueueHistoryEvent(_ eventID: UUID, next: Bool) -> Bool {
+        guard acceptedHistoryEvent == eventID else { return false }
+        historyEnqueueDirections.append(next)
+        return true
+    }
     func togglePlayback() { isPlaying.toggle() }
     func seek(to value: Double) { progress = value }
     func next() { commands.append("next") }

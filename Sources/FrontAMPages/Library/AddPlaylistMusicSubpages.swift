@@ -335,7 +335,7 @@ public struct PickerArtistLibraryView: View {
                             .font(.title3.weight(.bold))
                         LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
                             ForEach(albums) { album in
-                                NavigationLink(value: MusicPickerRoute.album(id: album.id, title: album.title, subtitle: album.subtitle ?? artist.name)) {
+                                NavigationLink(value: MusicPickerRoute.album(id: album.id, title: album.title, subtitle: album.subtitle ?? artist.name, artistID: artist.id)) {
                                     PickerAlbumGridCard(album: album)
                                 }
                                 .buttonStyle(.plain)
@@ -573,6 +573,8 @@ public struct PickerAlbumDetailView: View {
     public let onToggleSong: (LibrarySongItem) -> Void
     public let onToggleAll: ([LibrarySongItem]) -> Void
 
+    var artistID: String?
+
     @State private var tracks: [LibrarySongItem] = []
     @State private var isLoading = false
     @State private var errorMessage: String?
@@ -648,6 +650,10 @@ public struct PickerAlbumDetailView: View {
     }
 
     private func load() async {
+        if let scoped = session.libraryArtistTracks(artistID, albumID: album.id) {
+            tracks = scoped
+            return
+        }
         if let cached = session.cachedAlbumSongs(id: album.id), !cached.isEmpty {
             tracks = cached
             return
@@ -682,6 +688,12 @@ public struct PickerPlaylistDetailView: View {
     public let onToggleSong: (LibrarySongItem) -> Void
     public let onToggleAll: ([LibrarySongItem]) -> Void
 
+    var hasUnloadedTracks = false
+    var loadInitial: (() async -> Void)?
+    var completeTracks: (() async -> [LibrarySongItem]?)?
+    @State private var loadingAllTracks: Task<Void, Never>?
+    @State private var failure = PlaylistSubmission()
+
     private var allSelected: Bool {
         !tracks.isEmpty && tracks.allSatisfy { isSelected($0.id) }
     }
@@ -699,10 +711,21 @@ public struct PickerPlaylistDetailView: View {
                     artist: nil,
                     isFavorite: playlist.isFavorite,
                     songCount: tracks.count,
-                    isAllSelected: allSelected,
-                    isAllDisabled: tracks.isEmpty || allAlreadyAdded
+                    isAllSelected: allSelected && !hasUnloadedTracks,
+                    isAllDisabled: loadingAllTracks != nil || (!hasUnloadedTracks && (tracks.isEmpty || allAlreadyAdded))
                 ) {
-                    onToggleAll(tracks)
+                    if let completeTracks {
+                        guard loadingAllTracks == nil else { return }
+                        loadingAllTracks = Task {
+                            defer { loadingAllTracks = nil }
+                            let complete = await completeTracks()
+                            guard !Task.isCancelled else { return }
+                            if let complete { onToggleAll(complete) }
+                            else { failure.message = pageText("无法载入完整歌单") }
+                        }
+                    } else {
+                        onToggleAll(tracks)
+                    }
                 }
                 .listRowInsets(EdgeInsets(top: 12, leading: 20, bottom: 16, trailing: 16))
                 .listRowSeparator(.hidden, edges: .top)
@@ -732,6 +755,9 @@ public struct PickerPlaylistDetailView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Color(.systemBackground))
+        .playlistSubmission(failure)
+        .task { await loadInitial?() }
+        .onDisappear { loadingAllTracks?.cancel() }
     }
 }
 

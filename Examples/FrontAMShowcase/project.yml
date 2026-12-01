@@ -21,6 +21,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleLocalizations: [en, zh-Hans]
+        NSBluetoothAlwaysUsageDescription: Identify the connected headphones to display their device icon.
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

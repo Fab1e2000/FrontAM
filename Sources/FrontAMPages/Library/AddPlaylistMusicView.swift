@@ -65,6 +65,7 @@ public struct AddPlaylistMusicView: View {
         } message: {
             Text(pageText("确定要放弃所选内容吗？"))
         }
+        .onChange(of: source.sessionID()) { dismiss() }
         .onAppear {
             session.prepareIfNeeded(using: source)
         }
@@ -164,8 +165,9 @@ public struct AddPlaylistMusicView: View {
                 if !session.recentFavorites.isEmpty {
                     carouselSection(pageText("最近喜爱"), songs: session.recentFavorites)
                 }
-                if !session.recentlyPlayed.isEmpty {
-                    carouselSection(pageText("最近播放"), songs: session.recentlyPlayed)
+                let recentPlays = source.recentlyPlayed()
+                if !recentPlays.isEmpty {
+                    carouselSection(pageText("最近播放"), songs: recentPlays)
                 }
             } else {
                 let matches = matching(session.sortedSongs, term: trimmed)
@@ -299,7 +301,7 @@ public struct AddPlaylistMusicView: View {
                 onToggle: toggleSong
             )
 
-        case .album(let id, let title, let subtitle):
+        case .album(let id, let title, let subtitle, let artistID):
             let item = session.album(id: id) ?? LibraryShelfItem(id: id, title: title, subtitle: subtitle, artwork: .missing, route: .album(id))
             PickerAlbumDetailView(
                 album: item,
@@ -308,7 +310,8 @@ public struct AddPlaylistMusicView: View {
                 isSelected: isSelected,
                 isExisting: { existingIDs.contains($0) },
                 onToggleSong: toggleSong,
-                onToggleAll: toggleCollection
+                onToggleAll: toggleCollection,
+                artistID: artistID
             )
 
         case .playlist(let id, let title):
@@ -324,14 +327,21 @@ public struct AddPlaylistMusicView: View {
                 isSelected: isSelected,
                 isExisting: { existingIDs.contains($0) },
                 onToggleSong: toggleSong,
-                onToggleAll: toggleCollection
+                onToggleAll: toggleCollection,
+                hasUnloadedTracks: source.needsPlaylistPages(playlist),
+                loadInitial: source.hasCloudDetail(playlist) ? {
+                    await source.playlistLibrary?.loadOnlinePlaylist?(id)
+                } : nil,
+                completeTracks: source.hasCloudDetail(playlist) ? {
+                    await source.completePlaylistTracks(playlist) { playlistTracks(for: playlist) }
+                } : nil
             )
         }
     }
 
     private func playlistTracks(for playlist: LibraryPlaylistItem) -> [LibrarySongItem] {
         if playlist.isSystem {
-            return session.recentFavorites
+            return source.favoriteSongs?() ?? session.recentFavorites
         }
         if let lib = source.playlistLibrary {
             return lib.songs(in: playlist.id)

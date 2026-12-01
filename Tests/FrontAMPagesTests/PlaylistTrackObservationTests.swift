@@ -6,6 +6,54 @@ import Synchronization
 import XCTest
 
 final class PlaylistTrackObservationTests: XCTestCase {
+    @MainActor func testCollectionSnapshotAndCancelledSelectionUseUniqueItemIDs() {
+        func list(_ ids: [String]) -> GenericCollectionList<PlaylistEntry> {
+            .init(items: ids.map { .playlist(.init(id: $0, title: "Same", artwork: .playlist)) },
+                  menu: { _ in UIMenu() }, open: { _, _ in }, shelfItem: \.shelfItem, route: \.route)
+        }
+        let controller = PlaylistListController(collectionViewLayout: UICollectionViewFlowLayout())
+        controller.loadViewIfNeeded()
+        let initial = list(["a", "b", "b", "c"])
+        let coordinator = initial.makeCoordinator()
+        coordinator.attach(to: controller.collectionView, initial: initial, environment: EnvironmentValues())
+        XCTAssertEqual(controller.collectionView.numberOfItems(inSection: 0), 3)
+        let original = IndexPath(item: 1, section: 0)
+        controller.collectionView.selectItem(at: original, animated: false, scrollPosition: [])
+        let captured = controller.selectedRows()
+        XCTAssertEqual(captured, [.item("b")])
+        controller.updateSelection(of: captured, selected: false, animated: false)
+        coordinator.update(with: list(["new", "a", "b", "b", "c"]), environment: EnvironmentValues())
+        controller.updateSelection(of: captured, selected: true, animated: false)
+        XCTAssertEqual(controller.collectionView.indexPathsForSelectedItems, [IndexPath(item: 2, section: 0)])
+        controller.updateSelection(of: captured, selected: false, animated: false)
+        coordinator.update(with: list(["new", "a", "c"]), environment: EnvironmentValues())
+        controller.updateSelection(of: captured, selected: true, animated: false)
+        XCTAssertTrue(controller.selectedRows().isEmpty)
+    }
+
+    @MainActor func testSmallListProjectsOnceIncludingEmptyResultsAndRebindsNewArtwork() async {
+        let projection = AsyncListProjection<LibraryPlaylistItem, [String]> { $0.$artwork === $1.$artwork }
+        var calls = 0
+        func calculate(_ item: LibraryPlaylistItem) -> [String]? {
+            calls += 1
+            return item.title.isEmpty ? [] : [item.title]
+        }
+        var item = LibraryPlaylistItem(id: "one", title: "", artwork: .missing)
+        for title in ["", "Hit"] {
+            item.title = title
+            let expected = title.isEmpty ? [] : [title]
+            XCTAssertEqual(projection.currentValue(for: item, fastPath: calculate, placeholder: { _ in ["loading"] }), expected)
+            XCTAssertTrue(projection.isResolved(for: item, fastPath: calculate))
+            await projection.computeIfNeeded(for: item, fastPath: calculate,
+                background: { XCTFail("Unexpected background projection"); return [String]() }, finish: { $0 })
+            XCTAssertEqual(projection.committedOutput, expected)
+        }
+        XCTAssertEqual(calls, 2)
+        item.artwork = .missing
+        _ = projection.currentValue(for: item, fastPath: calculate, placeholder: { _ in [] })
+        XCTAssertEqual(calls, 3, "A replacement artwork handle must be observed by the new rows.")
+    }
+
     @MainActor func testVisibleRowObservesReplacementArtworkHandleWithoutReloadingItsCover() async throws {
         let original = LibrarySongItem(id: "first", title: "First", artist: "", album: "", albumArtist: "",
                                        trackNumber: 1, artwork: .deferred(id: "initial", placeholder: .missing),

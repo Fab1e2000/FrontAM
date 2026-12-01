@@ -60,15 +60,15 @@ public struct PlayerQueueEntry: Identifiable, Sendable {
 
 public struct PlayerHistoryEntry: Identifiable, Equatable, Sendable {
     public let id: UUID
-    private let snapshot: PlayerTrack
-    private let readSong: (@MainActor @Sendable () -> PlayerTrack)?
+    private let snapshot: PlayerTrack?
+    private let readSong: @MainActor @Sendable () -> PlayerTrack
     let artworkIdentity: ObjectIdentifier?
-    @MainActor public var song: PlayerTrack { readSong?() ?? snapshot }
+    @MainActor public var song: PlayerTrack { readSong() }
 
     public init(id: UUID, song: PlayerTrack) {
         self.id = id
         self.snapshot = song
-        self.readSong = nil
+        self.readSong = { song }
         self.artworkIdentity = nil
     }
 
@@ -78,6 +78,14 @@ public struct PlayerHistoryEntry: Identifiable, Equatable, Sendable {
         self.snapshot = song
         self.readSong = liveSong
         self.artworkIdentity = artworkIdentity
+    }
+
+    /// A recorded event has immutable metadata and a row-observable artwork object.
+    public init(id: UUID, artworkIdentity: ObjectIdentifier, liveSong: @escaping @MainActor @Sendable () -> PlayerTrack) {
+        self.id = id
+        self.snapshot = nil
+        self.artworkIdentity = artworkIdentity
+        self.readSong = liveSong
     }
 
     public static func == (lhs: PlayerHistoryEntry, rhs: PlayerHistoryEntry) -> Bool {
@@ -99,16 +107,48 @@ public struct PlayerLyricLine: Identifiable, Equatable, Sendable {
 }
 
 public struct PlayerLyrics: Equatable, Sendable {
-    public var lines: [PlayerLyricLine]
+    public var lines: [PlayerLyricLine] {
+        didSet { activeLineIndices = Self.makeActiveLineIndices(lines) }
+    }
+    private var activeLineIndices: [Int]
     public var plainText: String
     public var source: String
     public init(lines: [PlayerLyricLine] = [], plainText: String = "", source: String = "") {
         self.lines = lines; self.plainText = plainText; self.source = source
+        activeLineIndices = Self.makeActiveLineIndices(lines)
     }
     public var isEmpty: Bool { lines.isEmpty && plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var isTimed: Bool { !lines.isEmpty }
     public var hasTranslation: Bool { lines.contains { !$0.translation.isEmpty } }
-    public func activeLine(at time: TimeInterval) -> Int? { lines.last { $0.time <= time }?.id }
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.source == rhs.source && lhs.plainText == rhs.plainText && lhs.lines == rhs.lines
+    }
+
+    // In reverse source order, only a new, earlier timestamp can win last(where:).
+    // Reversing these candidates gives strictly increasing search keys even for unsorted input.
+    private static func makeActiveLineIndices(_ lines: [PlayerLyricLine]) -> [Int] {
+        var candidates: [Int] = []
+        for index in lines.indices.reversed() where !lines[index].time.isNaN {
+            if let later = candidates.last, lines[later].time <= lines[index].time { continue }
+            candidates.append(index)
+        }
+        return candidates.reversed()
+    }
+
+    public func activeLine(at time: TimeInterval) -> Int? {
+        activeLine(at: time, isAtOrBefore: <=)
+    }
+
+    func activeLine(at time: TimeInterval, isAtOrBefore: (TimeInterval, TimeInterval) -> Bool) -> Int? {
+        var lower = 0
+        var upper = activeLineIndices.count
+        while lower < upper {
+            let middle = lower + (upper - lower) / 2
+            if isAtOrBefore(lines[activeLineIndices[middle]].time, time) { lower = middle + 1 }
+            else { upper = middle }
+        }
+        return lower == 0 ? nil : lines[activeLineIndices[lower - 1]].id
+    }
 }
 
 public struct PlayerTimelineAnchor: Equatable, Sendable {
@@ -210,6 +250,7 @@ public struct PlayerVisualHandoff: Equatable, Sendable {
     func playFromHistory(_ eventID: UUID)
     func clearPlaybackHistory()
     func enqueue(_ track: PlayerTrack, next: Bool)
+    func enqueueHistoryEvent(_ eventID: UUID, next: Bool) -> Bool
     func toggleShuffle()
     func cycleRepeatMode()
     func toggleCrossfade()
@@ -225,6 +266,12 @@ public extension PlayerPlaybackSource {
     var playbackHistory: [PlayerHistoryEntry] { [] }
     func playFromHistory(_ eventID: UUID) {}
     func clearPlaybackHistory() {}
+    func enqueueHistoryEvent(_ eventID: UUID, next: Bool) -> Bool {
+        guard let event = playbackHistory.first(where: { $0.id == eventID }) else { return false }
+        let version = upcomingQueueVersion
+        enqueue(event.song, next: next)
+        return upcomingQueueVersion != version
+    }
     var timelineAnchor: PlayerTimelineAnchor {
         PlayerTimelineAnchor(baseElapsed: progress, rate: 0, duration: duration)
     }
@@ -285,6 +332,7 @@ public extension PlayerPlaybackSource {
     public func playFromHistory(_ eventID: UUID) { source.playFromHistory(eventID) }
     public func clearPlaybackHistory() { source.clearPlaybackHistory() }
     public func enqueue(_ track: PlayerTrack, next: Bool) { self.source.enqueue(track, next: next) }
+    public func enqueueHistoryEvent(_ eventID: UUID, next: Bool) -> Bool { source.enqueueHistoryEvent(eventID, next: next) }
     public func toggleShuffle() { self.source.toggleShuffle() }
     public func cycleRepeatMode() { self.source.cycleRepeatMode() }
     public func toggleCrossfade() { self.source.toggleCrossfade() }
