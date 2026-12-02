@@ -38,13 +38,15 @@ public struct PlaylistDetailView: View {
     @Environment(\.libraryNavigationPreview) private var navigationPreview
     @Environment(\.libraryNavigationChrome) private var chrome
     @Environment(\.colorScheme) private var colorScheme
-    @State private var backdrop: AlbumArtworkBackdrop?
+    @State private var backdrop: (artwork: Artwork, color: AlbumArtworkBackdrop)?
     @State private var query = ""
     @State private var sort = DetailSort.order
     @State private var projection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
+    @State private var orderedProjection = LibraryListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
     @State private var durationProjection = LibraryListProjection<[LibrarySongItem], Int>()
     @State private var showsAddMusic = false
     @State private var showsEditor = false
+    private let loadsOnlineDetailOnAppearance: Bool
     private let prepareAddition: ((@escaping @MainActor ([LibrarySongItem]) -> Void) -> Void)?
     @State private var pendingAddition: FrontAMPendingPlaylistAddition?
     @State private var loadedOnlinePlaylistID: String?
@@ -53,18 +55,50 @@ public struct PlaylistDetailView: View {
     private static let coverSize: CGFloat = 266
     private static let coverTopInset: CGFloat = 14
 
-    private var playlist: LibraryPlaylistItem? { library.playlist(playlistID) }
-    private var backgroundArtwork: Artwork {
+    private let downloadedTracks: [LibrarySongItem]?
+    private var isDownloadedScope: Bool { downloadedTracks != nil }
+
+    private var playlist: LibraryPlaylistItem? {
+        guard var item = library.playlist(playlistID) else { return nil }
+        if isDownloadedScope {
+            item.isReadOnlyContent = true
+            item.isAccountEditable = false
+            item.isSubscribed = false
+        }
+        return item
+    }
+
+    private var route: LibraryRoute { isDownloadedScope ? .downloadedPlaylist(playlistID) : .playlist(playlistID) }
+    private var hasMore: Bool { !isDownloadedScope && library.onlineHasMore.contains(playlistID) }
+
+    private var matchingPreview: LibraryNavigationPreview? {
+        guard let preview = navigationPreview, preview.route == route, preview.ownerID == playlist?.sourceOwnerID else { return nil }
+        return preview
+    }
+
+    private var currentArtwork: Artwork {
         guard let playlist else { return .missing }
-        if playlist.artwork == .playlist, let preview = navigationPreview,
-           preview.route == .playlist(playlistID), preview.ownerID == playlist.sourceOwnerID {
+        if isDownloadedScope, playlist.artwork == .playlist { return downloadedTracks?.first?.artwork ?? .playlist }
+        return library.displayArtwork(of: playlist)
+    }
+
+    private var backgroundArtwork: Artwork {
+        if currentArtwork == .playlist, awaitingInitialDetail, let preview = matchingPreview {
             return preview.backdropFile.map(Artwork.file) ?? preview.artwork
         }
-        return playlist.artwork
+        return currentArtwork
     }
+
+    private var awaitingInitialDetail: Bool {
+        guard !isDownloadedScope, let playlist else { return false }
+        return library.isAwaitingInitialOnlineDetail(for: playlist)
+    }
+
     private var preparedBackdrop: AlbumArtworkBackdrop? {
-        loadArtwork.provider.cachedBackdrop(for: backgroundArtwork) ?? backdrop ??
-            navigationPreview.flatMap { $0.route == .playlist(playlistID) && $0.ownerID == playlist?.sourceOwnerID ? $0.albumBackdrop : nil }
+        let artwork = backgroundArtwork
+        return loadArtwork.provider.cachedBackdrop(for: artwork)
+            ?? (backdrop?.artwork == artwork ? backdrop?.color : nil)
+            ?? (matchingPreview?.artwork == artwork ? matchingPreview?.albumBackdrop : nil)
     }
     private var pageBackground: Color { preparedBackdrop?.color ?? Color(.systemBackground) }
 
@@ -78,15 +112,17 @@ public struct PlaylistDetailView: View {
     private var resolvedSecondaryColor: Color {
         palette.secondaryColor
     }
-    private var tracks: [LibrarySongItem] { library.songs(in: playlistID) }
+    private var tracks: [LibrarySongItem] { downloadedTracks ?? library.songs(in: playlistID) }
     private var projectionInput: TrackFilterProjectionInput {
         TrackFilterProjectionInput(tracks: tracks, query: query, sort: sort)
     }
 
-    private var displayedTracks: [LibrarySongItem] {
+    private var displayedProjection: TrackFilterProjectionResult {
         let input = projectionInput
-        if input.followsPlaylistOrder { return input.tracks }
-        return projection.currentValue(for: input, fastPath: TrackFilterProjection.fastPath, placeholder: { _ in .empty }).tracks
+        if input.followsPlaylistOrder {
+            return orderedProjection.value(for: input, calculate: input.calculate)
+        }
+        return projection.currentValue(for: input, fastPath: TrackFilterProjection.fastPath, placeholder: { _ in .empty })
     }
 
     public var body: some View {
@@ -94,7 +130,7 @@ public struct PlaylistDetailView: View {
         let requestedPlayback = pendingPlayback
         Group {
             if let playlist {
-                let awaitingDetail = library.isAwaitingInitialOnlineDetail(for: playlist)
+                let awaitingDetail = awaitingInitialDetail
                 content(playlist, awaitingDetail: awaitingDetail)
                     .libraryTitleDisplayMode(.inline)
                     .toolbarColorScheme(preparedBackdrop?.colorScheme, for: .navigationBar)
@@ -103,18 +139,20 @@ public struct PlaylistDetailView: View {
             }
         }
         .task(id: backgroundArtwork) {
-            let result = await CollectionBackdropResolver.resolve(artwork: backgroundArtwork, loadArtwork: loadArtwork)
+            let artwork = backgroundArtwork
+            let result = await CollectionBackdropResolver.resolve(artwork: artwork, loadArtwork: loadArtwork)
             guard !Task.isCancelled else { return }
-            if let result { backdrop = result }
+            backdrop = result.map { (artwork, $0) }
         }
         .onChange(of: preparedBackdrop, initial: true) { _, value in chrome?.setBackdrop(color: value?.uiColor, colorScheme: value?.colorScheme) }
         .task(id: playlistID) {
-            guard playlist?.isReadOnly == true, loadedOnlinePlaylistID != playlistID else { return }
+            guard !isDownloadedScope, loadsOnlineDetailOnAppearance, playlist?.isReadOnly == true, loadedOnlinePlaylistID != playlistID else { return }
             loadedOnlinePlaylistID = playlistID
             await library.loadOnlinePlaylist?(playlistID)
         }
         .task(id: FullCollectionRequest(playlistID: playlistID, query: query, sort: sort,
-                                        hasMore: library.onlineHasMore.contains(playlistID))) {
+                                        hasMore: hasMore)) {
+            guard !isDownloadedScope else { return }
             if !query.isEmpty || sort != .order { _ = await library.prepareCompleteCollection(playlistID) }
         }
         .task(id: input) {
@@ -169,20 +207,29 @@ public struct PlaylistDetailView: View {
 
     private func content(_ playlist: LibraryPlaylistItem, awaitingDetail: Bool) -> some View {
         let tracks = tracks
-        let hasMore = library.onlineHasMore.contains(playlistID)
+        let hasMore = self.hasMore
+        let displayed = displayedProjection
         let scheme = preparedBackdrop?.colorScheme ?? colorScheme
-        let errorBanner: AnyView? = library.onlineErrors[playlistID].map { error in
-            AnyView(VStack(alignment: .leading, spacing: 8) {
-                Text(error).font(.subheadline).foregroundStyle(.secondary)
-                Button(pageText("重试")) { Task { await library.loadOnlinePlaylist?(playlistID) } }
+        let errorBanner: AnyView?
+        if isDownloadedScope {
+            errorBanner = tracks.isEmpty
+                ? AnyView(ContentUnavailableView(pageText("暂无已下载的歌曲"), systemImage: "arrow.down.circle"))
+                : nil
+        } else {
+            errorBanner = library.onlineErrors[playlistID].map { error in
+                AnyView(VStack(alignment: .leading, spacing: 8) {
+                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Button(pageText("重试")) { Task { await library.loadOnlinePlaylist?(playlistID) } }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 8))
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
-            .padding(.vertical, 8))
         }
         let summaryFooter: AnyView? = (query.isEmpty && !tracks.isEmpty) ? AnyView(
-            Text(hasMore
-                 ? pageText("\(library.onlineTrackCounts[playlistID] ?? tracks.count)首歌")
+            Text(isDownloadedScope
+                 ? pageText("\(tracks.count) 首已下载")
+                 : hasMore ? pageText("\(library.onlineTrackCounts[playlistID] ?? tracks.count)首歌")
                  : pageText("\(tracks.count)首歌，\(totalDuration(of: tracks) / 60)分钟"))
                 .font(.subheadline)
                 .foregroundStyle(resolvedSecondaryColor)
@@ -191,8 +238,8 @@ public struct PlaylistDetailView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 30)
         ) : nil
-        return NativePlaylistTrackList(
-            songs: awaitingDetail ? [] : displayedTracks,
+        var list = NativePlaylistTrackList(
+            songs: awaitingDetail ? [] : displayed.tracks,
             title: playlist.title,
             header: AnyView(header(playlist)
                 .padding(.horizontal, 20)
@@ -208,20 +255,32 @@ public struct PlaylistDetailView: View {
             swipeMode: !playlist.canEditTracks
                 ? .standard(animateFavoriteRemoval: false)
                 : .editablePlaylist(remove: { song in
-                    if playlist.isAccountEditable, let writer = library.accountWriter {
+                    if let writer = library.accountWriter, playlist.isAccountEditable {
                         submission.perform { try await writer.apply(.remove(song.id), to: playlistID, draft: submission.draft) }
-                    } else { withAnimation(reducesMotion ? nil : .default) { library.removeSong(song.id, from: playlistID) } }
+                    }
                 }),
             pendingPlaybackSongID: pendingPlayback?.songID,
-            onPlaySong: { song, _ in requestPlayback(of: song, in: playlist) },
+            onPlaySong: { _, index in requestPlayback(at: index, in: playlist, displayed: displayed) },
             onAddMusic: { showsAddMusic = true },
             onReachedEnd: {
-                guard query.isEmpty, sort == .order,
-                      library.onlineHasMore.contains(playlistID),
+                guard hasMore, query.isEmpty, sort == .order,
                       library.onlineErrors[playlistID] == nil else { return }
                 Task { await library.loadMoreOnlinePlaylist?(playlistID) }
             }
         )
+        list.rowPositions = awaitingDetail ? [] : displayed.sourceIndices.map { displayed.sourcePositions[$0] }
+        list.pendingPlaybackPosition = pendingPlayback.map { .init(songID: $0.songID, occurrence: $0.occurrence) }
+        if playlist.canEditTracks && !playlist.isAccountEditable {
+            list.removeTrackAtIndex = { index in
+                guard displayed.sourceIndices.indices.contains(index) else { return }
+                if !withAnimation(reducesMotion ? nil : .default, {
+                    library.removeSong(at: displayed.sourceIndices[index], from: playlistID, expectedSongIDs: displayed.sourceSongIDs)
+                }) {
+                    songActions.notify(.error(pageText("播放列表已更改，请重试")))
+                }
+            }
+        }
+        return list
         .ignoresSafeArea(.container, edges: .vertical)
         .background(pageBackground)
         .detailLoadingMask(awaitingDetail: awaitingDetail, pageColor: pageBackground)
@@ -282,7 +341,7 @@ public struct PlaylistDetailView: View {
                     Button {
                         guard !tracks.isEmpty else { return }
                         pendingPlayback = nil
-                        collectionActions.play(.playlist(playlistID), true)
+                        collectionActions.play(route, true)
                     } label: {
                         Label(pageText("随机播放"), systemImage: "shuffle")
                             .labelStyle(.iconOnly)
@@ -292,7 +351,7 @@ public struct PlaylistDetailView: View {
                     Button {
                         guard !tracks.isEmpty else { return }
                         pendingPlayback = nil
-                        collectionActions.play(.playlist(playlistID), false)
+                        collectionActions.play(route, false)
                     } label: {
                         HStack(spacing: 5) {
                             Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold))
@@ -318,21 +377,20 @@ public struct PlaylistDetailView: View {
                         .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareSuccess() })
                         .accessibilityLabel(pageText("收藏歌单"))
                     } else {
-                        CollectionDownloadButton(route: .playlist(playlistID), songs: tracks)
+                        CollectionDownloadButton(route: route, songs: tracks)
                     }
                 }
                 .padding(.top, 15)
-                if !library.canCollectPreview(playlist) { CollectionDownloadSummary(route: .playlist(playlistID)) }
+                if !library.canCollectPreview(playlist) { CollectionDownloadSummary(route: route) }
             }
         }
         .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func detailArtwork(_ playlist: LibraryPlaylistItem) -> some View {
-        let preview = navigationPreview.flatMap {
-            $0.route == .playlist(playlistID) && $0.ownerID == playlist.sourceOwnerID ? $0 : nil
-        }
-        if case .playlist = playlist.artwork, preview == nil {
+        let preview = matchingPreview.flatMap { $0.artwork == backgroundArtwork ? $0 : nil }
+        let visibleArtwork = backgroundArtwork
+        if case .playlist = visibleArtwork, preview == nil {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover)
                 .fill(Color(.systemGray5))
                 .overlay {
@@ -343,7 +401,7 @@ public struct PlaylistDetailView: View {
                 .overlay { RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover).strokeBorder(Color(.separator), lineWidth: 1 / displayScale) }
                 .accessibilityHidden(true)
         } else {
-            ArtworkView(artwork: playlist.artwork == .playlist ? preview?.artwork ?? playlist.artwork : playlist.artwork,
+            ArtworkView(artwork: visibleArtwork,
                         contentID: preview?.contentID ?? "\(playlist.sourceOwnerID ?? "local"):\(playlistID)",
                         previewArtwork: preview?.artwork, cornerRadius: DesignTokens.Radius.detailCover)
         }
@@ -353,26 +411,18 @@ public struct PlaylistDetailView: View {
         durationProjection.value(for: tracks) { tracks.reduce(0) { $0 + $1.duration } }
     }
 
-    private func requestPlayback(of song: LibrarySongItem, in playlist: LibraryPlaylistItem) {
-        if LibraryNetworkAccess.isOffline {
+    private func requestPlayback(at index: Int, in playlist: LibraryPlaylistItem, displayed: TrackFilterProjectionResult) {
+        guard displayed.tracks.indices.contains(index) else { return }
+        if isDownloadedScope || LibraryNetworkAccess.isOffline || !hasMore {
             pendingPlayback = nil
-            let visible = displayedTracks
-            if let index = visible.firstIndex(where: { $0.id == song.id }) {
-                songActions.play(visible, index, playlist.title)
-            }
+            finishPlayback(.ready(displayed.tracks, index: index))
             return
         }
-        let selection = PlaylistTrackSelection(playlistID: playlistID, ownerID: playlist.sourceOwnerID,
-                                               songID: song.id, query: query, sort: sort)
-        let input = projectionInput
-        if !library.onlineHasMore.contains(playlistID),
-           let ordered = selection.availableTracks(for: input, projection: projection) {
-            pendingPlayback = nil
-            finishPlayback(selection.outcome(in: ordered))
-        } else {
-            pendingPlayback = selection
-            AccessibilityNotification.Announcement(pageText("正在准备播放")).post()
-        }
+        let position = displayed.sourcePositions[displayed.sourceIndices[index]]
+        pendingPlayback = PlaylistTrackSelection(playlistID: playlistID, ownerID: playlist.sourceOwnerID,
+                                                songID: position.songID, query: query, sort: sort,
+                                                occurrence: position.occurrence)
+        AccessibilityNotification.Announcement(pageText("正在准备播放")).post()
     }
 
     private func finishPlayback(_ result: PlaylistTrackSelection.Outcome, acknowledged: Bool = false) {
@@ -394,21 +444,20 @@ public struct PlaylistDetailView: View {
         } else {
             libraryMenu(playlist)
         }
-        if collectionActions.canRemoveDownload(.playlist(playlistID)) {
+        if collectionActions.canRemoveDownload(route) {
             Section {
-                Button(pageText("移除下载"), systemImage: "xmark.circle") { collectionActions.removeDownload(.playlist(playlistID)) }
+                Button(pageText("移除下载"), systemImage: "xmark.circle") { collectionActions.removeDownload(route) }
             }
         }
     }
 
     @ViewBuilder private func collectionDownloadMenuAction() -> some View {
-        let route = LibraryRoute.playlist(playlistID)
         let state = downloads?.collectionState(of: route)
         if state?.isActive == true {
             Button(pageText("停止下载"), systemImage: "stop.circle.fill") {
                 collectionActions.stopDownload(route)
             }
-        } else if state?.isComplete == true {
+        } else if isDownloadedScope || state?.isComplete == true {
             Button(pageText("已下载"), systemImage: "checkmark.circle.fill") {}.disabled(true)
         } else {
             Button((state?.failedCount ?? 0) > 0 ? pageText("重试下载") : pageText("下载"), systemImage: "arrow.down.circle.fill") {
@@ -440,7 +489,7 @@ public struct PlaylistDetailView: View {
             }
         }
         LibraryMenuContents(sections: [
-            collectionActions.queueItems(.playlist(playlistID), isDisabled: tracks.isEmpty)
+            collectionActions.queueItems(route, isDisabled: tracks.isEmpty)
         ], firstSectionIsRow: false)
         if playlist.isSubscribed { Section {
             Button(pageText("从资料库删除"), systemImage: "trash", role: .destructive) { library.pendingDeletion = playlist }
@@ -478,7 +527,7 @@ public struct PlaylistDetailView: View {
                     ForEach(DetailSort.allCases) { value in Text(value.title).tag(value) }
                 }
             }
-            Menu(pageText("移到文件夹"), systemImage: "folder") {
+            if !isDownloadedScope { Menu(pageText("移到文件夹"), systemImage: "folder") {
                 Button { library.move(playlistID: playlistID, to: nil) } label: {
                     Label(pageText("播放列表"), systemImage: library.folderID(of: playlistID) == nil ? "checkmark" : "music.note.list")
                 }
@@ -488,10 +537,10 @@ public struct PlaylistDetailView: View {
                     }
                 }
             }
-            .disabled(library.folders.isEmpty)
+            .disabled(library.folders.isEmpty) }
         }
         LibraryMenuContents(sections: [
-            collectionActions.queueItems(.playlist(playlistID), isDisabled: tracks.isEmpty)
+            collectionActions.queueItems(route, isDisabled: tracks.isEmpty)
         ], firstSectionIsRow: false)
         if playlist.canEditTracks || playlist.isSubscribed { Section {
             Button(pageText("从资料库删除"), systemImage: "trash", role: .destructive) { library.pendingDeletion = playlist }
@@ -505,7 +554,11 @@ public struct PlaylistDetailView: View {
                 externalActions: ExternalPlaylistActions? = nil,
                 externalArtwork: AnyView? = nil,
                 recentlyPlayedSongs: [LibrarySongItem] = [],
-                prepareAddition: ((@escaping @MainActor ([LibrarySongItem]) -> Void) -> Void)? = nil) {
+                prepareAddition: ((@escaping @MainActor ([LibrarySongItem]) -> Void) -> Void)? = nil,
+                loadsOnlineDetailOnAppearance: Bool = true,
+                downloadedTracks: [LibrarySongItem]? = nil) {
+        self.downloadedTracks = downloadedTracks
+        self.loadsOnlineDetailOnAppearance = loadsOnlineDetailOnAppearance
         self.prepareAddition = prepareAddition
         self.playlistID = playlistID
         self.library = library
@@ -522,6 +575,7 @@ public struct PlaylistTrackSelection: Equatable {
     public let playlistID: String
     public let ownerID: String?
     public let songID: String
+    public let occurrence: Int
     public let query: String
     public let sort: DetailSort
 
@@ -544,12 +598,19 @@ public struct PlaylistTrackSelection: Equatable {
         }
 
         let input = TrackFilterProjectionInput(tracks: library.songs(in: playlistID), query: query, sort: sort)
-        if let tracks = availableTracks(for: input, projection: projection) {
-            return outcome(in: tracks)
+        let result: TrackFilterProjectionResult
+        if let immediate = projection.resolvedValue(for: input) ?? TrackFilterProjection.fastPath(input) {
+            result = immediate
+        } else {
+            guard let loaded = await TrackFilterProjection.result(for: input),
+                  isCurrent(in: library) else { return .cancelled }
+            result = loaded
         }
-        guard let result = await TrackFilterProjection.result(for: input),
-              isCurrent(in: library) else { return .cancelled }
-        return outcome(in: result.tracks)
+        let key = PlaylistTrackPosition(songID: songID, occurrence: occurrence)
+        guard let index = result.sourceIndices.firstIndex(where: { result.sourcePositions[$0] == key }) else {
+            return .failed(pageText("歌曲已不在当前播放列表，请重试"))
+        }
+        return .ready(result.tracks, index: index)
     }
 
     @MainActor
@@ -568,7 +629,8 @@ public struct PlaylistTrackSelection: Equatable {
     }
 
     public func outcome(in tracks: [LibrarySongItem]) -> Outcome {
-        guard let index = tracks.firstIndex(where: { $0.id == songID }) else {
+        let key = PlaylistTrackPosition(songID: songID, occurrence: occurrence)
+        guard let index = PlaylistTrackPosition.positions(for: tracks).firstIndex(of: key) else {
             return .failed(pageText("歌曲已不在当前播放列表，请重试"))
         }
         return .ready(tracks, index: index)
@@ -578,7 +640,8 @@ public struct PlaylistTrackSelection: Equatable {
                 ownerID: String? = nil,
                 songID: String,
                 query: String,
-                sort: DetailSort) {
+                sort: DetailSort, occurrence: Int = 0) {
+        self.occurrence = occurrence
         self.playlistID = playlistID
         self.ownerID = ownerID
         self.songID = songID

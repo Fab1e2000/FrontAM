@@ -62,6 +62,7 @@ public struct FrontAMRecentPlaylistMove: Equatable {
     @discardableResult func addSongs(_ songs: [LibrarySongItem], to id: String) -> Int
     func displayArtwork(of playlist: LibraryPlaylistItem) -> Artwork
     func removeSong(_ songID: String, from id: String)
+    func removeSong(at index: Int, from id: String, expectedSongIDs: [String]) -> Bool
     func savePlaylist(_ id: String, title: String, description: String, showsOnProfile: Bool, artwork: Artwork, songs: [LibrarySongItem])
     func toggleFavorite(_ id: String)
     func togglePin(_ id: String)
@@ -81,4 +82,15 @@ public struct FrontAMRecentPlaylistMove: Equatable {
     func deleteFolder(_ id: String)
     func renameFolder(_ id: String, to name: String)
     func isDescendant(_ id: String, of ancestorID: String) -> Bool
+}
+
+
+extension FrontAMPlaylistSource {
+    public func removeSong(at index: Int, from id: String, expectedSongIDs: [String]) -> Bool {
+        guard expectedSongIDs.indices.contains(index), songs(in: id).map(\.id) == expectedSongIDs else { return false }
+        let songID = expectedSongIDs[index]
+        guard expectedSongIDs.firstIndex(of: songID) == expectedSongIDs.lastIndex(of: songID) else { return false }
+        removeSong(songID, from: id)
+        return true
+    }
 }

@@ -19,6 +19,7 @@ public struct SearchPageView: View {
         .libraryNavigationTitle(pageText("搜索"))
         .libraryHomeNavigation(title: pageText("搜索"))
         .toolbarTitleDisplayMode(.inlineLarge)
+        .libraryRootAccountButton()
     }
 
     private var browse: some View {
@@ -35,12 +36,14 @@ public struct SearchPageView: View {
                                 Image(systemName: "trash")
                                     .font(.body)
                                     .foregroundStyle(.secondary)
+                                    .frame(width: 44, height: 44, alignment: .trailing)
+                                    .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
+                            .padding(.vertical, -10)
                             .accessibilityLabel(pageText("清除最近搜索"))
                         }
-                        SearchFlowLayout(horizontalSpacing: 10, verticalSpacing: 10,
-                                         wrapsOversizedItems: dynamicTypeSize.isAccessibilitySize) {
+                        SearchFlowLayout(horizontalSpacing: 10, verticalSpacing: 10) {
                             ForEach(model.history, id: \.self) { value in
                                 Button {
                                     model.submit(value)
@@ -232,13 +235,17 @@ private struct SearchResultList: View {
             }
         }
         .listStyle(.plain).scrollDismissesKeyboard(.interactively)
-        .accessibilityIdentifier("search.results.\(kind.rawValue)")
+        .accessibilityIdentifier(kind.resultsScrollIdentifier)
         .overlay { if active, groups.allSatisfy({ $0.items.isEmpty }) { availability } }
         .refreshable { if active { await model.onRefresh?() } }
     }
 
     @ViewBuilder private func row(_ item: MusicSearchItem) -> some View {
         let base = SearchResultRow(item: item, model: model)
+            .background {
+                FrontAMSearchResultsScrollMarker(identifier: kind.resultsScrollIdentifier)
+                    .frame(width: 0, height: 0)
+            }
             .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 68 }
         if let song = item.song {
@@ -284,11 +291,10 @@ private struct SearchTagChip: View {
 private struct SearchFlowLayout: Layout {
     var horizontalSpacing: CGFloat = 8
     var verticalSpacing: CGFloat = 8
-    var wrapsOversizedItems = false
 
     private func size(of subview: LayoutSubview, fitting width: CGFloat) -> CGSize {
         let ideal = subview.sizeThatFits(.unspecified)
-        guard wrapsOversizedItems, ideal.width > width else { return ideal }
+        guard ideal.width > width else { return ideal }
         return subview.sizeThatFits(ProposedViewSize(width: width, height: nil))
     }
 

@@ -555,13 +555,14 @@ public struct LibraryListEmptyState: View {
 
 public struct ArtistsListView: View {
     public let artists: [LibraryArtistEntry]
+    public var downloadedOnly = false
     @State private var filter: LibraryFilter
     @State private var query = ""
 
     public var body: some View {
         let results = LibraryArtistEntry.visible(artists, filter: filter, query: query)
         List(results) { artist in
-            LibraryRouteLink(value: .libraryArtist(artist.id)) {
+            LibraryRouteLink(value: downloadedOnly ? .downloadedArtist(artist.id) : .libraryArtist(artist.id)) {
                 HStack(spacing: 12) {
                     ArtistAvatar(source: artist.libraryAvatar, identity: artist.id)
                         .frame(width: DesignTokens.Artwork.rowCoverSize)
@@ -595,16 +596,19 @@ public struct ArtistsListView: View {
         .librarySearchable(text: $query, prompt: pageText("搜索艺人"))
         .libraryRootAccountButton()
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                LibraryFilterMenu(filter: $filter, allTitle: pageText("所有艺人"), allImage: "music.microphone", supportsDownloads: true)
-                    .menuOrder(.fixed)
+            if !downloadedOnly {
+                ToolbarItem(placement: .topBarTrailing) {
+                    LibraryFilterMenu(filter: $filter, allTitle: pageText("所有艺人"), allImage: "music.microphone", supportsDownloads: true)
+                        .menuOrder(.fixed)
+                }
             }
         }
     }
 
-    public init(artists: [LibraryArtistEntry], filter: LibraryFilter = .all) {
+    public init(artists: [LibraryArtistEntry], filter: LibraryFilter = .all, downloadedOnly: Bool = false) {
         self.artists = artists
-        _filter = State(initialValue: filter)
+        self.downloadedOnly = downloadedOnly
+        _filter = State(initialValue: downloadedOnly ? .downloaded : filter)
     }
 }
 

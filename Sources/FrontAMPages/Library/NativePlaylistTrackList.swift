@@ -221,6 +221,9 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
     public var swipeMode: NativePlaylistSwipeMode = .standard(animateFavoriteRemoval: false)
     public var scrollDistance: PlaylistScrollDistance? = nil
     public var pendingPlaybackSongID: String? = nil
+    var rowPositions: [PlaylistTrackPosition]? = nil
+    var pendingPlaybackPosition: PlaylistTrackPosition? = nil
+    var removeTrackAtIndex: ((Int) -> Void)? = nil
     public let onPlaySong: (LibrarySongItem, Int) -> Void
     public var onAddMusic: (() -> Void)? = nil
     public var onReachedEnd: (() -> Void)? = nil
@@ -285,13 +288,13 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
     }
 
     private enum Item: Hashable {
-        case header, banner, sectionHeading(String), song(String), addMusic, footer
+        case header, banner, sectionHeading(String), song(PlaylistTrackPosition), addMusic, footer
     }
 
     private var model: NativePlaylistTrackList?
     private var environment = EnvironmentValues()
-    private var uniqueSongIDs: [String] = []
-    private var indexByID: [String: Int] = [:]
+    private var rowPositions: [PlaylistTrackPosition] = []
+    private var indexByID: [PlaylistTrackPosition: Int] = [:]
     private final class TrackDataSource: UICollectionViewDiffableDataSource<Section, Item> {
         override func indexTitles(for collectionView: UICollectionView) -> [String]? {
             let titles = snapshot().sectionIdentifiers.compactMap { section -> String? in
@@ -362,7 +365,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             case .song(let id):
                 result.topSeparatorVisibility = .automatic
                 result.bottomSeparatorVisibility = .automatic
-                let isLastSong = id == uniqueSongIDs.last
+                let isLastSong = id == rowPositions.last
                 let leading: CGFloat = (isLastSong && model?.showsAddMusicRow == false)
                     ? (model?.lastSongSeparatorLeading ?? 20)
                     : (model?.rowStyle == .trackNumber ? 51 : 80)
@@ -383,10 +386,15 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             )
         }
         configuration.trailingSwipeActionsConfigurationProvider = { [weak self] path in
-            guard let self, let model, let song = song(at: path) else { return nil }
+            guard let self, let model, case .song(let id) = source.itemIdentifier(for: path),
+                  let song = song(for: id) else { return nil }
+            let swipeMode: NativePlaylistSwipeMode
+            if let remove = model.removeTrackAtIndex, let index = indexByID[id] {
+                swipeMode = .editablePlaylist { _ in remove(index) }
+            } else { swipeMode = model.swipeMode }
             return CollectionTrackUI.trailingSwipeConfiguration(
                 for: song,
-                mode: model.swipeMode,
+                mode: swipeMode,
                 downloads: environment.libraryDownloads,
                 songActions: environment.songMenuActions,
                 notify: environment.collectionMenuActions.notify,
@@ -508,9 +516,10 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let previousTitle = self.model?.title
         let sectionsChanged = self.model?.indexedSections != model.indexedSections
         let rowStyleChanged = self.model?.rowStyle != model.rowStyle
-        let previousLastID = uniqueSongIDs.last
+        let previousLastID = rowPositions.last
         let previousPendingSongID = self.model?.pendingPlaybackSongID
-        let songsChanged = self.model?.songs != model.songs
+        let previousPendingPosition = self.model?.pendingPlaybackPosition
+        let songsChanged = self.model?.songs != model.songs || self.model?.rowPositions != model.rowPositions
         let backgroundChanged = previousColor != model.pageColor
         let schemeChanged = previousScheme != model.scheme
         let playbackVisualsChanged = self.environment.scenePhase != environment.scenePhase
@@ -524,27 +533,20 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         self.environment = environment
 
         if songsChanged {
-            var ids: [String] = []
-            var indices: [String: Int] = [:]
-            ids.reserveCapacity(model.songs.count)
-            indices.reserveCapacity(model.songs.count)
-            for (offset, song) in model.songs.enumerated() where indices[song.id] == nil {
-                ids.append(song.id)
-                indices[song.id] = offset
-            }
-            if uniqueSongIDs.count != ids.count { lastReachedEndCount = nil }
-            uniqueSongIDs = ids
-            indexByID = indices
+            let positions = model.rowPositions ?? PlaylistTrackPosition.positions(for: model.songs)
+            if rowPositions.count != positions.count { lastReachedEndCount = nil }
+            rowPositions = positions
+            indexByID = Dictionary(uniqueKeysWithValues: positions.enumerated().map { ($0.element, $0.offset) })
         }
         if !previousSongs.isTriviallyIdentical(to: model.songs) {
             for case let cell as PlaylistTrackCell in collectionView.visibleCells {
-                if let id = cell.representedSongID, let latest = song(for: id) {
+                if let path = collectionView.indexPath(for: cell), let latest = song(at: path) {
                     cell.rebindArtwork(to: latest)
                 }
             }
         }
         if previousBanner && model.banner == nil { lastReachedEndCount = nil }
-        let ids = uniqueSongIDs
+        let ids = rowPositions
 
         if schemeChanged { overrideUserInterfaceStyle = model.scheme == .dark ? .dark : .light }
         if backgroundChanged { collectionView.backgroundColor = model.pageColor }
@@ -552,12 +554,12 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         headerHost.rootView = model.header.map { AnyView(hosted($0)) } ?? AnyView(EmptyView())
         bannerHost.rootView = model.banner.map { AnyView(hosted($0)) } ?? AnyView(EmptyView())
 
-        if previousPendingSongID != model.pendingPlaybackSongID {
+        if previousPendingSongID != model.pendingPlaybackSongID || previousPendingPosition != model.pendingPlaybackPosition {
             for path in collectionView.indexPathsForVisibleItems {
                 guard case .song(let id) = source.itemIdentifier(for: path),
-                      id == previousPendingSongID || id == model.pendingPlaybackSongID,
+                      id.songID == previousPendingSongID || id.songID == model.pendingPlaybackSongID,
                       let cell = collectionView.cellForItem(at: path) as? PlaylistTrackCell else { continue }
-                cell.setPreparingPlayback(id == model.pendingPlaybackSongID)
+                cell.setPreparingPlayback(isPreparingPlayback(at: id, model: model))
             }
         }
 
@@ -572,7 +574,8 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let albumPlaybackChanged = model.rowStyle == .trackNumber && playbackVisualsChanged
         guard songsChanged || structureChanged || globalAppearanceChanged || albumTitleChanged || footerContentChanged
             || (ids.isEmpty && model.footer != nil) else {
-            if albumPlaybackChanged, let id = environment.songRowPlayback?.currentSongID,
+            if albumPlaybackChanged, let songID = environment.songRowPlayback?.currentSongID,
+               let id = rowPositions.first(where: { $0.songID == songID }),
                source.indexPath(for: .song(id)) != nil {
                 var snapshot = source.snapshot()
                 snapshot.reconfigureItems([.song(id)])
@@ -593,9 +596,10 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         if model.showsAddMusicRow { items.append(.addMusic) }
         if model.footer != nil { items.append(.footer) }
         snapshot.appendItems(items)
+        let rowsBySongID = Dictionary(grouping: model.indexedSections == nil ? [] : ids, by: \.songID)
         var groupedIDs: Set<String> = []
         for group in model.indexedSections ?? [] {
-            let songs = group.songIDs.filter { indexByID[$0] != nil && groupedIDs.insert($0).inserted }
+            let songs = group.songIDs.filter { groupedIDs.insert($0).inserted }.flatMap { rowsBySongID[$0] ?? [] }
             guard !songs.isEmpty else { continue }
             let section = Section.indexed(group.title)
             snapshot.appendSections([section])
@@ -624,7 +628,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                     || old.unavailabilityReason != current.unavailabilityReason
                     || !old.hasSameRowArtwork(as: current)
                     || old.trackNumber != current.trackNumber
-                let playbackRowAffected = albumPlaybackChanged && environment.songRowPlayback?.currentSongID == id
+                let playbackRowAffected = albumPlaybackChanged && environment.songRowPlayback?.currentSongID == id.songID
                 if visualMetadataChanged || globalAppearanceChanged || separatorChanged || playbackRowAffected {
                     reconfigured.append(.song(id))
                 }
@@ -672,10 +676,10 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         currentPalette.secondary
     }
 
-    private func configureSongCell(_ cell: PlaylistTrackCell, id: String) {
+    private func configureSongCell(_ cell: PlaylistTrackCell, id: PlaylistTrackPosition) {
         guard let song = song(for: id), let model else { return }
         let secondary = secondaryColor()
-        let isCurrent = observedSongID == id
+        let isCurrent = observedSongID == id.songID
         cell.palette = currentPalette
         cell.configure(
             song: song,
@@ -694,10 +698,15 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             loadAction: environment.artworkLoadAction,
             menuProvider: { [weak self] in self?.menu(for: id) ?? UIMenu(children: []) }
         )
-        cell.setPreparingPlayback(id == model.pendingPlaybackSongID)
+        cell.setPreparingPlayback(isPreparingPlayback(at: id, model: model))
     }
 
-    private func configureTrackNumberCell(_ cell: AlbumSelectionCell, id: String) {
+    private func isPreparingPlayback(at position: PlaylistTrackPosition, model: NativePlaylistTrackList) -> Bool {
+        if let pending = model.pendingPlaybackPosition { return pending == position }
+        return model.pendingPlaybackSongID == position.songID
+    }
+
+    private func configureTrackNumberCell(_ cell: AlbumSelectionCell, id: PlaylistTrackPosition) {
         guard let song = song(for: id) else { return }
         let secondary = currentPalette.secondary
         cell.palette = currentPalette
@@ -715,7 +724,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         cell.setNeedsUpdateConfiguration()
     }
 
-    private func song(for id: String) -> LibrarySongItem? {
+    private func song(for id: PlaylistTrackPosition) -> LibrarySongItem? {
         guard let index = indexByID[id] else { return nil }
         return model?.songs[index]
     }
@@ -751,19 +760,21 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         guard oldID != nextID || oldActive != nextActive || analyzerChanged else { return }
         for path in collectionView.indexPathsForVisibleItems {
             guard case .song(let id) = source.itemIdentifier(for: path),
-                  id == oldID || id == nextID,
+                  id.songID == oldID || id.songID == nextID,
                   let cell = collectionView.cellForItem(at: path) as? PlaylistTrackCell else { continue }
-            let isCurrent = nextID == id
+            let isCurrent = nextID == id.songID
             cell.updatePlaybackState(isCurrent: isCurrent, isActive: isCurrent && nextActive, analyzer: analyzer) { [weak self] in
                 self?.environment.songRowPlayback?.spectrumLevels() ?? []
             }
         }
     }
 
-    private func menu(for id: String) -> UIMenu {
+    private func menu(for id: PlaylistTrackPosition) -> UIMenu {
         guard let song = song(for: id) else { return UIMenu(children: []) }
         let removeAction: (() -> Void)?
-        if case .editablePlaylist(let remove) = model?.swipeMode {
+        if let remove = model?.removeTrackAtIndex, let index = indexByID[id] {
+            removeAction = { remove(index) }
+        } else if case .editablePlaylist(let remove) = model?.swipeMode {
             removeAction = { remove(song) }
         } else {
             removeAction = nil
@@ -772,7 +783,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         if model?.rowStyle == .trackNumber {
             let downloads = environment.libraryDownloads
             let sections = environment.songMenuActions.albumTrackSections(for: song,
-                isDownloaded: downloads?.state(of: id) == .downloaded,
+                isDownloaded: downloads?.state(of: id.songID) == .downloaded,
                 download: { downloads?.download([song]) }, removeDownload: { downloads?.requestRemoval([song]) },
                 notify: environment.collectionMenuActions.notify, colorScheme: model?.scheme,
                 source: { [weak self] in self?.collectionView }, open: { open($0) })
@@ -814,7 +825,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         }
     }
 
-    private func playSong(id: String) -> Bool {
+    private func playSong(id: PlaylistTrackPosition) -> Bool {
         guard let model, let song = song(for: id), let index = indexByID[id] else { return false }
         model.onPlaySong(song, index)
         return true
@@ -823,9 +834,10 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
     public override func collectionView(_ collectionView: UICollectionView,
                                  contextMenuConfigurationForItemsAt indexPaths: [IndexPath],
                                  point: CGPoint) -> UIContextMenuConfiguration? {
-        guard let path = indexPaths.first, let song = song(at: path) else { return nil }
+        guard let path = indexPaths.first, case .song(let id) = source.itemIdentifier(for: path),
+              let song = song(for: id) else { return nil }
         return CollectionTrackUI.contextMenuConfiguration(for: song, traits: collectionView.traitCollection) { [weak self] in
-            self?.menu(for: song.id) ?? UIMenu(children: [])
+            self?.menu(for: id) ?? UIMenu(children: [])
         }
     }
 
@@ -833,17 +845,17 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         if let cell = cell as? PlaylistTrackCell, case .song(let id) = source.itemIdentifier(for: indexPath) {
             if let latest = song(for: id) { cell.rebindArtwork(to: latest) }
             cell.setSpectrumDisplayed(true)
-            cell.updatePlaybackState(isCurrent: observedSongID == id, isActive: observedActive,
+            cell.updatePlaybackState(isCurrent: observedSongID == id.songID, isActive: observedActive,
                                      analyzer: observedAnalyzer) { [weak self] in
                 self?.environment.songRowPlayback?.spectrumLevels() ?? []
             }
         }
-        let prefetchThreshold = min(15, max(3, uniqueSongIDs.count / 4))
-        guard let onReachedEnd = model?.onReachedEnd, !uniqueSongIDs.isEmpty,
+        let prefetchThreshold = min(15, max(3, rowPositions.count / 4))
+        guard let onReachedEnd = model?.onReachedEnd, !rowPositions.isEmpty,
               case .song(let id) = source.itemIdentifier(for: indexPath),
-              uniqueSongIDs.suffix(prefetchThreshold).contains(id),
-              lastReachedEndCount != uniqueSongIDs.count else { return }
-        lastReachedEndCount = uniqueSongIDs.count
+              rowPositions.suffix(prefetchThreshold).contains(id),
+              lastReachedEndCount != rowPositions.count else { return }
+        lastReachedEndCount = rowPositions.count
         onReachedEnd()
     }
 
@@ -870,18 +882,18 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             switch song.artwork {
             case .file(let url):
                 guard provider.cached(url, pixels: pixels) == nil else { continue }
-                prefetchTasks.start(at: path, itemID: id) {
+                prefetchTasks.start(at: path, itemID: id.songID) {
                     _ = await provider.loadThumbnail(url, pixels: pixels)
                 }
             case .deferred(let loadID, _):
                 if provider.cachedResolved(loadID, pixels: pixels) != nil { continue }
                 if let resolved = provider.resolvedURL(for: loadID) {
-                    prefetchTasks.start(at: path, itemID: id) {
+                    prefetchTasks.start(at: path, itemID: id.songID) {
                         _ = await provider.loadThumbnail(resolved, pixels: pixels)
                     }
                     continue
                 }
-                prefetchTasks.start(at: path, itemID: id) {
+                prefetchTasks.start(at: path, itemID: id.songID) {
                     if let file = await loadAction.resolve?(loadID) {
                         guard !Task.isCancelled else { return }
                         provider.registerResolvedArtwork(loadID, url: file)
@@ -954,7 +966,6 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
     private var appliedArtwork: Artwork?
     private var observedArtworkIdentity: ObjectIdentifier?
     private var artworkObservationToken = 0
-    var representedSongID: String? { song?.id }
     private var artworkLoadTask: Task<Void, Never>?
 
     override init(frame: CGRect) {
@@ -1532,15 +1543,18 @@ private final class PlaylistAddMusicCell: UICollectionViewListCell {
 
         let label = UILabel()
         label.text = pageText("添加音乐")
-        label.font = .systemFont(ofSize: 16)
+        label.font = UIFontMetrics(forTextStyle: .body).scaledFont(for: .systemFont(ofSize: 16))
+        label.adjustsFontForContentSizeCategory = true
+        label.numberOfLines = 0
         label.textColor = .label
         label.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(label)
 
         NSLayoutConstraint.activate([
             iconBox.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
-            iconBox.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 4),
-            iconBox.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -4),
+            iconBox.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 4),
+            iconBox.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -4),
+            iconBox.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             iconBox.widthAnchor.constraint(equalToConstant: 48),
             iconBox.heightAnchor.constraint(equalToConstant: 48),
 
@@ -1550,6 +1564,8 @@ private final class PlaylistAddMusicCell: UICollectionViewListCell {
             label.leadingAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: 12),
             label.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -20),
             label.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
+            label.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 4),
+            label.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -4),
         ])
     }
 

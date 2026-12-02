@@ -8,6 +8,10 @@ struct NowPlayingQueueList: UIViewRepresentable {
     static let historyRowHeight: CGFloat = 56
     static let historyHeaderHeight: CGFloat = 44
     private static let historyBottomInset: CGFloat = 12
+    @ScaledMetric(relativeTo: .body) private var historyTitleSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .footnote) private var historyArtistSize: CGFloat = 13
+    @ScaledMetric(relativeTo: .headline) private var historyHeadingSize: CGFloat = 17
+    @ScaledMetric(relativeTo: .subheadline) private var historyClearSize: CGFloat = 17
     @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
     @Environment(PlayerActions.self) private var actions
     @Environment(PlayerState.self) private var player
@@ -28,6 +32,21 @@ struct NowPlayingQueueList: UIViewRepresentable {
     let onScroll: (CGFloat) -> Void
     var headerOffset: QueueHeaderOffset?
 
+    private var historyRowHeight: CGFloat {
+        let title = ceil(UIFont.systemFont(ofSize: historyTitleSize).lineHeight)
+        let artist = ceil(UIFont.systemFont(ofSize: historyArtistSize).lineHeight)
+        return max(Self.historyRowHeight, title + artist + 10)
+    }
+
+    private var historyHeaderHeight: CGFloat {
+        let largest = max(historyHeadingSize, historyClearSize)
+        return max(Self.historyHeaderHeight, ceil(UIFont.systemFont(ofSize: largest).lineHeight))
+    }
+
+    private func historyHeight(count: Int) -> CGFloat {
+        count == 0 ? 0 : historyHeaderHeight + CGFloat(count) * historyRowHeight + Self.historyBottomInset
+    }
+
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> OverflowContainer {
@@ -45,14 +64,14 @@ struct NowPlayingQueueList: UIViewRepresentable {
             let identifier = coordinator?.dataSource?.sectionIdentifier(for: section)
             if identifier == .history {
                 let rowSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                                     heightDimension: .absolute(Self.historyRowHeight))
+                                                     heightDimension: .absolute(coordinator?.latest?.historyRowHeight ?? Self.historyRowHeight))
                 let group = NSCollectionLayoutGroup.vertical(layoutSize: rowSize,
                     subitems: [NSCollectionLayoutItem(layoutSize: rowSize)])
                 let history = NSCollectionLayoutSection(group: group)
                 history.contentInsets.bottom = Self.historyBottomInset
                 let header = NSCollectionLayoutBoundarySupplementaryItem(
                     layoutSize: .init(widthDimension: .fractionalWidth(1),
-                                      heightDimension: .absolute(Self.historyHeaderHeight)),
+                                      heightDimension: .absolute(coordinator?.latest?.historyHeaderHeight ?? Self.historyHeaderHeight)),
                     elementKind: UICollectionView.elementKindSectionHeader,
                     alignment: .top
                 )
@@ -650,11 +669,26 @@ struct NowPlayingQueueList: UIViewRepresentable {
             let targetQueueOffset = (trackChanged && !browsingDeepInQueue && !sameSong) ? 0 : max(0, previousQueueOffset)
             let insetChanged = previousList?.horizontalInset != list.horizontalInset
             let headerHeightChanged = hasApplied && previousList?.headerHeight != list.headerHeight
+            let historySizingChanged = hasApplied && !history.isEmpty && previousList.map {
+                $0.historyRowHeight != list.historyRowHeight || $0.historyHeaderHeight != list.historyHeaderHeight
+            } == true
             let headerChanged = previousList?.songHeader != list.songHeader
                 || headerHeightChanged
                 || (previousList?.onImportLyrics == nil) != (list.onImportLyrics == nil)
-            if headerHeightChanged {
+            if headerHeightChanged || historySizingChanged {
                 collectionView?.collectionViewLayout.invalidateLayout()
+            }
+            if historySizingChanged, !historyOrderChanged, let previousList, let collectionView {
+                collectionView.historyHeight = list.historyHeight(count: history.count)
+                collectionView.layoutIfNeeded()
+                if staysInHistory {
+                    let rowsFromHeader = (previousContentOffset - previousList.historyHeaderHeight) / previousList.historyRowHeight
+                    let y = list.historyHeaderHeight + rowsFromHeader * list.historyRowHeight
+                    let clamped = min(max(-collectionView.adjustedContentInset.top, y), collectionView.queueRestOffset)
+                    collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: clamped), animated: false)
+                } else if !isReturningAfterHistoryClear {
+                    setQueueOffset(targetQueueOffset, in: collectionView, reason: "historySizingChanged")
+                }
             }
             var refreshed = false
             if (previousList?.subtitle != list.subtitle || insetChanged || previousList?.player !== list.player),
@@ -766,10 +800,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     snapshot.appendSections([.history])
                     snapshot.appendItems(history.map { .history($0.id) }, toSection: .history)
                 }
-                collectionView?.historyHeight = history.isEmpty ? 0
-                    : NowPlayingQueueList.historyHeaderHeight
-                        + CGFloat(history.count) * NowPlayingQueueList.historyRowHeight
-                        + NowPlayingQueueList.historyBottomInset
+                collectionView?.historyHeight = list.historyHeight(count: history.count)
                 if list.headerHeight > 0 {
                     snapshot.appendSections([.header])
                     snapshot.appendItems([.songHeader], toSection: .header)
@@ -832,9 +863,9 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     if hasApplied, !becameActive, !returnsToQueue, !isReturningAfterHistoryClear, let collectionView {
                         let historySlideY: CGFloat = if followsNewestHistory {
                             if historyAppendedCount > 0 {
-                                CGFloat(min(historyAppendedCount, 2)) * NowPlayingQueueList.historyRowHeight
+                                CGFloat(min(historyAppendedCount, 2)) * list.historyRowHeight
                             } else if historyPoppedCount > 0 {
-                                -CGFloat(min(historyPoppedCount, 2)) * NowPlayingQueueList.historyRowHeight
+                                -CGFloat(min(historyPoppedCount, 2)) * list.historyRowHeight
                             } else {
                                 0
                             }
@@ -842,7 +873,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                             0
                         }
                         let queueSlideY = queueStep != 0
-                            ? CGFloat(max(-2, min(2, queueStep))) * NowPlayingQueueList.historyRowHeight
+                            ? CGFloat(max(-2, min(2, queueStep))) * list.historyRowHeight
                             : 0
                         let insertedHistoryIDs = (followsNewestHistory && historyAppendedCount > 0)
                             ? Set(history.suffix(historyAppendedCount).map(\.id))

@@ -104,6 +104,9 @@ public struct PlayerLyricLine: Identifiable, Equatable, Sendable {
         self.text = text
         self.translation = translation
     }
+
+    var hasOriginalText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var hasText: Bool { hasOriginalText || !translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 }
 
 public struct PlayerLyrics: Equatable, Sendable {
@@ -120,6 +123,11 @@ public struct PlayerLyrics: Equatable, Sendable {
     public var isEmpty: Bool { lines.isEmpty && plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var isTimed: Bool { !lines.isEmpty }
     public var hasTranslation: Bool { lines.contains { !$0.translation.isEmpty } }
+    public var hasDisplayableText: Bool {
+        guard isTimed else { return !plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let credits = LyricsCreditFilter.creditLineIndices(in: lines)
+        return lines.enumerated().contains { !credits.contains($0.offset) && $0.element.hasText }
+    }
     public static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.source == rhs.source && lhs.plainText == rhs.plainText && lhs.lines == rhs.lines
     }

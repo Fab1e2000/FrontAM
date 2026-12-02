@@ -63,7 +63,7 @@ struct NowPlayingBottomControls: View {
             interfaceLayer(.pageSelector) {
                 NowPlayingPageSelector(page: page, onPageTap: onPageTap, hasLyrics: hasLyrics)
             }
-            .frame(height: layout.hasSeparateControls ? 50 : 62)
+            .frame(height: layout.hasSeparateControls ? nil : Self.utilityHeight)
         }
         .fixedSize(horizontal: false, vertical: true)
     }

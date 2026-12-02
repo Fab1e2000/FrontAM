@@ -101,6 +101,31 @@ import Observation
         XCTAssertTrue(owner.isPlaying)
     }
 
+    func testHostCanSuppressUnresolvableArtistDestinations() throws {
+        let track = try XCTUnwrap(TestPlaybackSource().currentTrack)
+        let actions = PlayerActions(isFavorite: { _ in false }, toggleFavorite: { _ in },
+            addToPlaylist: { _ in }, openAlbum: { _ in }, openArtist: { _ in }, artistNames: { _ in [] })
+        XCTAssertTrue(actions.artistNames(for: track).isEmpty)
+        XCTAssertEqual(makeServices().actions.artistNames(for: track), [track.artists])
+    }
+
+    func testAdjustableProgressReadsTheLiveValueBeforeEachAdjustment() {
+        let slider = NowPlayingScrubbingSlider()
+        slider.maximumValue = 120
+        slider.value = 6
+        var presentedProgress: TimeInterval = 31
+        slider.currentAccessibilityProgress = { presentedProgress }
+
+        XCTAssertEqual(slider.accessibilityValue, "0:31，共 2:00")
+        slider.accessibilityIncrement()
+        XCTAssertEqual(slider.value, 37)
+
+        presentedProgress = 54
+        XCTAssertEqual(slider.accessibilityValue, "0:54，共 2:00")
+        slider.accessibilityDecrement()
+        XCTAssertEqual(slider.value, 48)
+    }
+
     func testHistoricalQueueMenuNotifiesOnlyAfterOwnerAcceptsEvent() throws {
         let owner = TestPlaybackSource()
         let player = PlayerState(source: owner)

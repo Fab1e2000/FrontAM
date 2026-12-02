@@ -52,6 +52,13 @@ struct NowPlayingAudioQualityControl: View {
         .background { NowPlayingQualityPresentation(controller: presenter) }
         .onChange(of: quality) { _, newQuality in
             updateDisplayedQuality(with: newQuality)
+            if let newQuality {
+                presenter.update(quality: newQuality,
+                                 openSettings: newQuality.isLocalFormat ? nil : openAudioQualitySettings)
+            } else if player?.isLoading != true {
+                clearDisplayedQuality()
+                presenter.dismissIfNeeded()
+            }
         }
         .onChange(of: player?.currentTrackTransitionKey) { _, _ in
             presenter.dismissIfNeeded()
@@ -62,6 +69,7 @@ struct NowPlayingAudioQualityControl: View {
         .onChange(of: player?.isLoading) { _, isLoading in
             if isLoading != true, quality == nil {
                 clearDisplayedQuality()
+                presenter.dismissIfNeeded()
             }
         }
     }
@@ -111,10 +119,7 @@ private final class PlayerQualityPresentationController: UIViewController, UIVie
 
     func show(quality: PlayerAudioQuality, colorScheme: ColorScheme, openSettings: (() -> Void)?) {
         guard presentedViewController == nil, let window = view.window else { return }
-        let content = PlayerQualityInformation(quality: quality, canOpenSettings: openSettings != nil,
-            openSettings: { [weak self] in self?.dismiss(animated: true, completion: openSettings) },
-            done: { [weak self] in self?.dismiss(animated: true) })
-        let host = UIHostingController(rootView: content)
+        let host = UIHostingController(rootView: information(quality: quality, openSettings: openSettings))
         host.overrideUserInterfaceStyle = UIUserInterfaceStyle(colorScheme)
         host.view.backgroundColor = .clear
         host.modalPresentationStyle = .custom
@@ -122,6 +127,17 @@ private final class PlayerQualityPresentationController: UIViewController, UIVie
         host.sizingOptions = [.preferredContentSize]
         host.preferredContentSize = host.sizeThatFits(in: CGSize(width: 320, height: window.bounds.height))
         present(host, animated: true)
+    }
+
+    func update(quality: PlayerAudioQuality, openSettings: (() -> Void)?) {
+        guard let host = presentedViewController as? UIHostingController<PlayerQualityInformation> else { return }
+        host.rootView = information(quality: quality, openSettings: openSettings)
+    }
+
+    private func information(quality: PlayerAudioQuality, openSettings: (() -> Void)?) -> PlayerQualityInformation {
+        PlayerQualityInformation(quality: quality, canOpenSettings: openSettings != nil,
+            openSettings: { [weak self] in self?.dismiss(animated: true, completion: openSettings) },
+            done: { [weak self] in self?.dismiss(animated: true) })
     }
 
     func presentationController(forPresented presented: UIViewController, presenting: UIViewController?,
@@ -221,6 +237,16 @@ private struct PlayerQualityInformation: View {
     @ScaledMetric(relativeTo: .body) private var symbolWidth = 66
 
     var body: some View {
+        ViewThatFits(in: .vertical) {
+            details.fixedSize(horizontal: false, vertical: true)
+            ScrollView { details }
+                .scrollBounceBehavior(.basedOnSize)
+        }
+        .frame(idealWidth: 320, maxWidth: 320)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28))
+    }
+
+    private var details: some View {
         VStack(spacing: 0) {
             Group {
                 if quality.isLocalFormat {
@@ -265,9 +291,7 @@ private struct PlayerQualityInformation: View {
             }
         }
         .padding(.bottom, 16)
-        .frame(width: 320)
-        .fixedSize(horizontal: false, vertical: true)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28))
+        .frame(maxWidth: .infinity)
     }
 
     private var usesVerticalButtons: Bool {

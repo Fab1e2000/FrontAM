@@ -56,6 +56,9 @@ public struct LibraryShelfItem: Identifiable, Equatable {
 public enum LibraryRoute: Hashable {
     case category(LibraryCategory)
     case downloadedCategory(LibraryCategory)
+    case downloadedAlbum(String)
+    case downloadedPlaylist(String)
+    case downloadedArtist(LibraryArtistIdentity)
     case album(String)
     case artist(String)
     case libraryArtist(LibraryArtistIdentity)
@@ -442,30 +445,43 @@ private struct RecentSongCard: View {
 }
 
 public struct DownloadedLibraryView: View {
+    @ScaledMetric(relativeTo: .title2) private var categoryIconWidth: CGFloat = 24
     public let albums: [LibraryShelfItem]
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    public var storageError: String?
+    public var retryStorage: (() -> Void)?
 
     public var body: some View {
+        let iconWidth = categoryIconWidth
         List {
             Section {
                 ForEach([LibraryCategory.playlists, .artists, .albums, .songs], id: \.self) { category in
                     LibraryRouteLink(value: LibraryRoute.downloadedCategory(category)) {
                         HStack(spacing: 17) {
-                            Image(systemName: category.systemImage).foregroundStyle(.primary).font(.title2).frame(width: 24)
+                            Image(systemName: category.systemImage).foregroundStyle(.primary)
+                                .font(.title2).frame(width: iconWidth)
                             Text(category.title, bundle: .module).font(.body)
                         }
                         .frame(minHeight: 44)
-                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 41 }
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + iconWidth + 17 }
                     }
                     .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
                 }
             }
             .listSectionSeparator(.hidden, edges: .top)
+            if let storageError {
+                Section {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(storageError, systemImage: "exclamationmark.circle")
+                            .font(.footnote)
+                        if let retryStorage { Button(pageText("重试"), action: retryStorage) }
+                    }
+                }
+            }
             if !albums.isEmpty {
             Section {
                 VStack(alignment: .leading, spacing: 13) {
                     Text(pageText("最近下载")).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+                    LibraryCollectionGrid(rowSpacing: 20) {
                         ForEach(albums) { item in CollectionCardLink(item: item) { AlbumCard(item: item) } }
                     }
                 }
@@ -481,8 +497,10 @@ public struct DownloadedLibraryView: View {
         .libraryTitleDisplayMode(.inline)
     }
 
-    public init(albums: [LibraryShelfItem]) {
+    public init(albums: [LibraryShelfItem], storageError: String? = nil, retryStorage: (() -> Void)? = nil) {
         self.albums = albums
+        self.storageError = storageError
+        self.retryStorage = retryStorage
     }
 }
 

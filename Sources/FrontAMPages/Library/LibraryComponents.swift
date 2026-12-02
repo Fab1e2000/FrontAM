@@ -111,7 +111,7 @@ public struct LibraryNavigationPreview: Equatable {
         self.subtitle = subtitle
         self.artwork = artwork
         switch route {
-        case .album, .libraryArtistAlbum, .playlist:
+        case .album, .libraryArtistAlbum, .playlist, .downloadedAlbum, .downloadedPlaylist:
             let source = originalArtwork ?? artwork
             self.albumBackdrop = albumBackdrop ?? FrontAMLocalArtworkProvider.shared.cachedBackdrop(for: source)
             self.backdropFile = source.resolvedFileURL

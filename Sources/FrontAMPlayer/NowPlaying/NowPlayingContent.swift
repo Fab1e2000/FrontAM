@@ -70,7 +70,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     private var lyricsLoadKey: NowPlayingLyricsModel.LoadKey? {
         guard visualsActive, let trackID = player.currentTrack?.id else { return nil }
         return .init(trackID: trackID, library: ObjectIdentifier(library), libraryRevision: library.contentRevision,
-                     importRevision: lyricsModel.revision)
+                     refreshRevision: lyricsModel.revision)
     }
 
     var body: some View {
@@ -93,7 +93,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             }
             .background {
                 LyricsControlsAutoHideObserver(
-                    onLyricsPage: columns == nil && page == .lyrics,
+                    onLyricsPage: columns == nil && page == .lyrics && lyricsAvailability == .available,
                     controlsVisible: showsLyricsControls,
                     active: visualsActive,
                     voiceOver: accessibilityVoiceOverEnabled,
@@ -144,7 +144,12 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             progressInteraction.resetForTrackChange()
         }
         .onChange(of: lyricsAvailability, initial: true) { _, availability in
-            if page == .lyrics, availability == .empty { selectPage(.artwork) }
+            guard page == .lyrics else { return }
+            if availability == .empty {
+                selectPage(.artwork)
+            } else if availability != .available {
+                showsLyricsControls = true
+            }
         }
         .onChange(of: accessibilityVoiceOverEnabled) { _, enabled in
             if enabled, page == .lyrics { showsLyricsControls = true }
@@ -152,8 +157,22 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .onChange(of: player.currentTrack == nil) { _, empty in if empty { closePlayer() } }
         .onDisappear { finishPageChange() }
         .fileImporter(isPresented: $importingLyrics, allowedContentTypes: [.data, .plainText]) { result in
-            guard let id = importTrackID, case .success(let url) = result else { return }
-            Task { await lyricsModel.importFile(url, trackID: id, reader: library) }
+            guard let id = importTrackID else { return }
+            importTrackID = nil
+            switch result {
+            case .success(let url):
+                Task { await lyricsModel.importFile(url, trackID: id, reader: library) }
+            case .failure(let error):
+                lyricsModel.reportImportFailure(error, trackID: id)
+            }
+        }
+        .alert(playerText("歌词导入失败"), isPresented: Binding(
+            get: { lyricsModel.importError != nil },
+            set: { if !$0 { lyricsModel.importError?.dismiss() } }
+        ), presenting: lyricsModel.importError) { _ in
+            Button(playerText("好"), role: .cancel) {}
+        } message: { failure in
+            Text(failure.message)
         }
     }
 
@@ -167,8 +186,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let controlsLayout = columns.map { ReferenceNowPlayingLayout(columnWidth: $0.controlsWidth, height: layout.contentSize.height) }
             ?? layout
         return VStack(spacing: 0) {
-            dismissalHandle(layout: layout)
-                .zIndex(1)
+            Color.clear.frame(height: NowPlayingDismissalHandleLayout.height)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
 
             pageContent(for: song, wide: wide, lyricsBottomExtension: wide ? 0 : lyricsBottomExtension, screenTop: screenTop)
                 .frame(width: columns?.contentWidth)
@@ -179,6 +199,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         .environment(\.nowPlayingLayout, controlsLayout)
                 }
         }
+        .overlay(alignment: .top) { dismissalHandle(layout: layout) }
         .padding(.horizontal, columns?.inset ?? portraitHorizontalPadding)
         .safeAreaPadding(.bottom, wide ? 12 : 3)
     }
@@ -187,7 +208,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let hidesControls = !wide && hidesLyricsControls
         return NowPlayingBottomControls(
             song: song, page: page, onPageTap: { selectPage(page == $0 ? .artwork : $0) },
-            hasLyrics: lyricsAvailability == .available, onImportLyrics: importLyricsAction(for: song),
+            hasLyrics: lyricsAvailability.canOpenPage, onImportLyrics: importLyricsAction(for: song),
             isInterfaceHidden: hidesControls
         )
         .modifier(LyricsControlSurfaceHitShield(isActive: !wide && page == .lyrics))
@@ -213,7 +234,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 
     private func selectPage(_ destination: NowPlayingPage) {
         guard destination != page,
-              destination != .lyrics || lyricsAvailability == .available else { return }
+              destination != .lyrics || lyricsAvailability.canOpenPage else { return }
         finishPageMeasurement()
         pagePerformanceInterval = services?.diagnostics?.begin("PlayerPageSwitch", animation: true)
         let request = NowPlayingPageChange(
@@ -272,7 +293,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 .blendMode(.plusLighter)
                 .frame(width: layout.width(60), height: NowPlayingDismissalHandleLayout.capsuleHeight)
                 .padding(.top, NowPlayingDismissalHandleLayout.capsuleTop(in: layout))
-                .frame(width: 76, height: NowPlayingDismissalHandleLayout.height, alignment: .top)
+                .frame(width: 76, height: NowPlayingDismissalHandleLayout.touchHeight, alignment: .top)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -365,7 +386,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             song: song,
             artworkNamespace: pageArtworkNamespace,
             usesArtworkTransition: false,
-            showsArtwork: false
+            showsArtwork: false,
+            onImportLyrics: importLyricsAction(for: song)
         )
         .geometryGroup()
         .offset(y: yOffset)
@@ -445,6 +467,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             artworkNamespace: pageArtworkNamespace, showsSongHeader: false,
             showsTranslation: true,
             bottomOverlayExtension: bottomExtension,
+            onRetry: { lyricsModel.retry(trackID: song.id) },
             onInterfaceInteraction: handleLyricsInterfaceInteraction,
             onInterfaceVisibilityChange: { visible in
                 if !wide { setAppleMusicLyricsControlsVisible(visible) }
@@ -453,6 +476,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 if active { lyricsControlTouchBegan() } else { lyricsControlTouchEnded() }
             }
         )
+        .environment(player.currentTrackTransitionKey == player.presentedProgressTrackKey ? progressInteraction : nil)
         .accessibilityAction(named: lyricsInterfaceAccessibilityActionName) {
             handleLyricsInterfaceInteraction()
         }
@@ -460,15 +484,17 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 
     private func residentAppleMusicLyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat) -> some View {
         let isVisible = page == .lyrics
+        // Include the lyric rows' horizontal drawing area inside the page transition's clip.
+        let clipPadding = wide ? NativeLyricsScrollView.horizontalBleed : portraitHorizontalPadding
         return lyricsPage(for: song, wide: wide, bottomExtension: bottomExtension)
             .id(song.id)
-            .padding(.horizontal, wide ? 0 : portraitHorizontalPadding)
+            .padding(.horizontal, clipPadding)
             .modifier(NowPlayingPagePresentation(
                 isVisible: isVisible, page: .lyrics, selectedPage: page, change: pageChange,
                 animates: animatesPageChanges,
                 clipsAboveControls: !isVisible || (!hidesLyricsControls && pageChange != nil)
             ))
-            .padding(.horizontal, wide ? 0 : -portraitHorizontalPadding)
+            .padding(.horizontal, -clipPadding)
             .padding(.bottom, -bottomExtension)
             .allowsHitTesting(isVisible)
             .accessibilityHidden(!isVisible)

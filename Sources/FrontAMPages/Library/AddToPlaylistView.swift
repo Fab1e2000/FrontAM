@@ -62,13 +62,18 @@ private struct AddToPlaylistList: View {
     @State private var isNamingFolder = false
 
     private var recent: [LibraryPlaylistItem] {
-        Array(library.playlists.filter { !$0.isSystem && $0.canEditTracks }.sorted { $0.lastPlayedOrder > $1.lastPlayedOrder }.prefix(3))
+        Array(library.playlists.filter { !$0.isSystem && $0.canEditTracks && ($0.lastPlayedAt != nil || $0.lastPlayedOrder > 0) }
+            .map(PlaylistEntry.playlist).sorted(by: .lastPlayed).prefix(3).compactMap {
+                if case .playlist(let item) = $0 { return item }
+                return nil
+            })
     }
 
     private var entries: [PlaylistEntry] {
         let trimmed = query.trimmingCharacters(in: .whitespaces)
         if !trimmed.isEmpty {
-            return library.playlists.filter { !$0.isSystem && $0.canEditTracks && $0.title.localizedStandardContains(trimmed) }
+            let scope = folderID == nil ? library.playlists : library.playlists(in: folderID)
+            return scope.filter { !$0.isSystem && $0.canEditTracks && $0.title.localizedStandardContains(trimmed) }
                 .map(PlaylistEntry.playlist).sorted(by: sort)
         }
         let folders = library.folders(in: folderID).map { PlaylistEntry.folder($0, playlists: library.playlists(in: $0.id).filter { $0.canEditTracks && !$0.isSystem }) }

@@ -10,6 +10,7 @@ public struct LibraryArtistDetailView: View {
     public let artist: LibraryArtistEntry
     private let beginPlay: (Bool) -> Task<Void, Never>?
     public var isCatalogAlbum: (String) -> Bool = { _ in false }
+    public var downloadedOnly = false
 
     @Environment(\.collectionMenuActions) private var actions
     @Environment(\.openLibraryRoute) private var openRoute
@@ -21,7 +22,7 @@ public struct LibraryArtistDetailView: View {
     private let margin = DesignTokens.Spacing.pageMargin
     private let rowCover: CGFloat = 64
 
-    private var route: LibraryRoute { .libraryArtist(artist.id) }
+    private var route: LibraryRoute { downloadedOnly ? .downloadedArtist(artist.id) : .libraryArtist(artist.id) }
 
     private var sortedAlbums: [LibraryShelfItem] {
         switch sort {
@@ -153,7 +154,9 @@ public struct LibraryArtistDetailView: View {
 
     private func albumPreview(_ album: LibraryShelfItem) -> LibraryNavigationPreview {
         let offline = album.sourceOwnerID == nil && isCatalogAlbum(album.id)
-        let route: LibraryRoute = offline ? .libraryArtistAlbum(artist.id, album.id) : .album(album.id)
+        let route: LibraryRoute
+        if downloadedOnly { route = .downloadedAlbum(album.id) }
+        else { route = offline ? .libraryArtistAlbum(artist.id, album.id) : .album(album.id) }
         return .init(route: route, ownerID: album.sourceOwnerID, title: album.title,
                      subtitle: album.subtitle, artwork: album.artwork, albumBackdrop: album.albumBackdrop)
     }
@@ -170,7 +173,9 @@ public struct LibraryArtistDetailView: View {
     }
 
     public init(artist: LibraryArtistEntry, beginPlay: @escaping (Bool) -> Task<Void, Never>?,
-                isCatalogAlbum: @escaping (String) -> Bool = { _ in false }) {
+                isCatalogAlbum: @escaping (String) -> Bool = { _ in false },
+                downloadedOnly: Bool = false) {
+        self.downloadedOnly = downloadedOnly
         self.artist = artist
         self.beginPlay = beginPlay
         self.isCatalogAlbum = isCatalogAlbum

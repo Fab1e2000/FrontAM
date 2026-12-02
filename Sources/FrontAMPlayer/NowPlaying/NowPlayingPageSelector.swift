@@ -6,6 +6,7 @@ struct NowPlayingPageSelector: View {
     @Environment(PlayerState.self) private var player
 
     @Environment(\.nowPlayingLayout) private var layout
+    @State private var showsAudioOutputName = false
 
     let page: NowPlayingPage
     let onPageTap: (NowPlayingPage) -> Void
@@ -18,7 +19,9 @@ struct NowPlayingPageSelector: View {
                     .disabled(!hasLyrics && page != .lyrics)
                     .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
                     .position(x: layout.x(87), y: 25)
-                ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity)
+                ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity) {
+                    showsAudioOutputName = $0
+                }
                     .frame(width: 44, height: 44)
                     .position(x: proxy.size.width / 2, y: 25)
                 pageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"),
@@ -27,6 +30,7 @@ struct NowPlayingPageSelector: View {
             }
         }
         .frame(height: 50)
+        .padding(.bottom, layout.hasSeparateControls && showsAudioOutputName ? ReferenceAirPlayButton.outputLabelHeight : 0)
         .animation(accessibilityReduceMotion ? nil : .smooth(duration: 0.25), value: hasLyrics)
     }
 

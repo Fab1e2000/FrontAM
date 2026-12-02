@@ -41,6 +41,7 @@ struct NowPlayingLyricsPage: View {
     let showsSongHeader: Bool
     let showsTranslation: Bool
     let bottomOverlayExtension: CGFloat
+    let onRetry: (() -> Void)?
     let onInterfaceInteraction: (() -> Void)?
     let onInterfaceVisibilityChange: ((Bool) -> Void)?
     let onUserInteractionChange: ((Bool) -> Void)?
@@ -58,6 +59,7 @@ struct NowPlayingLyricsPage: View {
         showsSongHeader: Bool = true,
         showsTranslation: Bool = false,
         bottomOverlayExtension: CGFloat = 0,
+        onRetry: (() -> Void)? = nil,
         onInterfaceInteraction: (() -> Void)? = nil,
         onInterfaceVisibilityChange: ((Bool) -> Void)? = nil,
         onUserInteractionChange: ((Bool) -> Void)? = nil
@@ -74,6 +76,7 @@ struct NowPlayingLyricsPage: View {
         self.showsSongHeader = showsSongHeader
         self.showsTranslation = showsTranslation
         self.bottomOverlayExtension = bottomOverlayExtension
+        self.onRetry = onRetry
         self.onInterfaceInteraction = onInterfaceInteraction
         self.onInterfaceVisibilityChange = onInterfaceVisibilityChange
         self.onUserInteractionChange = onUserInteractionChange
@@ -93,12 +96,6 @@ struct NowPlayingLyricsPage: View {
             accessibilityReduceMotion ? nil : .smooth(duration: 0.3),
             value: presentation
         )
-        .alert("歌词导入失败", isPresented: Binding(
-            get: { failure?.failedImport != nil },
-            set: { if !$0 { failure?.failedImport?.dismiss() } }
-        )) {
-            Button("好", role: .cancel) {}
-        } message: { Text(failure?.failedImport?.message ?? "") }
         .background {
             LyricLineObserver(
                 lyrics: lyrics,
@@ -125,10 +122,14 @@ struct NowPlayingLyricsPage: View {
     private var lyricsStyleContent: some View {
         Group {
             if lyrics == nil, let errorMessage {
-                ContentUnavailableView("歌词读取失败", systemImage: "exclamationmark.bubble", description: Text(errorMessage))
-                    .padding(.top, sharedSongHeaderInset)
-                    .contentShape(Rectangle())
-                    .onTapGesture { onInterfaceInteraction?() }
+                ContentUnavailableView {
+                    Label(playerText("歌词读取失败"), systemImage: "exclamationmark.bubble")
+                } description: {
+                    Text(errorMessage)
+                } actions: {
+                    if let onRetry { Button(playerText("重试"), action: onRetry) }
+                }
+                .padding(.top, sharedSongHeaderInset)
             } else if let lyrics {
                 if lyrics.isTimed {
                     AppleMusicLocalLyricsView(

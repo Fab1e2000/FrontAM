@@ -164,11 +164,16 @@ public final class FrontAMNavigationPage<Route: Hashable>: UIHostingController<A
     }
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
-        guard registeredScroll?.isDescendant(of: view) != true else { return }
-        if let scroll = firstScroll(in: view), scroll !== registeredScroll {
-            registeredScroll = scroll
-            setContentScrollView(scroll, for: .top)
+        let scroll: UIScrollView?
+        if chrome.searchResultsScrollIdentifier != nil {
+            let searchScroll = chrome.searchResultsScrollView
+            scroll = searchScroll?.isDescendant(of: view) == true ? searchScroll : nil
+        } else {
+            guard registeredScroll?.isDescendant(of: view) != true else { return }
+            scroll = firstScroll(in: view)
         }
+        registeredScroll = scroll
+        if contentScrollView(for: .top) !== scroll { setContentScrollView(scroll, for: .top) }
     }
     private func firstScroll(in view: UIView) -> UIScrollView? {
         if let scroll = view as? UIScrollView { return scroll }

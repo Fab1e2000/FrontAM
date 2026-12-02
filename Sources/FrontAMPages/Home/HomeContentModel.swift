@@ -42,14 +42,17 @@ public struct HomeQuickActionItem: Identifiable, Equatable {
     public let action: HomeQuickAction
     @ArtworkResource public var artwork: Artwork? = nil
     public var subtitle: String
+    public let artworkExpiresAt: Date?
     public var id: HomeQuickAction { action }
 
     public init(action: HomeQuickAction,
                 artwork: Artwork? = nil,
-                subtitle: String) {
+                subtitle: String,
+                artworkExpiresAt: Date? = nil) {
         self.action = action
         self.artwork = artwork
         self.subtitle = subtitle
+        self.artworkExpiresAt = artworkExpiresAt
     }
 }
 
@@ -69,6 +72,7 @@ public struct HomeContentItem: Identifiable, Equatable {
     public var style: HomeContentStyle = .artwork
     public var eyebrow: String? = nil
     public var groupID: String? = nil
+    public var playbackSongID: String? = nil
     public var action: HomeContentAction
 
     public init(id: String,
@@ -78,6 +82,7 @@ public struct HomeContentItem: Identifiable, Equatable {
                 style: HomeContentStyle = .artwork,
                 eyebrow: String? = nil,
                 groupID: String? = nil,
+                playbackSongID: String? = nil,
                 action: HomeContentAction) {
         self.id = id
         self.title = title
@@ -86,6 +91,7 @@ public struct HomeContentItem: Identifiable, Equatable {
         self.style = style
         self.eyebrow = eyebrow
         self.groupID = groupID
+        self.playbackSongID = playbackSongID
         self.action = action
     }
 }

@@ -22,14 +22,14 @@ import AVFoundation
         })
         let libraryID = ObjectIdentifier(library)
         let initial = NowPlayingLyricsModel.LoadKey(trackID: "track", library: libraryID,
-                                                     libraryRevision: 0, importRevision: 0)
+                                                     libraryRevision: 0, refreshRevision: 0)
         await model.load(key: initial, library: library)
         await model.load(key: initial, library: library)
         XCTAssertEqual(loads, 1)
         XCTAssertEqual(model.lyrics?.plainText, "track lyrics 1")
 
         let updated = NowPlayingLyricsModel.LoadKey(trackID: "track", library: libraryID,
-                                                     libraryRevision: 1, importRevision: 0)
+                                                     libraryRevision: 1, refreshRevision: 0)
         await model.load(key: updated, library: library)
         XCTAssertEqual(loads, 2)
         XCTAssertEqual(model.lyrics?.plainText, "track lyrics 2")

@@ -167,18 +167,35 @@ public struct HomeQuickActionCardLabel: View {
     public let sourceID: String
     @State private var hasVisibleArtwork = false
 
+    @ViewBuilder
     public var body: some View {
-        HomeQuickActionCardContent(item: item, state: state,
-                                   textColor: hasVisibleArtwork ? .white : .primary,
-                                   eyebrowColor: hasVisibleArtwork ? .white.opacity(0.75) : .secondary,
-                                   secondaryColor: hasVisibleArtwork ? .white.opacity(0.85) : .secondary)
+        if let expiration = item.artworkExpiresAt {
+            TimelineView(.explicit([.distantPast, expiration])) { context in
+                label(showsArtwork: context.date < expiration && Date.now < expiration)
+            }
+        } else {
+            label(showsArtwork: true)
+        }
+    }
+
+    private func label(showsArtwork: Bool) -> some View {
+        let artworkIsVisible = showsArtwork && item.artwork != nil && hasVisibleArtwork
+        return HomeQuickActionCardContent(item: item, state: state,
+                                   textColor: artworkIsVisible ? .white : .primary,
+                                   eyebrowColor: artworkIsVisible ? .white.opacity(0.75) : .secondary,
+                                   secondaryColor: artworkIsVisible ? .white.opacity(0.85) : .secondary)
             .background {
                 LibraryCardArtwork(content: AnyView(
-                    HomeQuickActionArtwork(item: item, onVisibleArtworkChange: { hasVisibleArtwork = $0 })
-                        .id(sourceID)
+                    Group {
+                        if showsArtwork {
+                            HomeQuickActionArtwork(item: item, onVisibleArtworkChange: { hasVisibleArtwork = $0 })
+                        } else {
+                            Color(.secondarySystemFill).onAppear { hasVisibleArtwork = false }
+                        }
+                    }.id(sourceID)
                 ), sources: sources, sourceID: sourceID, cornerRadius: DesignTokens.Radius.heroCard)
                 .overlay {
-                    if !hasVisibleArtwork { Color(.secondarySystemBackground) }
+                    if !artworkIsVisible { Color(.secondarySystemBackground) }
                 }
             }
             .clipShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
@@ -384,7 +401,7 @@ private struct HomeSongRecommendationRow: View {
             HStack(spacing: 12) {
                 ArtworkView(artwork: item.artwork, contentID: "\(ownerID ?? "public"):\(item.id)", cornerRadius: DesignTokens.Radius.songRowCover)
                     .environment(\.nativeArtworkSurfaceEnabled, false)
-                    .songPlaybackOverlay(songID: item.id, cornerRadius: DesignTokens.Radius.songRowCover)
+                    .songPlaybackOverlay(songID: item.playbackSongID ?? item.id, cornerRadius: DesignTokens.Radius.songRowCover)
                     .frame(width: DesignTokens.Artwork.rowCoverSize, height: DesignTokens.Artwork.rowCoverSize)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(.subheadline).foregroundStyle(.primary).lineLimit(textSize.isAccessibilitySize ? nil : 1)

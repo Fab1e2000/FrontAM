@@ -10,11 +10,12 @@ public struct FrontAMSearchPresentation {
     let onDismiss: () -> Void
     let onSubmit: () -> Void
     let onResumeEditing: () -> Void
+    let resultsScrollIdentifier: String?
 
     public init(query: Binding<String>, prompt: String, isSearching: @escaping () -> Bool,
                 isSubmitted: @escaping () -> Bool, onPresent: @escaping () -> Void,
                 onDismiss: @escaping () -> Void, onSubmit: @escaping () -> Void,
-                onResumeEditing: @escaping () -> Void) {
+                onResumeEditing: @escaping () -> Void, resultsScrollIdentifier: String? = nil) {
         self.query = query
         self.prompt = prompt
         self.isSearching = isSearching
@@ -23,6 +24,7 @@ public struct FrontAMSearchPresentation {
         self.onDismiss = onDismiss
         self.onSubmit = onSubmit
         self.onResumeEditing = onResumeEditing
+        self.resultsScrollIdentifier = resultsScrollIdentifier
     }
 }
 
@@ -40,7 +42,17 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     @ObservationIgnored private var query: Binding<String>?
     @ObservationIgnored private var searchPrompt = ""
     @ObservationIgnored private var searchPage: FrontAMSearchPresentation?
+    @ObservationIgnored private var searchResultsScrollViews: [String: ScrollViewReference] = [:]
     @ObservationIgnored var onColorSchemeChange: (FrontAMNavigationChrome) -> Void = { _ in }
+    var searchResultsScrollIdentifier: String? { searchPage?.resultsScrollIdentifier }
+    var searchResultsScrollView: UIScrollView? {
+        searchResultsScrollIdentifier.flatMap { searchResultsScrollViews[$0]?.view }
+    }
+
+    private final class ScrollViewReference {
+        weak var view: UIScrollView?
+        init(_ view: UIScrollView) { self.view = view }
+    }
 
     public init(isRoot: Bool, title: String, mode: UINavigationItem.LargeTitleDisplayMode) {
         self.isRoot = isRoot
@@ -114,6 +126,7 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     }
 
     public func setSearchPage(_ presentation: FrontAMSearchPresentation) {
+        let changedScroll = searchResultsScrollIdentifier != presentation.resultsScrollIdentifier
         searchPage = presentation
         setSearch(presentation.query, prompt: presentation.prompt)
         guard let search else { return }
@@ -121,6 +134,12 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         search.searchBar.delegate = self
         controller?.navigationItem.preferredSearchBarPlacement = .stacked
         controller?.navigationItem.hidesSearchBarWhenScrolling = false
+        if changedScroll { controller?.viewIfLoaded?.setNeedsLayout() }
+    }
+    func registerSearchResultsScrollView(_ scrollView: UIScrollView, identifier: String) {
+        guard searchResultsScrollViews[identifier]?.view !== scrollView else { return }
+        searchResultsScrollViews[identifier] = ScrollViewReference(scrollView)
+        if searchResultsScrollIdentifier == identifier { controller?.viewIfLoaded?.setNeedsLayout() }
     }
     public func activateSearchPageIfNeeded() {
         guard hasAppeared, searchPage?.isSearching() == true, search?.isActive == false else { return }
@@ -139,9 +158,14 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         searchPage?.onDismiss()
     }
     public func completeSearchSubmission() {
-        guard searchPage?.isSubmitted() == true, let search,
-              search.searchBar.searchTextField.isFirstResponder else { return }
-        search.searchBar.resignFirstResponder()
+        guard let searchPage, searchPage.isSubmitted(), let search else { return }
+        if !search.isActive, hasAppeared, isActive {
+            search.searchBar.text = searchPage.query.wrappedValue
+            search.isActive = true
+        }
+        if search.searchBar.searchTextField.isFirstResponder {
+            search.searchBar.resignFirstResponder()
+        }
     }
     public func searchBarSearchButtonClicked(_ searchBar: UISearchBar) {
         searchPage?.onSubmit()
@@ -179,6 +203,47 @@ private struct FrontAMSearchPage: ViewModifier {
         }
         .onChange(of: submitted) { _, submitted in
             if submitted { chrome?.completeSearchSubmission() }
+        }
+    }
+}
+
+package struct FrontAMSearchResultsScrollMarker: UIViewRepresentable {
+    let identifier: String
+    @Environment(\.libraryNavigationChrome) private var chrome
+
+    package init(identifier: String) { self.identifier = identifier }
+
+    package func makeUIView(context: Context) -> Attachment {
+        let view = Attachment()
+        view.isUserInteractionEnabled = false
+        return view
+    }
+
+    package func updateUIView(_ view: Attachment, context: Context) {
+        view.identifier = identifier
+        view.chrome = chrome
+        view.reportScrollView()
+    }
+
+    package final class Attachment: UIView {
+        var identifier = ""
+        weak var chrome: FrontAMNavigationChrome?
+
+        override public func didMoveToWindow() {
+            super.didMoveToWindow()
+            reportScrollView()
+        }
+
+        func reportScrollView() {
+            guard window != nil, let chrome else { return }
+            var ancestor = superview
+            while let view = ancestor {
+                if let scrollView = view as? UIScrollView {
+                    chrome.registerSearchResultsScrollView(scrollView, identifier: identifier)
+                    return
+                }
+                ancestor = view.superview
+            }
         }
     }
 }

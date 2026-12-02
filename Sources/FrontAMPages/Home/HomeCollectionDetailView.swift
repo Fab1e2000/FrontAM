@@ -28,9 +28,11 @@ public struct HomeCollectionDetailView: View {
     public var artwork: AnyView? = nil
     public var onAppear: () -> Void = {}
     public var onDisappear: () -> Void = {}
+    public var loadsOnlineDetailOnAppearance = true
 
     public var body: some View {
-        PlaylistDetailView(playlistID: playlistID, library: library, songs: [], externalActions: actions, externalArtwork: artwork)
+        PlaylistDetailView(playlistID: playlistID, library: library, songs: [], externalActions: actions, externalArtwork: artwork,
+                           loadsOnlineDetailOnAppearance: loadsOnlineDetailOnAppearance)
             .onAppear(perform: onAppear)
             .onDisappear(perform: onDisappear)
     }
@@ -40,12 +42,14 @@ public struct HomeCollectionDetailView: View {
                 actions: ExternalPlaylistActions,
                 artwork: AnyView? = nil,
                 onAppear: @escaping () -> Void = {},
-                onDisappear: @escaping () -> Void = {}) {
+                onDisappear: @escaping () -> Void = {},
+                loadsOnlineDetailOnAppearance: Bool = true) {
         self.playlistID = playlistID
         self.library = library
         self.actions = actions
         self.artwork = artwork
         self.onAppear = onAppear
         self.onDisappear = onDisappear
+        self.loadsOnlineDetailOnAppearance = loadsOnlineDetailOnAppearance
     }
 }

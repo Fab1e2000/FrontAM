@@ -233,7 +233,7 @@ public struct AddPlaylistMusicView: View {
             PickerAlbumsListView(albums: session.sortedAlbums, emptyNoun: pageText("专辑"))
 
         case .downloaded:
-            PickerAlbumsListView(albums: session.sortedDownloadedAlbums, emptyNoun: pageText("已下载专辑"))
+            PickerAlbumsListView(albums: session.sortedDownloadedAlbums, emptyNoun: pageText("已下载专辑"), downloadedOnly: true)
 
         case .songs:
             PickerSongsListView(
@@ -301,7 +301,7 @@ public struct AddPlaylistMusicView: View {
                 onToggle: toggleSong
             )
 
-        case .album(let id, let title, let subtitle, let artistID):
+        case .album(let id, let title, let subtitle, let artistID, let downloadedOnly):
             let item = session.album(id: id) ?? LibraryShelfItem(id: id, title: title, subtitle: subtitle, artwork: .missing, route: .album(id))
             PickerAlbumDetailView(
                 album: item,
@@ -311,7 +311,8 @@ public struct AddPlaylistMusicView: View {
                 isExisting: { existingIDs.contains($0) },
                 onToggleSong: toggleSong,
                 onToggleAll: toggleCollection,
-                artistID: artistID
+                artistID: artistID,
+                downloadedOnly: downloadedOnly
             )
 
         case .playlist(let id, let title):

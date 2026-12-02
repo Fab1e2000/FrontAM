@@ -186,8 +186,8 @@ public struct CollectionMenuActions {
 
     private func toggleFavoriteAndNotify(_ item: LibraryShelfItem, _ route: LibraryRoute) {
         let hasImmediateFeedback = switch route {
-        case .album(let id), .artist(let id): !usesManagedCollectionActions(id)
-        case .libraryArtist: false
+        case .album(let id), .downloadedAlbum(let id), .artist(let id): !usesManagedCollectionActions(id)
+        case .libraryArtist, .downloadedArtist: false
         default: !usesManagedCollectionActions(item.id)
         }
         if hasImmediateFeedback { LibraryHaptics.success() }
@@ -200,7 +200,7 @@ public struct CollectionMenuActions {
     }
 
     @MainActor public func toolbarSections(for item: LibraryShelfItem, route: LibraryRoute) -> LibraryMenuSections {
-        if case .album = route {
+        if route.isAlbumCollection {
             var groups = sections(for: item, route: route)
             groups.remove(at: 1)
             return groups
@@ -216,7 +216,10 @@ public struct CollectionMenuActions {
     }
 
     private func pinItem(_ item: LibraryShelfItem, route: LibraryRoute) -> LibraryMenuItem {
-        let isPlaylist = if case .playlist = route { true } else { false }
+        let isPlaylist = switch route {
+        case .playlist, .downloadedPlaylist: true
+        default: false
+        }
         let kind = isPlaylist ? pageText("播放列表") : pageText("专辑")
         return LibraryMenuItem(title: (item.isPinned ? pageText("取消置顶") : pageText("置顶")) + kind,
                                systemImage: item.isPinned ? "pin.slash" : "pin") {
@@ -272,9 +275,14 @@ public struct CollectionMenuActions {
     }
 
     @MainActor public func sections(for item: LibraryShelfItem, route: LibraryRoute) -> LibraryMenuSections {
-        let isPlaylist = if case .playlist = route { true } else { false }
+        let isPlaylist = switch route {
+        case .playlist, .downloadedPlaylist: true
+        default: false
+        }
         var quick: [LibraryMenuItem]
-        if isPlaylist {
+        if case .downloadedPlaylist = route {
+            quick = [favoriteItem(isFavorite: item.isFavorite) { toggleFavoriteAndNotify(item, route) }]
+        } else if isPlaylist {
             quick = [downloadItem(route), favoriteItem(isFavorite: item.isFavorite) { toggleFavoriteAndNotify(item, route) },
                      LibraryMenuItem(title: pageText("共享"), systemImage: "square.and.arrow.up.fill", isDisabled: true)]
         } else if isDownloaded(route) {
@@ -444,6 +452,13 @@ public struct CollectionCardLink<Label: View>: View {
 }
 
 extension LibraryRoute {
+    fileprivate var isAlbumCollection: Bool {
+        switch self {
+        case .album, .downloadedAlbum: true
+        default: false
+        }
+    }
+
     public var deletionMessage: String {
         switch self {
         case .album: pageText("确定要从资料库删除这张专辑吗？这也会将歌曲从你喜爱的项目和制作的所有播放列表移除。")

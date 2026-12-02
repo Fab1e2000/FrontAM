@@ -56,6 +56,7 @@ public struct PickerArtistsListView: View {
 public struct PickerAlbumsListView: View {
     public let albums: [LibraryShelfItem]
     public let emptyNoun: String
+    var downloadedOnly = false
     @State private var query = ""
 
     private var filtered: [LibraryShelfItem] {
@@ -70,7 +71,7 @@ public struct PickerAlbumsListView: View {
         List {
             Section {
                 ForEach(filtered) { album in
-                    NavigationLink(value: MusicPickerRoute.album(id: album.id, title: album.title, subtitle: album.subtitle)) {
+                    NavigationLink(value: MusicPickerRoute.album(id: album.id, title: album.title, subtitle: album.subtitle, downloadedOnly: downloadedOnly)) {
                         PickerCollectionRowLabel(
                             artwork: album.artwork,
                             title: album.title,
@@ -574,6 +575,7 @@ public struct PickerAlbumDetailView: View {
     public let onToggleAll: ([LibrarySongItem]) -> Void
 
     var artistID: String?
+    var downloadedOnly = false
 
     @State private var tracks: [LibrarySongItem] = []
     @State private var isLoading = false
@@ -650,6 +652,10 @@ public struct PickerAlbumDetailView: View {
     }
 
     private func load() async {
+        if downloadedOnly {
+            tracks = source.downloadedAlbumSongs(album.id)
+            return
+        }
         if let scoped = session.libraryArtistTracks(artistID, albumID: album.id) {
             tracks = scoped
             return

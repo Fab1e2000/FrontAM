@@ -104,8 +104,7 @@ nonisolated enum LyricsCreditFilter {
             }
         }
 
-        let lower = text.lowercased()
-        if let range = lower.range(of: " by ") {
+        if let range = text.range(of: " by ", options: .caseInsensitive) {
             let role = String(text[..<range.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
             let value = String(text[range.upperBound...]).trimmingCharacters(in: .whitespacesAndNewlines)
             if !role.isEmpty, role.count <= 28 {

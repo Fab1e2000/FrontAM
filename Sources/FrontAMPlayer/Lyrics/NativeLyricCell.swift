@@ -283,8 +283,7 @@ private struct LocalLyricsRow: View {
     private let typography = AppleMusicLyricsTypographyProfile.iOS26_6
 
     var body: some View {
-        let trimmedText = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let isInterlude = trimmedText.isEmpty
+        let isInterlude = !line.hasText
         let radius = isInterlude || appearance.browsing || appearance.reducesMotion || appearance.increasedContrast
             ? 0 : appearance.distanceBlurRadius
         let opacity = isInterlude ? 1 : (appearance.focused ? 1 : (appearance.browsing ? NowPlayingVisualHierarchy.lyricBrowsingOpacity
@@ -322,13 +321,15 @@ private struct LocalLyricsRow: View {
                 onPressStateChange: { appearance.onPressStateChange?($0) }
             ) { progress in
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(line.text)
-                        .font(.system(size: fontSize, weight: .bold))
+                    if line.hasOriginalText {
+                        Text(line.text)
+                            .font(.system(size: fontSize, weight: .bold))
+                    }
                     if !translation.isEmpty {
                         Text(translation)
                             .font(.system(size: translationFontSize, weight: .medium))
                             .opacity(translationOpacity)
-                            .padding(.top, typography.translationTopSpacing)
+                            .padding(.top, line.hasOriginalText ? typography.translationTopSpacing : 0)
                             .accessibilityIdentifier("lyric.translation")
                     }
                 }

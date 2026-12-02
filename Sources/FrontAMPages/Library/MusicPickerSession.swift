@@ -16,6 +16,7 @@ public struct MusicPickerSource {
     public var hasReceivedPlaylistDetail: (@MainActor (String) -> Bool)?
     public var playlistLibrary: (any FrontAMPlaylistSource)? = nil
     public var albumSongs: @MainActor (String) -> [LibrarySongItem] = { _ in [] }
+    public var downloadedAlbumSongs: @MainActor (String) -> [LibrarySongItem]
     public var loadAlbumSongs: (@MainActor (String) async throws -> [LibrarySongItem])? = nil
     public var loadArtistDetail: (@MainActor (String) async throws -> ArtistDetail?)? = nil
     public var canOpenCatalogArtist: @MainActor (String) -> Bool = { _ in false }
@@ -83,6 +84,7 @@ public struct MusicPickerSource {
                 hasReceivedPlaylistDetail: (@MainActor (String) -> Bool)? = nil,
                 playlistLibrary: (any FrontAMPlaylistSource)? = nil,
                 albumSongs: @escaping @MainActor (String) -> [LibrarySongItem] = { _ in [] },
+                downloadedAlbumSongs: (@MainActor (String) -> [LibrarySongItem])? = nil,
                 loadAlbumSongs: (@MainActor (String) async throws -> [LibrarySongItem])? = nil,
                 loadArtistDetail: (@MainActor (String) async throws -> ArtistDetail?)? = nil,
                 canOpenCatalogArtist: @escaping @MainActor (String) -> Bool = { _ in false },
@@ -100,6 +102,7 @@ public struct MusicPickerSource {
         self.recentlyPlayed = recentlyPlayed
         self.playlistLibrary = playlistLibrary
         self.albumSongs = albumSongs
+        self.downloadedAlbumSongs = downloadedAlbumSongs ?? albumSongs
         self.loadAlbumSongs = loadAlbumSongs
         self.loadArtistDetail = loadArtistDetail
         self.canOpenCatalogArtist = canOpenCatalogArtist
@@ -272,7 +275,7 @@ public enum MusicPickerRoute: Hashable, Sendable {
     case artist(id: String, name: String)
     case artistCatalog(id: String, name: String)
     case artistCatalogSection(id: String, name: String, section: ArtistSection)
-    case album(id: String, title: String, subtitle: String?, artistID: String? = nil)
+    case album(id: String, title: String, subtitle: String?, artistID: String? = nil, downloadedOnly: Bool = false)
     case playlist(id: String, title: String)
     case playlistFolder(id: String, title: String)
 

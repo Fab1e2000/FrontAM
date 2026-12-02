@@ -175,6 +175,8 @@ public struct PlaylistsListView: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     public let library: any FrontAMPlaylistSource
     public var folderID: String?
+    private let downloadedItems: [LibraryPlaylistItem]?
+    private var isDownloadedScope: Bool { downloadedItems != nil }
     @State private var query = ""
     @State private var filter = LibraryFilter.all
     @State private var sort = PlaylistSort.type
@@ -357,7 +359,8 @@ public struct PlaylistsListView: View {
     }
 
     private var currentInput: ProjectionInput {
-        ProjectionInput(playlists: library.playlists, folders: library.folders, placement: library.placement,
+        ProjectionInput(playlists: downloadedItems ?? library.playlists, folders: isDownloadedScope ? [] : library.folders,
+                        placement: isDownloadedScope ? [:] : library.placement,
                         folderID: folderID, query: query, filter: filter, sort: sort)
     }
 
@@ -367,7 +370,7 @@ public struct PlaylistsListView: View {
         let resolved = projection.isResolved(for: input, fastPath: Self.fastPath)
         content(entries)
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let status = library.onlineStatus {
+                if !isDownloadedScope, let status = library.onlineStatus {
                     HStack(spacing: 10) {
                         Text(status).font(.caption).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
@@ -420,17 +423,19 @@ public struct PlaylistsListView: View {
                 )
             }
             .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button(pageText("新建播放列表"), systemImage: "text.badge.plus") { isCreatingPlaylist = true }
-                        Button(pageText("创建新文件夹"), systemImage: "folder.badge.plus") {
-                            isNamingFolder = true
+                if !isDownloadedScope {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Menu {
+                            Button(pageText("新建播放列表"), systemImage: "text.badge.plus") { isCreatingPlaylist = true }
+                            Button(pageText("创建新文件夹"), systemImage: "folder.badge.plus") {
+                                isNamingFolder = true
+                            }
+                        } label: {
+                            Label(pageText("新建"), systemImage: "plus")
                         }
-                    } label: {
-                        Label(pageText("新建"), systemImage: "plus")
                     }
+                    .matchedTransitionSource(id: "newPlaylist", in: playlistCreationTransition)
                 }
-                .matchedTransitionSource(id: "newPlaylist", in: playlistCreationTransition)
                 ToolbarItem(placement: .topBarTrailing) {
                     LibraryFilterMenu(filter: $filter, allTitle: pageText("所有播放列表"), allImage: "music.note.list")
                 }
@@ -448,7 +453,7 @@ public struct PlaylistsListView: View {
                 NewPlaylistView(library: library, folderID: folderID)
                     .navigationTransition(.zoom(sourceID: "newPlaylist", in: playlistCreationTransition))
             }
-            .playlistDeletionConfirmation(library)
+            .playlistDeletionConfirmation(library, enabled: !isDownloadedScope)
             .alert("", isPresented: Binding(get: { deletingFolder != nil }, set: { if !$0 { deletingFolder = nil } }),
                    presenting: deletingFolder) { folder in
                 Button(pageText("删除文件夹和播放列表"), role: .destructive) {
@@ -514,27 +519,28 @@ public struct PlaylistsListView: View {
                 items: entries,
                 menu: { entry in
                     if let folder = entry.folder { return folderSections(folder).nativeMenu(firstSectionIsRow: false) }
-                    return collectionActions.sections(for: entry.shelfItem, route: entry.route).nativeMenu(firstSectionIsRow: true)
+                    return collectionActions.sections(for: shelfItem(entry), route: route(for: entry)).nativeMenu(firstSectionIsRow: true)
                 },
                 open: { entry, source in
-                    openLibraryRoute(entry.shelfItem, sourceProvider: source)
+                    openLibraryRoute(shelfItem(entry), sourceProvider: source)
                 },
-                moveItem: { id, folderID in
+                moveItem: isDownloadedScope ? nil : { id, folderID in
                     guard library.playlists.contains(where: { $0.id == id }),
                           library.folders.contains(where: { $0.id == folderID }) else { return }
                     withAnimation(reducesMotion ? nil : .default) { library.move(playlistID: id, to: folderID) }
                 },
-                shelfItem: { $0.shelfItem },
-                route: { $0.route },
-                wrapsAccessibilityText: true
+                shelfItem: shelfItem,
+                route: route(for:),
+                wrapsAccessibilityText: true,
+                allowsDragging: !isDownloadedScope
             )
             .ignoresSafeArea(.container, edges: .vertical)
         case .grid:
             ScrollView {
                 LibraryCollectionGrid(rowSpacing: 21) {
                     ForEach(entries) { entry in
-                        CollectionCardLink(item: entry.shelfItem, menuSections: entry.folder.map { folder in { _ in folderSections(folder) } }) {
-                            AlbumCard(item: entry.shelfItem)
+                        CollectionCardLink(item: shelfItem(entry), menuSections: entry.folder.map { folder in { _ in folderSections(folder) } }) {
+                            AlbumCard(item: shelfItem(entry))
                         }
                     }
                 }
@@ -544,10 +550,22 @@ public struct PlaylistsListView: View {
         }
     }
 
+    private func route(for entry: PlaylistEntry) -> LibraryRoute {
+        if isDownloadedScope, case .playlist(let item) = entry { return .downloadedPlaylist(item.id) }
+        return entry.route
+    }
+
+    private func shelfItem(_ entry: PlaylistEntry) -> LibraryShelfItem {
+        var item = entry.shelfItem
+        item.route = route(for: entry)
+        return item
+    }
+
     public init(library: any FrontAMPlaylistSource,
-                folderID: String? = nil) {
+                folderID: String? = nil, downloadedItems: [LibraryPlaylistItem]? = nil) {
         self.library = library
         self.folderID = folderID
+        self.downloadedItems = downloadedItems
     }
 }
 

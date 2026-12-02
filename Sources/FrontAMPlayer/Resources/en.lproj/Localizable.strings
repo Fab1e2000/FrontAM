@@ -5,7 +5,10 @@
 "循环关闭" = "Repeat Off";
 "显示当前播放资源的音频质量" = "Show the audio quality of the current track";
 "歌词" = "Lyrics";
+"歌词导入失败" = "Couldn’t Import Lyrics";
+"歌词读取失败" = "Couldn’t Load Lyrics";
 "系统音量" = "System Volume";
 "继续播放" = "Up Next";
 "间奏" = "Instrumental";
+"重试" = "Retry";
 "音频质量设置" = "Audio Quality Settings";

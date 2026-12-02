@@ -94,6 +94,7 @@ struct NowPlayingColumns {
 
 enum NowPlayingDismissalHandleLayout {
     static let height: CGFloat = 22
+    static let touchHeight: CGFloat = 44
     static let capsuleHeight: CGFloat = 3.8
 
     static func capsuleTop(in layout: ReferenceNowPlayingLayout) -> CGFloat { layout.contentY(69) }

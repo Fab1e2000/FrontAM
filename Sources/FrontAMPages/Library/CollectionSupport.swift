@@ -24,11 +24,37 @@ public struct TrackFilterProjectionInput: Equatable {
     }
 }
 
+struct PlaylistTrackPosition: Hashable {
+    let songID: String
+    let occurrence: Int
+
+    static func positions(for songs: [LibrarySongItem]) -> [Self] {
+        var counts: [String: Int] = [:]
+        return songs.map { song in
+            let occurrence = counts[song.id, default: 0]
+            counts[song.id] = occurrence + 1
+            return Self(songID: song.id, occurrence: occurrence)
+        }
+    }
+}
+
 public struct TrackFilterProjectionResult {
     public let tracks: [LibrarySongItem]
     public let totalDuration: Int
 
-    public static var empty: Self { Self(tracks: [], totalDuration: 0) }
+    let sourceIndices: [Int]
+    let sourcePositions: [PlaylistTrackPosition]
+    let sourceSongIDs: [String]
+
+    init(input: [LibrarySongItem], indices: [Int], totalDuration: Int) {
+        tracks = indices.map { input[$0] }
+        self.totalDuration = totalDuration
+        sourceIndices = indices
+        sourcePositions = PlaylistTrackPosition.positions(for: input)
+        sourceSongIDs = input.map(\.id)
+    }
+
+    public static var empty: Self { Self(input: [], indices: [], totalDuration: 0) }
 }
 
 public enum TrackFilterProjection {
@@ -50,7 +76,8 @@ public enum TrackFilterProjection {
     public static func fastPath(_ input: TrackFilterProjectionInput) -> TrackFilterProjectionResult? {
         if input.followsPlaylistOrder {
             return TrackFilterProjectionResult(
-                tracks: input.tracks,
+                input: input.tracks,
+                indices: Array(input.tracks.indices),
                 totalDuration: input.tracks.reduce(0) { $0 + $1.duration }
             )
         }
@@ -59,20 +86,21 @@ public enum TrackFilterProjection {
     }
 
     public static func calculateSync(_ input: TrackFilterProjectionInput) -> TrackFilterProjectionResult {
-        let filtered = input.query.isEmpty ? input.tracks : input.tracks.filter {
-            $0.title.localizedStandardContains(input.query)
-                || $0.artist.localizedStandardContains(input.query)
-                || $0.album.localizedStandardContains(input.query)
+        let matching = input.tracks.indices.filter { index in
+            let song = input.tracks[index]
+            return input.query.isEmpty || song.title.localizedStandardContains(input.query)
+                || song.artist.localizedStandardContains(input.query)
+                || song.album.localizedStandardContains(input.query)
         }
-        let ordered: [LibrarySongItem]
+        let ordered: [Int]
         switch input.sort {
-        case .order: ordered = filtered
-        case .title: ordered = filtered.sorted(byName: \.title)
-        case .artist: ordered = filtered.sorted(byName: \.artist)
-        case .album: ordered = filtered.sorted(byName: \.album)
+        case .order: ordered = matching
+        case .title: ordered = matching.sorted(byName: { input.tracks[$0].title })
+        case .artist: ordered = matching.sorted(byName: { input.tracks[$0].artist })
+        case .album: ordered = matching.sorted(byName: { input.tracks[$0].album })
         }
         return TrackFilterProjectionResult(
-            tracks: ordered,
+            input: input.tracks, indices: ordered,
             totalDuration: input.tracks.reduce(0) { $0 + $1.duration }
         )
     }
@@ -98,7 +126,7 @@ public enum TrackFilterProjection {
         guard let result = await computeIndices(entries: entries, query: input.query, sort: input.sort),
               !Task.isCancelled else { return nil }
         return TrackFilterProjectionResult(
-            tracks: result.indices.map { input.tracks[$0] },
+            input: input.tracks, indices: result.indices,
             totalDuration: result.totalDuration
         )
     }

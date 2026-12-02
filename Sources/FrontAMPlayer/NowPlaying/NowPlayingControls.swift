@@ -284,6 +284,9 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
         slider.onHighlightChanged = { [interaction] highlighted in
             interaction.isPressed = highlighted
         }
+        slider.currentAccessibilityProgress = { [weak coordinator = context.coordinator] in
+            coordinator?.accessibilityProgress()
+        }
         slider.addTarget(context.coordinator, action: #selector(Coordinator.begin(_:)), for: .touchDown)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .valueChanged)
         slider.addTarget(context.coordinator, action: #selector(Coordinator.end(_:)),
@@ -310,7 +313,6 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
             let displayProgress = context.coordinator.resolvedExternalProgress(from: liveProgress)
             slider.value = Float(min(displayProgress, maximum))
         }
-        slider.accessibilityValue = "\(formatPlaybackTime(liveProgress))，共 \(formatPlaybackTime(maximum))"
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: NowPlayingScrubbingSlider, context: Context) -> CGSize? {
@@ -366,13 +368,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
 
         @objc func end(_ slider: NowPlayingScrubbingSlider) {
             if hasDraggedValue {
-                let committed = Double(slider.value)
-                let deadline = ContinuousClock.now.advanced(by: .milliseconds(600))
-                pendingSeekTarget = committed
-                pendingSeekDeadline = deadline
-                interaction.committedSeekProgress = committed
-                interaction.committedSeekDeadline = deadline
-                scrub.propose(committed) { player.seekPresentedProgress(to: $0) }
+                commitSeek(Double(slider.value))
             }
             hasDraggedValue = false
             scrub.setEditing(false)
@@ -400,10 +396,30 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
                 interaction.scrubbingProgress = value
             } else {
                 scrub.setEditing(true)
-                scrub.propose(Double(slider.value)) { player.seekPresentedProgress(to: $0) }
+                if slider.isAdjustingAccessibility {
+                    commitSeek(Double(slider.value))
+                } else {
+                    scrub.propose(Double(slider.value)) { player.seekPresentedProgress(to: $0) }
+                }
                 scrub.setEditing(false)
                 interaction.scrubbingProgress = nil
             }
+        }
+
+        func accessibilityProgress() -> TimeInterval {
+            let live = player.presentedProgressTimeline.elapsed()
+            guard lastTrackTransitionKey == player.presentedProgressTrackKey else { return live }
+            if let scrubbingProgress = interaction.scrubbingProgress { return scrubbingProgress }
+            return resolvedExternalProgress(from: live)
+        }
+
+        private func commitSeek(_ value: Double) {
+            let deadline = ContinuousClock.now.advanced(by: .milliseconds(600))
+            pendingSeekTarget = value
+            pendingSeekDeadline = deadline
+            interaction.committedSeekProgress = value
+            interaction.committedSeekDeadline = deadline
+            scrub.propose(value) { player.seekPresentedProgress(to: $0) }
         }
     }
 }
@@ -411,7 +427,9 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
 final class NowPlayingScrubbingSlider: UIControl {
     static let clearTrackImage = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1)).image { _ in }
     var onHighlightChanged: ((Bool) -> Void)?
+    var currentAccessibilityProgress: (() -> TimeInterval?)?
     private(set) var isTrackHighlighted = false
+    private(set) var isAdjustingAccessibility = false
 
     var value: Float = 0 {
         didSet {
@@ -487,15 +505,27 @@ final class NowPlayingScrubbingSlider: UIControl {
         super.cancelTracking(with: event)
     }
 
+    override var accessibilityValue: String? {
+        get { "\(formatPlaybackTime(accessibilityProgress))，共 \(formatPlaybackTime(Double(maximumValue)))" }
+        set { super.accessibilityValue = newValue }
+    }
+
+    private var accessibilityProgress: TimeInterval { currentAccessibilityProgress?() ?? Double(value) }
+
     override func accessibilityIncrement() {
         let step = max(maximumValue * 0.05, 5)
-        value = min(value + step, maximumValue)
-        sendActions(for: .valueChanged)
+        adjustAccessibilityValue(by: step)
     }
 
     override func accessibilityDecrement() {
         let step = max(maximumValue * 0.05, 5)
-        value = max(value - step, 0)
+        adjustAccessibilityValue(by: -step)
+    }
+
+    private func adjustAccessibilityValue(by delta: Float) {
+        isAdjustingAccessibility = true
+        defer { isAdjustingAccessibility = false }
+        value = min(max(Float(accessibilityProgress) + delta, 0), maximumValue)
         sendActions(for: .valueChanged)
     }
 

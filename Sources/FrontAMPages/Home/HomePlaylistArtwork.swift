@@ -12,8 +12,12 @@ public struct HomePlaylistArtwork: View {
     @Environment(\.artworkLoadAction) private var artworkLoader
     @State private var rendered: HomePlaylistArtworkRenderer.Images?
     @State private var inlineBackdrop: (source: Image, image: UIImage)?
-    @State private var resolvedURL: URL?
-    private var url: URL? { if case .file(let url) = artwork { url } else { resolvedURL } }
+    @State private var resolved: (id: String, url: URL)?
+    private var url: URL? {
+        if case .file(let url) = artwork { return url }
+        guard let resolved, resolved.id == artwork.loadID else { return nil }
+        return resolved.url
+    }
     private var hasVisibleArtwork: Bool {
         if rendered != nil { return true }
         if case .image = artwork { return true }
@@ -73,8 +77,9 @@ public struct HomePlaylistArtwork: View {
             onVisibleArtworkChange(visible)
         }
         .task(id: artwork.loadID) {
-            await artworkLoader.resolveDeferred(artwork.loadID, reuseRegisteredURL: false) {
-                resolvedURL = $0
+            guard let id = artwork.loadID else { return }
+            await artworkLoader.resolveDeferred(id, reuseRegisteredURL: false) {
+                resolved = $0.map { (id, $0) }
             }
         }
         .task(id: url) {

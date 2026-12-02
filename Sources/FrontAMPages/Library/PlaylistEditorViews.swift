@@ -26,7 +26,13 @@ extension EnvironmentValues {
 @MainActor @Observable
 final class PlaylistEditingDraft {
     private(set) var original: PlaylistDraftSnapshot?
-    var tracks: [LibrarySongItem] = []
+    struct Row: Identifiable {
+        let id = UUID()
+        let song: LibrarySongItem
+    }
+
+    var rows: [Row] = []
+    var tracks: [LibrarySongItem] { rows.map(\.song) }
     var isReady: Bool { original != nil }
 
     func load(_ id: String, from library: any FrontAMPlaylistSource,
@@ -40,7 +46,7 @@ final class PlaylistEditingDraft {
         }
         try Task.checkCancellation()
         guard !isReady, let loaded = library.playlist(id) else { return nil }
-        tracks = loadedTracks
+        rows = loadedTracks.map { Row(song: $0) }
         original = PlaylistDraftSnapshot(title: initialText?.title ?? loaded.title,
                                          description: initialText?.description ?? loaded.description,
                                          songIDs: loadedTracks.map(\.id))
@@ -49,8 +55,10 @@ final class PlaylistEditingDraft {
 
     func add(_ songs: [LibrarySongItem], prepend: Bool) {
         guard isReady else { return }
-        if prepend { tracks.insert(contentsOf: songs, at: 0) }
-        else { tracks.append(contentsOf: songs) }
+        var known = Set(tracks.map(\.id))
+        let added = songs.filter { known.insert($0.id).inserted }.map { Row(song: $0) }
+        if prepend { rows.insert(contentsOf: added, at: 0) }
+        else { rows.append(contentsOf: added) }
     }
 }
 
@@ -68,7 +76,9 @@ public struct PlaylistEditor: View {
     @State private var confirmsPublish = false
     @State private var savedCover: UIImage?
     @State private var draft = PlaylistEditingDraft()
-    @State private var selectedTracks: Set<String> = []
+    @State private var selectedTracks: Set<UUID> = []
+    @State private var loadError: String?
+    @State private var loadAttempt = 0
     @State private var artwork: Artwork = .playlist
     @State private var coverSelection: PlaylistCoverSelection
     @State private var showsDiscard = false
@@ -96,7 +106,16 @@ public struct PlaylistEditor: View {
                     .selectionDisabled(true)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
                     .listRowSeparator(.hidden)
-                ForEach(draft.tracks) { song in
+                if let loadError, !draft.isReady {
+                    ContentUnavailableView {
+                        Label(pageText("暂时无法读取"), systemImage: "exclamationmark.circle")
+                    } description: { Text(loadError) } actions: {
+                        Button(pageText("重试")) { loadAttempt += 1 }
+                    }
+                    .selectionDisabled(true)
+                }
+                ForEach(draft.rows) { row in
+                    let song = row.song
                     HStack(spacing: 8) {
                         PlaylistSongArtwork(song: song, cornerRadius: DesignTokens.Radius.songRowCover)
                             .frame(width: DesignTokens.Artwork.rowCoverSize, height: DesignTokens.Artwork.rowCoverSize)
@@ -108,10 +127,10 @@ public struct PlaylistEditor: View {
                         .lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .tag(song.id)
+                    .tag(row.id)
                     .listRowInsets(EdgeInsets(top: 4, leading: 16, bottom: 4, trailing: 16))
                 }
-                .onMove { draft.tracks.move(fromOffsets: $0, toOffset: $1) }
+                .onMove { draft.rows.move(fromOffsets: $0, toOffset: $1) }
             }
             .listStyle(.plain)
             .contentMargins(.top, 0, for: .scrollContent)
@@ -132,7 +151,7 @@ public struct PlaylistEditor: View {
                 }
                 ToolbarItem(placement: .bottomBar) {
                     Button(pageText("移除所选歌曲"), systemImage: "trash") {
-                        draft.tracks.removeAll { selectedTracks.contains($0.id) }
+                        draft.rows.removeAll { selectedTracks.contains($0.id) }
                         selectedTracks.removeAll()
                     }.disabled(selectedTracks.isEmpty)
                 }
@@ -173,7 +192,8 @@ public struct PlaylistEditor: View {
                 }
                 Button(pageText("取消"), role: .cancel) {}
             } message: { Text(pageText("公开后，其他人可以看到这张歌单。")) }
-            .task(id: playlistID) {
+            .task(id: [playlistID, String(loadAttempt)]) {
+                loadError = nil
                 do {
                     guard let loaded = try await draft.load(playlistID, from: library, initialText: initialText) else { return }
                     title = initialText?.title ?? loaded.title
@@ -182,7 +202,7 @@ public struct PlaylistEditor: View {
                     artwork = loaded.artwork
                 } catch is CancellationError {
                 } catch {
-                    if !Task.isCancelled { submission.message = error.localizedDescription }
+                    if !Task.isCancelled { loadError = error.localizedDescription }
                 }
             }
         }

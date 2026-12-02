@@ -3,7 +3,9 @@ import AVKit
 import CoreBluetooth
 
 struct ReferenceAirPlayButton: View {
+    static let outputLabelHeight: CGFloat = 18
     var opacity: Double = 0.72
+    var onOutputNameVisibilityChange: ((Bool) -> Void)? = nil
     @State private var route = ReferenceAudioOutputRoute()
     @State private var center: CGPoint?
     @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
@@ -35,7 +37,7 @@ struct ReferenceAirPlayButton: View {
                         .foregroundStyle(Color(uiColor: ink).opacity(opacity))
                         .blendMode(scheme == .dark ? .plusLighter : .normal)
                         .lineLimit(1)
-                        .frame(width: 180, height: 18)
+                        .frame(width: 180, height: Self.outputLabelHeight)
                         .offset(y: 47)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -47,6 +49,9 @@ struct ReferenceAirPlayButton: View {
         } action: { center = $0 }
         .onAppear { route.setActive(isVisible) }
         .onChange(of: isVisible) { _, visible in route.setActive(visible) }
+        .onChange(of: route.output.isExternal, initial: true) { _, isExternal in
+            onOutputNameVisibilityChange?(isExternal)
+        }
         .onDisappear { route.setActive(false) }
         .accessibilityLabel("音频输出")
         .accessibilityValue(route.output.name)

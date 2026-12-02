@@ -379,13 +379,8 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         from source: [PlayerLyricLine],
         minimumInterludeDuration: TimeInterval = 4.0
     ) -> (lines: [PlayerLyricLine], indices: [Int: Int], interludeIntervals: [Int: LyricsInterludeInterval]) {
-        func isBlank(_ line: PlayerLyricLine) -> Bool {
-            line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                && line.translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        }
-
         let creditIndices = LyricsCreditFilter.creditLineIndices(in: source)
-        let firstSungOffset = source.indices.first { !creditIndices.contains($0) && !isBlank(source[$0]) }
+        let firstSungOffset = source.indices.first { !creditIndices.contains($0) && source[$0].hasText }
 
         var rendered: [PlayerLyricLine] = []
         rendered.reserveCapacity(source.count + 1)
@@ -417,7 +412,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 continue
             }
 
-            if !isBlank(line) {
+            if line.hasText {
                 let targetIndex = rendered.count
                 rendered.append(line)
                 if indices[line.id] == nil { indices[line.id] = targetIndex }
@@ -427,7 +422,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
 
             if !previousWasBlank,
                let nextNonBlank = source[(i + 1)...].enumerated().first(where: { offset, candidate in
-                   !creditIndices.contains(i + 1 + offset) && !isBlank(candidate)
+                   !creditIndices.contains(i + 1 + offset) && candidate.hasText
                })?.element,
                nextNonBlank.time - line.time > minimumInterludeDuration {
                 let targetIndex = rendered.count

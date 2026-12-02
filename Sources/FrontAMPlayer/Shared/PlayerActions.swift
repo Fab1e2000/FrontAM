@@ -110,7 +110,7 @@ struct ReferenceSongMenuContents: View {
     public func openAudioQualitySettings() { audioQualitySettingsAction?() }
 
     public func artistNames(for track: PlayerTrack) -> [String] {
-        if let names = artistLookup?(track.id), !names.isEmpty { return names }
+        if let artistLookup { return artistLookup(track.id) }
         return track.artists.isEmpty ? [] : [track.artists]
     }
     public func openArtist(_ name: String, track: PlayerTrack) {

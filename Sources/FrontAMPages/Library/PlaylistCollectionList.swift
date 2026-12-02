@@ -13,13 +13,14 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
     public var header: AnyView? = nil
     public var wrapsAccessibilityText = false
     public var bottomPadding: CGFloat = 0
+    public var allowsDragging = true
 
     public init(items: [Item], menu: @escaping (Item) -> UIMenu,
                 open: @escaping (Item, @escaping () -> UIView?) -> Void,
                 moveItem: ((String, String) -> Void)? = nil,
                 shelfItem: @escaping (Item) -> LibraryShelfItem, route: @escaping (Item) -> LibraryRoute,
                 deselectsImmediately: Bool = false, header: AnyView? = nil,
-                wrapsAccessibilityText: Bool = false, bottomPadding: CGFloat = 0) {
+                wrapsAccessibilityText: Bool = false, bottomPadding: CGFloat = 0, allowsDragging: Bool = true) {
         self.items = items
         self.menu = menu
         self.open = open
@@ -30,6 +31,7 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
         self.header = header
         self.wrapsAccessibilityText = wrapsAccessibilityText
         self.bottomPadding = bottomPadding
+        self.allowsDragging = allowsDragging
     }
 
     public func makeCoordinator() -> Coordinator { Coordinator() }
@@ -49,12 +51,15 @@ public struct GenericCollectionList<Item: Identifiable & Equatable>: UIViewContr
         collectionView.prefetchDataSource = coordinator
         collectionView.dragDelegate = coordinator
         collectionView.dropDelegate = coordinator
-        collectionView.dragInteractionEnabled = true
+        collectionView.dragInteractionEnabled = allowsDragging
         coordinator.attach(to: collectionView, initial: self, environment: context.environment)
         return controller
     }
 
     public func updateUIViewController(_ controller: UICollectionViewController, context: Context) {
+        if controller.collectionView.dragInteractionEnabled != allowsDragging {
+            controller.collectionView.dragInteractionEnabled = allowsDragging
+        }
         context.coordinator.update(with: self, environment: context.environment,
                                    animated: context.transaction.animation != nil && !context.transaction.disablesAnimations)
     }

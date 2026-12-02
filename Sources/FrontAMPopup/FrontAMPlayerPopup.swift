@@ -88,6 +88,8 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
                 bar.popupOpenGestureRecognizer.isEnabled = !empty
                 bar.barHighlightGestureRecognizer.isEnabled = !empty
                 bar.isAccessibilityElement = empty
+                bar.accessibilityElements = empty ? [] : nil
+                bar.accessibilityIdentifier = empty ? "mini.empty" : nil
                 bar.accessibilityLabel = empty ? popupText("未在播放，迷你播放器") : nil
                 bar.accessibilityTraits = empty ? [.staticText, .notEnabled] : []
             }
@@ -159,6 +161,7 @@ private struct PlayerPopupContent<ExpandedContent: View>: View {
     let onContentActivityChange: ((Bool, PlayerTrack) -> Void)?
     @ViewBuilder let expandedContent: () -> ExpandedContent
     @Environment(PlayerState.self) private var player
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         Group {
@@ -185,6 +188,8 @@ private struct PlayerPopupContent<ExpandedContent: View>: View {
                     } else {
                         Text(popupText("未在播放"))
                             .font(.footnote.weight(.medium))
+                            .lineLimit(textSize.isAccessibilitySize ? 2 : nil)
+                            .minimumScaleFactor(textSize.isAccessibilitySize ? 0.75 : 1)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.leading, 8)
                     }
@@ -192,10 +197,12 @@ private struct PlayerPopupContent<ExpandedContent: View>: View {
                 .environment(\.colorScheme, barColorScheme)
                 .accessibilityIdentifier("mini.trackTitle")
             }, buttons: {
-                ToolbarItem(placement: .popupBar) {
-                    MiniPlayerControlsObserver(hasTrack: track != nil)
-                        .environment(player)
-                        .environment(\.colorScheme, barColorScheme)
+                if track != nil || !textSize.isAccessibilitySize {
+                    ToolbarItem(placement: .popupBar) {
+                        MiniPlayerControlsObserver(hasTrack: track != nil)
+                            .environment(player)
+                            .environment(\.colorScheme, barColorScheme)
+                    }
                 }
             })
         }
@@ -247,6 +254,7 @@ private struct MiniPlayerControlsObserver: View {
         )
         .disabled(!hasTrack)
         .opacity(hasTrack ? 1 : 0.3)
+        .accessibilityHidden(!hasTrack)
     }
 }
 

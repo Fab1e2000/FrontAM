@@ -143,7 +143,6 @@ final class AlignedSystemVolumeView: MPVolumeView {
     private var isDragging = false
     private var isCoasting = false
     private var hasActiveSliderInteraction = false
-    private var suppressObserverUntil: ContinuousClock.Instant = .now
     private var lastReportedFraction = AVAudioSession.sharedInstance().outputVolume
     private var inertiaLink: CADisplayLink?
     private var inertiaVelocity: Float = 0
@@ -198,6 +197,7 @@ final class AlignedSystemVolumeView: MPVolumeView {
         if isActive {
             if isHidden { isHidden = false }
             refreshHUDVisibility()
+            refreshSystemVolume()
         } else {
             stopInertia(commitTouchUp: hasActiveSliderInteraction)
             isDragging = false
@@ -224,21 +224,8 @@ final class AlignedSystemVolumeView: MPVolumeView {
             setMinimumVolumeSliderImage(clearImage, for: state)
             setMaximumVolumeSliderImage(clearImage, for: state)
         }
-        volumeObserver = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.initial, .new]) { [weak self] session, _ in
-            let volume = session.outputVolume
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                guard !self.isDragging, !self.isCoasting, ContinuousClock.now >= self.suppressObserverUntil else { return }
-                let changed = abs(volume - self.lastReportedFraction) > 0.0001
-                self.lastReportedFraction = volume
-                if changed && !UIAccessibility.isReduceMotionEnabled {
-                    withAnimation(.smooth(duration: 0.22)) {
-                        self.volumeState?.volumeFraction = CGFloat(volume)
-                    }
-                } else {
-                    self.volumeState?.volumeFraction = CGFloat(volume)
-                }
-            }
+        volumeObserver = AVAudioSession.sharedInstance().observe(\.outputVolume, options: [.initial, .new]) { [weak self] _, _ in
+            Task { @MainActor [weak self] in self?.refreshSystemVolume() }
         }
         let refreshNames: [Notification.Name] = [
             UIApplication.didBecomeActiveNotification,
@@ -246,8 +233,21 @@ final class AlignedSystemVolumeView: MPVolumeView {
         ]
         notificationTokens = refreshNames.map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refreshHUDVisibility() }
+                MainActor.assumeIsolated {
+                    self?.refreshHUDVisibility()
+                    self?.refreshSystemVolume()
+                }
             }
+        }
+    }
+
+    private func refreshSystemVolume() {
+        guard !isDragging, !isCoasting else { return }
+        let volume = AVAudioSession.sharedInstance().outputVolume
+        let changed = abs(volume - lastReportedFraction) > 0.0001
+        lastReportedFraction = volume
+        withAnimation(changed && !UIAccessibility.isReduceMotionEnabled ? .smooth(duration: 0.22) : nil) {
+            volumeState?.volumeFraction = CGFloat(volume)
         }
     }
 
@@ -339,7 +339,7 @@ final class AlignedSystemVolumeView: MPVolumeView {
             }
         }
         hasActiveSliderInteraction = false
-        suppressObserverUntil = .now + .milliseconds(350)
+        refreshSystemVolume()
     }
 
     private func startInertia(velocity: Float) {
