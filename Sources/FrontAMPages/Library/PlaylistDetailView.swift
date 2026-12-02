@@ -113,25 +113,14 @@ public struct PlaylistDetailView: View {
         palette.secondaryColor
     }
     private var tracks: [LibrarySongItem] { downloadedTracks ?? library.songs(in: playlistID) }
-    private var projectionInput: TrackFilterProjectionInput {
-        TrackFilterProjectionInput(tracks: tracks, query: query, sort: sort)
-    }
-
-    private var displayedProjection: TrackFilterProjectionResult {
-        let input = projectionInput
-        if input.followsPlaylistOrder {
-            return orderedProjection.value(for: input, calculate: input.calculate)
-        }
-        return projection.currentValue(for: input, fastPath: TrackFilterProjection.fastPath, placeholder: { _ in .empty })
-    }
 
     public var body: some View {
-        let input = projectionInput
+        let input = TrackFilterProjectionInput(tracks: tracks, query: query, sort: sort)
         let requestedPlayback = pendingPlayback
         Group {
             if let playlist {
                 let awaitingDetail = awaitingInitialDetail
-                content(playlist, awaitingDetail: awaitingDetail)
+                content(playlist, input: input, awaitingDetail: awaitingDetail)
                     .libraryTitleDisplayMode(.inline)
                     .toolbarColorScheme(preparedBackdrop?.colorScheme, for: .navigationBar)
             } else {
@@ -205,10 +194,14 @@ public struct PlaylistDetailView: View {
         let hasMore: Bool
     }
 
-    private func content(_ playlist: LibraryPlaylistItem, awaitingDetail: Bool) -> some View {
-        let tracks = tracks
+    private func content(
+        _ playlist: LibraryPlaylistItem, input: TrackFilterProjectionInput, awaitingDetail: Bool
+    ) -> some View {
+        let tracks = input.tracks
         let hasMore = self.hasMore
-        let displayed = displayedProjection
+        let displayed = input.followsPlaylistOrder
+            ? orderedProjection.value(for: input, calculate: input.calculate)
+            : projection.currentValue(for: input, fastPath: TrackFilterProjection.fastPath, placeholder: { _ in .empty })
         let scheme = preparedBackdrop?.colorScheme ?? colorScheme
         let errorBanner: AnyView?
         if isDownloadedScope {
@@ -241,7 +234,7 @@ public struct PlaylistDetailView: View {
         var list = NativePlaylistTrackList(
             songs: awaitingDetail ? [] : displayed.tracks,
             title: playlist.title,
-            header: AnyView(header(playlist)
+            header: AnyView(header(playlist, tracks: tracks)
                 .padding(.horizontal, 20)
                 .padding(.bottom, tracks.isEmpty ? 39 : 24)),
             banner: errorBanner,
@@ -309,7 +302,7 @@ public struct PlaylistDetailView: View {
         }
     }
 
-    private func header(_ playlist: LibraryPlaylistItem) -> some View {
+    private func header(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
         VStack(spacing: 0) {
             LibraryArtworkSurface(content: Group {
                 if let externalArtwork {
@@ -339,7 +332,7 @@ public struct PlaylistDetailView: View {
                     : AnyLayout(HStackLayout(spacing: 14))
                 actionsLayout {
                     Button {
-                        guard !tracks.isEmpty else { return }
+                        guard !self.tracks.isEmpty else { return }
                         pendingPlayback = nil
                         collectionActions.play(route, true)
                     } label: {
@@ -349,7 +342,7 @@ public struct PlaylistDetailView: View {
                     .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
                     .disabled(tracks.isEmpty)
                     Button {
-                        guard !tracks.isEmpty else { return }
+                        guard !self.tracks.isEmpty else { return }
                         pendingPlayback = nil
                         collectionActions.play(route, false)
                     } label: {

@@ -219,11 +219,6 @@ private struct CollectionDetailContent: View {
     @State private var favoritesScrollDistance = PlaylistScrollDistance()
     @State private var searchProjection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
 
-    private var displayedSongs: [LibrarySongItem] {
-        let input = TrackFilterProjectionInput(tracks: detail.songs, query: query)
-        return searchProjection.currentValue(for: input, fastPath: TrackFilterProjection.fastPath, placeholder: { _ in .empty }).tracks
-    }
-
     private var isFavorites: Bool {
         if case .favorites = detail.artwork { return true }
         return false
@@ -317,7 +312,10 @@ private struct CollectionDetailContent: View {
     }
 
     private var legacyList: some View {
-        let shownSongs = displayedSongs
+        let filterInput = query.isEmpty ? nil : TrackFilterProjectionInput(tracks: detail.songs, query: query)
+        let shownSongs = filterInput.map { input in
+            searchProjection.currentValue(for: input, fastPath: TrackFilterProjection.fastPath, placeholder: { _ in .empty }).tracks
+        } ?? detail.songs
         let footerText = (query.isEmpty && hasMoreSongs)
             ? pageText("\(totalSongCount ?? shownSongs.count)首歌")
             : summary(for: shownSongs)
@@ -353,8 +351,9 @@ private struct CollectionDetailContent: View {
         .task(id: CompleteCollectionSearchRequest(active: !query.isEmpty, hasMore: hasMoreSongs)) {
             if !query.isEmpty && hasMoreSongs { await onPrepareCompleteCollection?() }
         }
-        .task(id: TrackFilterProjectionInput(tracks: detail.songs, query: query)) {
-            await TrackFilterProjection.update(searchProjection, for: TrackFilterProjectionInput(tracks: detail.songs, query: query))
+        .task(id: filterInput) {
+            guard let filterInput else { return }
+            await TrackFilterProjection.update(searchProjection, for: filterInput)
         }
     }
 
