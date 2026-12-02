@@ -595,6 +595,7 @@ public struct PlaylistTrackSelection: Equatable {
         }
 
         let input = TrackFilterProjectionInput(tracks: library.songs(in: playlistID), query: query, sort: sort)
+        if input.followsPlaylistOrder { return outcome(in: input.tracks) }
         let result: TrackFilterProjectionResult
         if let immediate = projection.resolvedValue(for: input) ?? TrackFilterProjection.fastPath(input) {
             result = immediate
@@ -626,11 +627,12 @@ public struct PlaylistTrackSelection: Equatable {
     }
 
     public func outcome(in tracks: [LibrarySongItem]) -> Outcome {
-        let key = PlaylistTrackPosition(songID: songID, occurrence: occurrence)
-        guard let index = PlaylistTrackPosition.positions(for: tracks).firstIndex(of: key) else {
-            return .failed(pageText("歌曲已不在当前播放列表，请重试"))
+        var matches = 0
+        for (index, track) in tracks.enumerated() where track.id == songID {
+            if matches == occurrence { return .ready(tracks, index: index) }
+            matches += 1
         }
-        return .ready(tracks, index: index)
+        return .failed(pageText("歌曲已不在当前播放列表，请重试"))
     }
 
     public init(playlistID: String,

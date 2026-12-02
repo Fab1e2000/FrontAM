@@ -266,6 +266,33 @@ final class PlaylistTrackObservationTests: XCTestCase {
         }
     }
 
+    @MainActor func testCompletedPlaylistSelectsAnExactOccurrenceInOriginalOrder() async {
+        let library = SummaryPlaylistSource()
+        let first = library.tracks[0]
+        var repeated = first
+        repeated.unavailabilityReason = "Unavailable"
+        let tracks = [first] + (1...128).map { index in
+            LibrarySongItem(id: "filler-\(index)", title: "Filler \(index)", artist: "", album: "", albumArtist: "",
+                            trackNumber: index, artwork: .missing, displaySource: .init())
+        } + [repeated]
+        library.tracks = tracks
+        library.onlineHasMore.removeAll()
+        let projection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
+        let secondOccurrence = PlaylistTrackSelection(playlistID: library.item.id, ownerID: library.item.sourceOwnerID,
+                                                       songID: first.id, query: "", sort: .order, occurrence: 1)
+        guard case let .ready(queue, index) = await secondOccurrence.prepare(in: library, projection: projection) else {
+            return XCTFail("Expected to select the second occurrence")
+        }
+        XCTAssertEqual(queue, tracks)
+        XCTAssertEqual(index, tracks.count - 1)
+
+        let missingOccurrence = PlaylistTrackSelection(playlistID: library.item.id, ownerID: library.item.sourceOwnerID,
+                                                        songID: first.id, query: "", sort: .order, occurrence: 2)
+        guard case .failed = await missingOccurrence.prepare(in: library, projection: projection) else {
+            return XCTFail("Expected the missing occurrence to fail")
+        }
+    }
+
     @MainActor func testTrackMetadataUpdatePreservesCellsAndDuplicateSelectionAcrossSections() throws {
         var songs = [("a", "First"), ("b", "Other"), ("a", "Duplicate")].map { id, title in
             LibrarySongItem(id: id, title: title, artist: "Artist", album: "", albumArtist: "",
@@ -487,7 +514,7 @@ final class PlaylistTrackObservationTests: XCTestCase {
     let retryOnline: (@MainActor () async -> Void)? = nil
 
     func isAwaitingInitialOnlineDetail(for item: LibraryPlaylistItem) -> Bool { false }
-    func prepareCompleteCollection(_ id: String) async -> Bool { false }
+    func prepareCompleteCollection(_ id: String) async -> Bool { id == item.id && !onlineHasMore.contains(id) }
     func playlist(_ id: String) -> LibraryPlaylistItem? { id == item.id ? item : nil }
     func songs(in id: String) -> [LibrarySongItem] { id == item.id ? tracks : [] }
     func addSongs(_ songs: [LibrarySongItem], to id: String) -> Int { 0 }
