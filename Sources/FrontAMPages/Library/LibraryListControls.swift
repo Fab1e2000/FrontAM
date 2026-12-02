@@ -21,19 +21,18 @@ public final class AsyncListProjection<Input: Equatable, Output> {
     @ObservationIgnored private var fallbackInput: Input?
     @ObservationIgnored private var fallbackOutput: Output?
 
-    // A different artwork handle may compare equal today but receive different updates tomorrow.
-    private let sameResources: ((Input, Input) -> Bool)?
+    private let fastInputMatches: ((Input, Input) -> Bool)?
     @ObservationIgnored private var fastResult: (input: Input, output: Output)?
 
-    public init() { sameResources = nil }
+    public init() { fastInputMatches = nil }
 
-    init(sameResources: @escaping (Input, Input) -> Bool) {
-        self.sameResources = sameResources
+    init(cachingFastPathWith fastInputMatches: @escaping (Input, Input) -> Bool) {
+        self.fastInputMatches = fastInputMatches
     }
 
     private func fastValue(for input: Input, using calculate: (Input) -> Output?) -> Output? {
-        guard let sameResources else { return calculate(input) }
-        if let fastResult, fastResult.input == input, sameResources(fastResult.input, input) {
+        guard let fastInputMatches else { return calculate(input) }
+        if let fastResult, fastInputMatches(fastResult.input, input) {
             return fastResult.output
         }
         let result = calculate(input)

@@ -182,7 +182,7 @@ public struct PlaylistsListView: View {
     @State private var sort = PlaylistSort.type
     @State private var layout = LibraryLayout.list
     @State private var projection = AsyncListProjection<ProjectionInput, [PlaylistEntry]> { old, new in
-        old.playlists.elementsEqual(new.playlists) { $0.$artwork === $1.$artwork }
+        old == new && old.playlists.elementsEqual(new.playlists) { $0.$artwork === $1.$artwork }
     }
     @State private var isNamingFolder = false
     @State private var isCreatingPlaylist = false

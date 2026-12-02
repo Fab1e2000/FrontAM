@@ -32,7 +32,7 @@ final class PlaylistTrackObservationTests: XCTestCase {
     }
 
     @MainActor func testSmallListProjectsOnceIncludingEmptyResultsAndRebindsNewArtwork() async {
-        let projection = AsyncListProjection<LibraryPlaylistItem, [String]> { $0.$artwork === $1.$artwork }
+        let projection = AsyncListProjection<LibraryPlaylistItem, [String]> { $0 == $1 && $0.$artwork === $1.$artwork }
         var calls = 0
         func calculate(_ item: LibraryPlaylistItem) -> [String]? {
             calls += 1
@@ -52,6 +52,37 @@ final class PlaylistTrackObservationTests: XCTestCase {
         item.artwork = .missing
         _ = projection.currentValue(for: item, fastPath: calculate, placeholder: { _ in [] })
         XCTAssertEqual(calls, 3, "A replacement artwork handle must be observed by the new rows.")
+    }
+
+    @MainActor func testLargeSongProjectionRebindsEqualReplacementArtwork() async throws {
+        let songs = (0..<128).map { index in
+            LibrarySongItem(id: String(index), title: "Track \(index)", artist: "Artist", album: "Album",
+                            albumArtist: "Artist", trackNumber: index + 1, artwork: .missing, displaySource: .init())
+        }
+        var inputSongs = songs
+        let initial = SongsListView.ProjectionInput(songs: songs, query: "", filter: .all, sort: .name)
+        let projection = AsyncListProjection<SongsListView.ProjectionInput, SongsListView.Projection>()
+        await initial.project(using: projection)
+        let first = try XCTUnwrap(projection.resolvedValue(for: initial))
+
+        inputSongs[0].artwork = .missing
+        let replacement = SongsListView.ProjectionInput(songs: inputSongs, query: "", filter: .all, sort: .name)
+        XCTAssertEqual(inputSongs, songs)
+        XCTAssertNotEqual(replacement, initial)
+        XCTAssertNil(projection.resolvedValue(for: replacement))
+        await replacement.project(using: projection)
+        let current = try XCTUnwrap(projection.resolvedValue(for: replacement))
+        XCTAssertEqual(first.ordered.map(\.id), current.ordered.map(\.id))
+        XCTAssertEqual(first.indexedSections, current.indexedSections)
+        let row = try XCTUnwrap(current.ordered.first { $0.id == inputSongs[0].id })
+        XCTAssertEqual(row.artworkIdentity, inputSongs[0].artworkIdentity)
+
+        var artworkUpdate = inputSongs[0]
+        artworkUpdate.artwork = .file(URL(fileURLWithPath: "/covers/latest.jpg"))
+        XCTAssertTrue(inputSongs[0].publishArtwork(from: artworkUpdate))
+        XCTAssertEqual(row.artwork, artworkUpdate.artwork)
+        XCTAssertEqual(songs[0].artwork, .missing)
+        XCTAssertEqual(replacement, .init(songs: Array(inputSongs.reversed().reversed()), query: "", filter: .all, sort: .name))
     }
 
     @MainActor func testVisibleRowObservesReplacementArtworkHandleWithoutReloadingItsCover() async throws {

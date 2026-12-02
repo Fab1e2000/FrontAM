@@ -191,9 +191,7 @@ public struct SongsListView: View {
     @State private var sort = SongSort.addedDate
     @State private var filter = LibraryFilter.all
     @State private var query = ""
-    @State private var projection = AsyncListProjection<ProjectionInput, Projection> { old, new in
-        old.songs.elementsEqual(new.songs) { $0.artworkIdentity == $1.artworkIdentity }
-    }
+    @State private var projection = AsyncListProjection<ProjectionInput, Projection>(cachingFastPathWith: ==)
     @Environment(\.songMenuActions) private var actions
     @Environment(\.colorScheme) private var colorScheme
 
@@ -202,6 +200,13 @@ public struct SongsListView: View {
         public let query: String
         public let filter: LibraryFilter
         public let sort: SongSort
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            guard lhs.query == rhs.query, lhs.filter == rhs.filter, lhs.sort == rhs.sort else { return false }
+            if lhs.songs.isTriviallyIdentical(to: rhs.songs) { return true }
+            // Equal snapshots can still deliver future artwork updates through different handles.
+            return lhs.songs.elementsEqual(rhs.songs) { $0.artworkIdentity == $1.artworkIdentity && $0 == $1 }
+        }
 
         public func calculate() -> Projection {
             finish(SongsListView.computeGroupedIndices(entries: entries, query: query, filter: filter, sort: sort))
@@ -386,7 +391,7 @@ public struct AlbumsGridView: View {
     @State private var sort = AlbumSort.artist
     @State private var layout = LibraryLayout.grid
     @State private var projection = AsyncListProjection<ProjectionInput, [LibraryShelfItem]> { old, new in
-        old.albums.elementsEqual(new.albums) { $0.$artwork === $1.$artwork }
+        old == new && old.albums.elementsEqual(new.albums) { $0.$artwork === $1.$artwork }
     }
     @Environment(\.collectionMenuActions) private var collectionActions
     @Environment(\.openLibraryRoute) private var openLibraryRoute
