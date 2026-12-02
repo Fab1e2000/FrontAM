@@ -50,7 +50,7 @@ public enum FrontAMArtworkSize {
         func image(for size: ImageSourceThumbnail.Size, allowingSmaller: Bool) -> UIImage? {
             let required = requiredPixels(for: size)
             if case .target = size, !allowingSmaller { return images[required] }
-            if let size = images.keys.filter({ $0 >= required }).min() { return images[size] }
+            if let size = images.keys.lazy.filter({ $0 >= required }).min() { return images[size] }
             return allowingSmaller ? images.keys.max().flatMap { images[$0] } : nil
         }
     }

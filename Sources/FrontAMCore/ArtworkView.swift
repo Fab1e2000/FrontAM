@@ -267,9 +267,11 @@ private struct LoadedArtworkView: View {
     var body: some View {
         GeometryReader { geometry in
             let pixels = geometry.size.width > 0 ? FrontAMArtworkSize.pixelSize(geometry.size.width * displayScale) : 0
+            let displayed = displayedImage(pixels: pixels)
+            let hasVisibleImage = displayed != nil || hasPreviewImage
             ZStack {
-                if let image = displayedImage(pixels: pixels) {
-                    Image(uiImage: image).resizable().scaledToFill()
+                if let displayed {
+                    Image(uiImage: displayed).resizable().scaledToFill()
                         .transition(.opacity)
                 } else if let initialArtwork {
                     ArtworkView(artwork: initialArtwork, cornerRadius: 0, loadImage: loadImage)
@@ -278,8 +280,7 @@ private struct LoadedArtworkView: View {
                     ArtworkPlaceholderView(kind: currentPlaceholder)
                 }
             }
-            .animation(!reduceMotion && (displayedImage(pixels: pixels) != nil || hasPreviewImage) ? .easeInOut(duration: 0.2) : nil,
-                       value: displayedImage(pixels: pixels) != nil || hasPreviewImage)
+            .animation(!reduceMotion && hasVisibleImage ? .easeInOut(duration: 0.2) : nil, value: hasVisibleImage)
             .task(id: (url?.absoluteString ?? "") + ":" + String(pixels)) {
                 guard let url, pixels > 0 else { return }
                 failedURL = nil
