@@ -305,6 +305,75 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertTrue(environment.songRowPlayback?.isPlaying == true)
     }
 
+    @MainActor func testPlaylistDetailUpdatesOnlyFooterWhenSummaryChanges() async throws {
+        let library = SummaryPlaylistSource()
+        let host = UIHostingController(rootView: PlaylistDetailView(
+            playlistID: library.item.id, library: library, songs: library.tracks,
+            loadsOnlineDetailOnAppearance: false))
+        let window = UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 393, height: 1_000)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func findCollection(in view: UIView) -> UICollectionView? {
+            (view as? UICollectionView) ?? view.subviews.lazy.compactMap { findCollection(in: $0) }.first
+        }
+
+        func waitFor<Value>(_ message: String, _ condition: () -> Value?) async throws -> Value {
+            let deadline = ContinuousClock.now + .seconds(2)
+            repeat {
+                window.layoutIfNeeded()
+                host.view.layoutIfNeeded()
+                if let value = condition() { return value }
+                try await Task.sleep(for: .milliseconds(10))
+            } while ContinuousClock.now < deadline
+            return try XCTUnwrap(condition(), message)
+        }
+
+        let firstPath = IndexPath(item: 1, section: 0)
+        let secondPath = IndexPath(item: 2, section: 0)
+        let footerPath = IndexPath(item: 3, section: 0)
+        let collection = try await waitFor("Playlist list is installed") { findCollection(in: host.view) }
+        let first = try await waitFor("First track is visible") { collection.cellForItem(at: firstPath) }
+        let second = try await waitFor("Second track is visible") { collection.cellForItem(at: secondPath) }
+        _ = try await waitFor("Initial footer is visible") { collection.cellForItem(at: footerPath) }
+        let marker = UIListContentConfiguration.cell()
+
+        func markFooter() throws {
+            let footer = try XCTUnwrap(collection.cellForItem(at: footerPath))
+            footer.contentConfiguration = nil
+            footer.contentConfiguration = marker
+        }
+
+        let changes: [(String, () -> Void)] = [
+            ("New server total", { library.onlineTrackCounts[library.item.id] = 4 }),
+            ("Completed pagination", { library.onlineHasMore.removeAll() }),
+            ("New duration in minutes", { library.tracks[0].duration = 120 })
+        ]
+        for (message, change) in changes {
+            try markFooter()
+            change()
+            _ = try await waitFor(message) { () -> UICollectionViewCell? in
+                guard let current = collection.cellForItem(at: footerPath),
+                      let configuration = current.contentConfiguration,
+                      !(configuration is UIListContentConfiguration) else { return nil }
+                return current
+            }
+            XCTAssertEqual(collection.numberOfItems(inSection: 0), 4)
+            XCTAssertTrue(collection.cellForItem(at: firstPath) === first)
+            XCTAssertTrue(collection.cellForItem(at: secondPath) === second)
+        }
+
+        try markFooter()
+        library.tracks[0].isFavorite = true
+        let expected = CollectionTrackUI.songAccessibilityLabel(for: library.tracks[0])
+        _ = try await waitFor("Track reconfigures when favorite status changes") {
+            first.accessibilityLabel == expected ? first : nil
+        }
+        XCTAssertTrue(collection.cellForItem(at: footerPath)?.contentConfiguration is UIListContentConfiguration)
+    }
+
     @MainActor func testOffscreenArtworkAfterFavoriteEditsInvalidatesRowsOnly() {
         var songs = (0..<256).map { index in
             LibrarySongItem(id: String(index), title: "Track \(index)", artist: "Artist", album: "Album",
@@ -341,6 +410,58 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertEqual(listInvalidations.withLock { $0 }, 0)
         XCTAssertEqual(rowInvalidations.withLock { $0 }, 8)
     }
+}
+
+@MainActor @Observable private final class SummaryPlaylistSource: FrontAMPlaylistSource {
+    let item = LibraryPlaylistItem(id: "summary", title: "Summary", artwork: .missing, sourceOwnerID: "owner")
+    var tracks = (1...2).map {
+        LibrarySongItem(id: "track-\($0)", title: "Track \($0)", artist: "Artist", album: "Album",
+                        albumArtist: "Artist", trackNumber: $0, artwork: .missing, duration: 60,
+                        displaySource: .init())
+    }
+    var onlineHasMore: Set<String> = ["summary"]
+    var onlineTrackCounts = ["summary": 3]
+    var playlists: [LibraryPlaylistItem] { [item] }
+    let folders: [PlaylistFolder] = []
+    let placement: [String: String] = [:]
+    let recentMove: FrontAMRecentPlaylistMove? = nil
+    var pendingDeletion: LibraryPlaylistItem?
+    var pendingMove: LibraryPlaylistItem?
+    var pendingEdit: LibraryPlaylistItem?
+    var pendingAddition: FrontAMPendingPlaylistAddition?
+    let onlineErrors: [String: String] = [:]
+    let onlineStatus: String? = nil
+    let isRefreshingOnline = false
+    let loadOnlinePlaylist: (@MainActor (String) async -> Void)? = nil
+    let loadMoreOnlinePlaylist: (@MainActor (String) async -> Void)? = nil
+    let retryOnline: (@MainActor () async -> Void)? = nil
+
+    func isAwaitingInitialOnlineDetail(for item: LibraryPlaylistItem) -> Bool { false }
+    func prepareCompleteCollection(_ id: String) async -> Bool { false }
+    func playlist(_ id: String) -> LibraryPlaylistItem? { id == item.id ? item : nil }
+    func songs(in id: String) -> [LibrarySongItem] { id == item.id ? tracks : [] }
+    func addSongs(_ songs: [LibrarySongItem], to id: String) -> Int { 0 }
+    func displayArtwork(of playlist: LibraryPlaylistItem) -> Artwork { playlist.artwork }
+    func removeSong(_ songID: String, from id: String) {}
+    func savePlaylist(_ id: String, title: String, description: String, showsOnProfile: Bool, artwork: Artwork, songs: [LibrarySongItem]) {}
+    func toggleFavorite(_ id: String) {}
+    func togglePin(_ id: String) {}
+    func folder(_ id: String) -> PlaylistFolder? { nil }
+    func folders(in parentID: String?) -> [PlaylistFolder] { [] }
+    func playlists(in folderID: String?) -> [LibraryPlaylistItem] { playlists }
+    func folderID(of playlistID: String) -> String? { nil }
+    func createPlaylist(named name: String, artwork: Artwork, in folderID: String?) -> LibraryPlaylistItem? { nil }
+    func createFolder(named name: String, in parentID: String?) -> PlaylistFolder { .init(id: name, name: name, parentID: parentID) }
+    func move(playlistID: String, to folderID: String?) {}
+    func move(folderID: String, to parentID: String?) {}
+    func consumeRecentMove(_ move: FrontAMRecentPlaylistMove) -> PlaylistFolder? { nil }
+    func canDelete(_ playlistID: String) -> Bool { false }
+    func canCollectPreview(_ item: LibraryPlaylistItem) -> Bool { false }
+    func canUnsubscribe(_ playlistID: String) -> Bool { false }
+    func deletePlaylist(_ id: String) {}
+    func deleteFolder(_ id: String) {}
+    func renameFolder(_ id: String, to name: String) {}
+    func isDescendant(_ id: String, of ancestorID: String) -> Bool { false }
 }
 
 @MainActor private final class PlayingTrack: FrontAMTrackPlayback {

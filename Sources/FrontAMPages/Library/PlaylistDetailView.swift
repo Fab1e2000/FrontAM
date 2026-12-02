@@ -219,18 +219,21 @@ public struct PlaylistDetailView: View {
                 .padding(.vertical, 8))
             }
         }
-        let summaryFooter: AnyView? = (query.isEmpty && !tracks.isEmpty) ? AnyView(
-            Text(isDownloadedScope
-                 ? pageText("\(tracks.count) 首已下载")
-                 : hasMore ? pageText("\(library.onlineTrackCounts[playlistID] ?? tracks.count)首歌")
-                 : pageText("\(tracks.count)首歌，\(totalDuration(of: tracks) / 60)分钟"))
+        let summary = (query.isEmpty && !tracks.isEmpty)
+            ? (isDownloadedScope
+               ? pageText("\(tracks.count) 首已下载")
+               : hasMore ? pageText("\(library.onlineTrackCounts[playlistID] ?? tracks.count)首歌")
+               : pageText("\(tracks.count)首歌，\(totalDuration(of: tracks) / 60)分钟"))
+            : nil
+        let summaryFooter = summary.map { text in
+            AnyView(Text(text)
                 .font(.subheadline)
                 .foregroundStyle(resolvedSecondaryColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 14)
-                .padding(.bottom, 30)
-        ) : nil
+                .padding(.bottom, 30))
+        }
         var list = NativePlaylistTrackList(
             songs: awaitingDetail ? [] : displayed.tracks,
             title: playlist.title,
@@ -253,6 +256,7 @@ public struct PlaylistDetailView: View {
                     }
                 }),
             pendingPlaybackSongID: pendingPlayback?.songID,
+            footerContentID: summary,
             onPlaySong: { _, index in requestPlayback(at: index, in: playlist, displayed: displayed) },
             onAddMusic: { showsAddMusic = true },
             onReachedEnd: {
