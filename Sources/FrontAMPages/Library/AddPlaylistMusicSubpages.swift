@@ -159,7 +159,8 @@ public struct PickerPlaylistsListView: View {
             let placement = library.placement
             let playlists = library.playlists.filter { placement[$0.id] == folderID }
             let folders = library.folders.filter { $0.parentID == folderID }.map { folder in
-                PlaylistEntry.folder(folder, playlists: library.playlists.filter { placement[$0.id] == folder.id })
+                // Picker folder rows use a fixed icon and load their contents on navigation.
+                PlaylistEntry.folder(folder, playlists: [])
             }
             raw = (folders + playlists.map(PlaylistEntry.playlist)).sorted(by: .type)
         } else {
