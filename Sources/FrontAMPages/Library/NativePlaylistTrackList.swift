@@ -668,7 +668,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                 collectionView.contentOffset.y = topOffset
             }
         }
-        if environmentChanged || isNewAppearance { observePlayback() }
+        if environmentChanged || playbackVisualsChanged || isNewAppearance { observePlayback() }
     }
 
     private var currentPalette: CollectionPagePalette {

@@ -227,6 +227,52 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertEqual(collection.dataSource?.indexTitles?(for: collection), ["A", "B"])
     }
 
+    @MainActor func testTrackMetadataUpdateStopsAndResumesCoveredPlaybackIndicator() throws {
+        var song = LibrarySongItem(id: "current", title: "Current", artist: "Artist", album: "Album",
+                                   albumArtist: "Artist", trackNumber: 1, artwork: .missing, displaySource: .init())
+        let controller = PlaylistTracksController()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 820))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        var environment = EnvironmentValues()
+        environment.songRowPlayback = PlayingTrack()
+        environment.scenePhase = .active
+        let path = IndexPath(item: 0, section: 0)
+
+        func update(indicatorsActive: Bool) {
+            environment.songPlaybackIndicatorsActive = indicatorsActive
+            controller.update(.init(songs: [song], title: "Playlist", showsAddMusicRow: false,
+                                    pageColor: .systemBackground, scheme: .light, onPlaySong: { _, _ in }),
+                              environment: environment)
+            controller.view.layoutIfNeeded()
+        }
+
+        func indicator(in view: UIView) -> SpectrumBarsView? {
+            if let indicator = view as? SpectrumBarsView { return indicator }
+            return view.subviews.lazy.compactMap { indicator(in: $0) }.first
+        }
+
+        update(indicatorsActive: true)
+        let cell = try XCTUnwrap(controller.collectionView.cellForItem(at: path))
+        let spectrum = try XCTUnwrap(indicator(in: cell))
+        XCTAssertTrue(spectrum.hasActiveDisplayLink)
+
+        song.isFavorite = true
+        update(indicatorsActive: false)
+        XCTAssertTrue(controller.collectionView.cellForItem(at: path) === cell)
+        XCTAssertEqual(cell.accessibilityLabel, CollectionTrackUI.songAccessibilityLabel(for: song))
+        XCTAssertFalse(spectrum.hasActiveDisplayLink)
+
+        song.isFavorite = false
+        update(indicatorsActive: true)
+        XCTAssertTrue(controller.collectionView.cellForItem(at: path) === cell)
+        XCTAssertEqual(cell.accessibilityLabel, CollectionTrackUI.songAccessibilityLabel(for: song))
+        XCTAssertTrue(spectrum.hasActiveDisplayLink)
+        XCTAssertTrue(environment.songRowPlayback?.isPlaying == true)
+    }
+
     @MainActor func testOffscreenArtworkAfterFavoriteEditsInvalidatesRowsOnly() {
         var songs = (0..<256).map { index in
             LibrarySongItem(id: String(index), title: "Track \(index)", artist: "Artist", album: "Album",
@@ -263,4 +309,14 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertEqual(listInvalidations.withLock { $0 }, 0)
         XCTAssertEqual(rowInvalidations.withLock { $0 }, 8)
     }
+}
+
+@MainActor private final class PlayingTrack: FrontAMTrackPlayback {
+    let currentSongID: String? = "current"
+    let isPlaying = true
+    let isLoading = false
+    let playbackSourceTitle: String? = nil
+    let playbackSpectrum: (any FrontAMSpectrumSource)? = nil
+
+    func spectrumLevels() -> [Float] { [] }
 }
