@@ -405,19 +405,16 @@ public struct PlaylistsListView: View {
             .libraryRootAccountButton()
             .modifier(PlaylistSearch(query: $query, isEnabled: !entries.isEmpty || !query.isEmpty || !resolved))
             .task(id: input) {
-                let playlistEntries = input.playlistEntries
-                let folderEntries = input.folderEntries
-                let targetFolderID = input.folderID
-                let currentQuery = input.query
-                let currentFilter = input.filter
-                let currentSort = input.sort
                 await projection.computeIfNeeded(
                     for: input,
                     fastPath: Self.fastPath,
-                    background: {
-                        Self.computeProjectedEntries(playlists: playlistEntries, folders: folderEntries,
-                                                     folderID: targetFolderID, query: currentQuery,
-                                                     filter: currentFilter, sort: currentSort)
+                    prepareBackground: {
+                        let playlists = input.playlistEntries, folders = input.folderEntries
+                        let folderID = input.folderID, query = input.query, filter = input.filter, sort = input.sort
+                        return {
+                            Self.computeProjectedEntries(playlists: playlists, folders: folders,
+                                                         folderID: folderID, query: query, filter: filter, sort: sort)
+                        }
                     },
                     finish: input.finish
                 )

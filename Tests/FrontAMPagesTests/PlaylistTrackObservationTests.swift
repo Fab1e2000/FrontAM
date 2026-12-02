@@ -85,6 +85,38 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertEqual(replacement, .init(songs: Array(inputSongs.reversed().reversed()), query: "", filter: .all, sort: .name))
     }
 
+    @MainActor func testOnlyUnresolvedBackgroundProjectionPreparesSortEntries() async {
+        let projection = AsyncListProjection<String, String>(cachingFastPathWith: ==)
+        var prepared: [String] = []
+
+        @MainActor func project(_ input: String) async {
+            await projection.computeIfNeeded(for: input, fastPath: { $0 == "fast" ? "cached fast path" : nil },
+                prepareBackground: {
+                    prepared.append(input)
+                    return { input.uppercased() }
+                }, finish: { $0 })
+        }
+
+        let initial = projection.currentValue(for: "initial", fastPath: { _ in nil },
+                                              synchronousInitial: { _ in "initial result" })
+        XCTAssertEqual(initial, "initial result")
+        await project("initial")
+        XCTAssertEqual(projection.committedOutput, "initial result")
+
+        await project("fast")
+        XCTAssertEqual(projection.committedOutput, "cached fast path")
+
+        await project("background")
+        XCTAssertEqual(projection.committedOutput, "BACKGROUND")
+        await project("background")
+
+        let cancelled = Task { await project("cancelled") }
+        cancelled.cancel()
+        await cancelled.value
+        XCTAssertEqual(projection.committedOutput, "BACKGROUND")
+        XCTAssertEqual(prepared, ["background"])
+    }
+
     @MainActor func testVisibleRowObservesReplacementArtworkHandleWithoutReloadingItsCover() async throws {
         let original = LibrarySongItem(id: "first", title: "First", artist: "", album: "", albumArtist: "",
                                        trackNumber: 1, artwork: .deferred(id: "initial", placeholder: .missing),

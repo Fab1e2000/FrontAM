@@ -213,13 +213,15 @@ public struct SongsListView: View {
         }
 
         @MainActor public func project(using projection: AsyncListProjection<Self, Projection>) async {
-            let entries = entries
-            let query = query, filter = filter, sort = sort
             await projection.computeIfNeeded(
                 for: self,
                 fastPath: SongsListView.fastPath,
-                background: {
-                    SongsListView.computeGroupedIndices(entries: entries, query: query, filter: filter, sort: sort)
+                prepareBackground: {
+                    let entries = entries
+                    let query = query, filter = filter, sort = sort
+                    return {
+                        SongsListView.computeGroupedIndices(entries: entries, query: query, filter: filter, sort: sort)
+                    }
                 },
                 finish: finish
             )
@@ -465,15 +467,15 @@ public struct AlbumsGridView: View {
         .libraryRootAccountButton()
         .librarySearchable(text: $query, prompt: pageText("搜索专辑"))
         .task(id: input) {
-            let entries = input.entries
-            let currentQuery = input.query
-            let currentFilter = input.filter
-            let currentSort = input.sort
             await projection.computeIfNeeded(
                 for: input,
                 fastPath: Self.fastPath,
-                background: {
-                    Self.computeAlbumIndices(entries: entries, query: currentQuery, filter: currentFilter, sort: currentSort)
+                prepareBackground: {
+                    let entries = input.entries
+                    let query = input.query, filter = input.filter, sort = input.sort
+                    return {
+                        Self.computeAlbumIndices(entries: entries, query: query, filter: filter, sort: sort)
+                    }
                 },
                 finish: input.finish
             )

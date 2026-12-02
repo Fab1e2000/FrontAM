@@ -77,6 +77,16 @@ public final class AsyncListProjection<Input: Equatable, Output> {
         background: @escaping @Sendable () -> Intermediate,
         finish: (Intermediate) -> Output
     ) async {
+        await computeIfNeeded(for: input, fastPath: fastPath, prepareBackground: { background }, finish: finish)
+    }
+
+    func computeIfNeeded<Intermediate: Sendable>(
+        for input: Input,
+        fastPath: (Input) -> Output?,
+        prepareBackground: () -> (@Sendable () -> Intermediate),
+        finish: (Intermediate) -> Output
+    ) async {
+        guard !Task.isCancelled else { return }
         if let fast = fastValue(for: input, using: fastPath) {
             guard !Task.isCancelled else { return }
             commit(fast, for: input)
@@ -84,6 +94,7 @@ public final class AsyncListProjection<Input: Equatable, Output> {
         }
 
         await computeIfNeeded(for: input) {
+            let background = prepareBackground()
             let intermediate = await withTaskGroup(of: Intermediate.self) { group in
                 group.addTask { background() }
                 return await group.next()
