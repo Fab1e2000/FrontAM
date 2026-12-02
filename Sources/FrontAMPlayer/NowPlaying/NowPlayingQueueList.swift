@@ -589,31 +589,42 @@ struct NowPlayingQueueList: UIViewRepresentable {
             self.collectionView = collectionView
             initial.headerOffset?.queue = self
             scrollFeedback = UIImpactFeedbackGenerator(style: .soft, view: collectionView)
-            let registration = UICollectionView.CellRegistration<EdgeFadedListCell, Item> {
-                [weak self] cell, _, item in
-                cell.edgeFadeCollectionView = self?.collectionView
-                self?.configure(cell, item: item)
+            // Different UIHostingConfiguration content types need separate reuse pools.
+            func makeRegistration() -> UICollectionView.CellRegistration<EdgeFadedListCell, Item> {
+                UICollectionView.CellRegistration { [weak self] cell, _, item in
+                    cell.edgeFadeCollectionView = self?.collectionView
+                    self?.configure(cell, item: item)
+                }
             }
+            let songHeaderRegistration = makeRegistration()
+            let emptyRegistration = makeRegistration()
+            let trackRegistration = makeRegistration()
+            let historyRegistration = makeRegistration()
             let dataSource = UICollectionViewDiffableDataSource<Section, Item>(
                 collectionView: collectionView
             ) { collectionView, indexPath, item in
-                collectionView.dequeueConfiguredReusableCell(
-                    using: registration,
-                    for: indexPath,
-                    item: item
-                )
-            }
-            let headerRegistration = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
-                elementKind: UICollectionView.elementKindSectionHeader
-            ) { [weak self] header, _, indexPath in
-                if self?.dataSource?.sectionIdentifier(for: indexPath.section) == .history {
-                    self?.configureHistoryHeader(header)
-                } else {
-                    self?.configureHeader(header)
+                let registration = switch item {
+                case .songHeader: songHeaderRegistration
+                case .empty: emptyRegistration
+                case .track: trackRegistration
+                case .history: historyRegistration
                 }
+                return collectionView.dequeueConfiguredReusableCell(using: registration, for: indexPath, item: item)
             }
-            dataSource.supplementaryViewProvider = { collectionView, _, indexPath in
-                collectionView.dequeueConfiguredReusableSupplementary(using: headerRegistration, for: indexPath)
+            let queueHeaderRegistration = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
+                elementKind: UICollectionView.elementKindSectionHeader
+            ) { [weak self] header, _, _ in
+                self?.configureHeader(header)
+            }
+            let historyHeaderRegistration = UICollectionView.SupplementaryRegistration<UICollectionViewListCell>(
+                elementKind: UICollectionView.elementKindSectionHeader
+            ) { [weak self] header, _, _ in
+                self?.configureHistoryHeader(header)
+            }
+            dataSource.supplementaryViewProvider = { [weak self] collectionView, _, indexPath in
+                let registration = self?.dataSource?.sectionIdentifier(for: indexPath.section) == .history
+                    ? historyHeaderRegistration : queueHeaderRegistration
+                return collectionView.dequeueConfiguredReusableSupplementary(using: registration, for: indexPath)
             }
             dataSource.reorderingHandlers.canReorderItem = { item in
                 if case .track = item { true } else { false }
