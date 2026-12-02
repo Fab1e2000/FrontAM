@@ -44,17 +44,26 @@ public struct TrackFilterProjectionResult {
 
     let sourceIndices: [Int]
     let sourcePositions: [PlaylistTrackPosition]
+    let rowPositions: [PlaylistTrackPosition]
     let sourceSongIDs: [String]
 
-    init(input: [LibrarySongItem], indices: [Int], totalDuration: Int) {
-        tracks = indices.map { input[$0] }
+    init(input: [LibrarySongItem], indices: [Int]? = nil, totalDuration: Int) {
         self.totalDuration = totalDuration
-        sourceIndices = indices
-        sourcePositions = PlaylistTrackPosition.positions(for: input)
+        let sourcePositions = PlaylistTrackPosition.positions(for: input)
+        self.sourcePositions = sourcePositions
+        if let indices {
+            tracks = indices.map { input[$0] }
+            sourceIndices = indices
+            rowPositions = indices.map { sourcePositions[$0] }
+        } else {
+            tracks = input
+            sourceIndices = Array(input.indices)
+            rowPositions = sourcePositions
+        }
         sourceSongIDs = input.map(\.id)
     }
 
-    public static var empty: Self { Self(input: [], indices: [], totalDuration: 0) }
+    public static var empty: Self { Self(input: [], totalDuration: 0) }
 }
 
 public enum TrackFilterProjection {
@@ -74,18 +83,17 @@ public enum TrackFilterProjection {
     }
 
     public static func fastPath(_ input: TrackFilterProjectionInput) -> TrackFilterProjectionResult? {
-        if input.followsPlaylistOrder {
-            return TrackFilterProjectionResult(
-                input: input.tracks,
-                indices: Array(input.tracks.indices),
-                totalDuration: input.tracks.reduce(0) { $0 + $1.duration }
-            )
-        }
-        guard input.tracks.count <= fastPathThreshold else { return nil }
+        guard input.followsPlaylistOrder || input.tracks.count <= fastPathThreshold else { return nil }
         return calculateSync(input)
     }
 
     public static func calculateSync(_ input: TrackFilterProjectionInput) -> TrackFilterProjectionResult {
+        if input.followsPlaylistOrder {
+            return TrackFilterProjectionResult(
+                input: input.tracks,
+                totalDuration: input.tracks.reduce(0) { $0 + $1.duration }
+            )
+        }
         let matching = input.tracks.indices.filter { index in
             let song = input.tracks[index]
             return input.query.isEmpty || song.title.localizedStandardContains(input.query)

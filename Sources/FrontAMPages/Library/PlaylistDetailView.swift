@@ -261,7 +261,7 @@ public struct PlaylistDetailView: View {
                 Task { await library.loadMoreOnlinePlaylist?(playlistID) }
             }
         )
-        list.rowPositions = awaitingDetail ? [] : displayed.sourceIndices.map { displayed.sourcePositions[$0] }
+        list.rowPositions = awaitingDetail ? [] : displayed.rowPositions
         list.pendingPlaybackPosition = pendingPlayback.map { .init(songID: $0.songID, occurrence: $0.occurrence) }
         if playlist.canEditTracks && !playlist.isAccountEditable {
             list.removeTrackAtIndex = { index in
@@ -411,7 +411,7 @@ public struct PlaylistDetailView: View {
             finishPlayback(.ready(displayed.tracks, index: index))
             return
         }
-        let position = displayed.sourcePositions[displayed.sourceIndices[index]]
+        let position = displayed.rowPositions[index]
         pendingPlayback = PlaylistTrackSelection(playlistID: playlistID, ownerID: playlist.sourceOwnerID,
                                                 songID: position.songID, query: query, sort: sort,
                                                 occurrence: position.occurrence)
@@ -600,7 +600,7 @@ public struct PlaylistTrackSelection: Equatable {
             result = loaded
         }
         let key = PlaylistTrackPosition(songID: songID, occurrence: occurrence)
-        guard let index = result.sourceIndices.firstIndex(where: { result.sourcePositions[$0] == key }) else {
+        guard let index = result.rowPositions.firstIndex(of: key) else {
             return .failed(pageText("歌曲已不在当前播放列表，请重试"))
         }
         return .ready(result.tracks, index: index)

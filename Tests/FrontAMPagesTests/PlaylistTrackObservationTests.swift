@@ -113,6 +113,46 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertEqual(reads.first, result.ordered.map(\.id))
     }
 
+    @MainActor func testPlaylistProjectionReusesRowPositionsAndRetainsFilteredOccurrences() {
+        let songs = [
+            ("repeated", "Hidden"),
+            ("repeated", "Target B"),
+            ("other", "Target A"),
+            ("repeated", "Target C"),
+        ].map { id, title in
+            LibrarySongItem(id: id, title: title, artist: "", album: "", albumArtist: "",
+                            trackNumber: 0, artwork: .missing, displaySource: .init())
+        }
+        let result = TrackFilterProjectionInput(tracks: songs, query: "Target", sort: .title).calculate()
+        let reads = (0..<8).map { _ in result.rowPositions }
+        let buffers = withExtendedLifetime(reads) {
+            Set(reads.map { positions in positions.withUnsafeBufferPointer { UInt(bitPattern: $0.baseAddress) } })
+        }
+
+        XCTAssertEqual(buffers.count, 1)
+        XCTAssertEqual(result.rowPositions, [
+            .init(songID: "other", occurrence: 0),
+            .init(songID: "repeated", occurrence: 1),
+            .init(songID: "repeated", occurrence: 2),
+        ])
+        XCTAssertEqual(result.sourceIndices, [2, 1, 3])
+        XCTAssertEqual(result.sourceSongIDs, songs.map(\.id))
+        XCTAssertEqual(result.sourcePositions, [
+            .init(songID: "repeated", occurrence: 0),
+            .init(songID: "repeated", occurrence: 1),
+            .init(songID: "other", occurrence: 0),
+            .init(songID: "repeated", occurrence: 2),
+        ])
+
+        let ordered = TrackFilterProjectionInput(tracks: songs, query: "").calculate()
+        XCTAssertEqual(ordered.rowPositions, ordered.sourcePositions)
+        ordered.sourcePositions.withUnsafeBufferPointer { source in
+            ordered.rowPositions.withUnsafeBufferPointer { rows in
+                XCTAssertEqual(source.baseAddress, rows.baseAddress)
+            }
+        }
+    }
+
     @MainActor func testOffscreenArtworkAfterFavoriteEditsInvalidatesRowsOnly() {
         var songs = (0..<256).map { index in
             LibrarySongItem(id: String(index), title: "Track \(index)", artist: "Artist", album: "Album",
