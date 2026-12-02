@@ -13,9 +13,10 @@ public struct PickerArtistsListView: View {
     }
 
     public var body: some View {
+        let matches = filtered
         List {
             Section {
-                ForEach(filtered) { artist in
+                ForEach(matches) { artist in
                     NavigationLink(value: MusicPickerRoute.artist(id: artist.id, name: artist.name)) {
                         HStack(spacing: 14) {
                             ArtistAvatar(artwork: artist.artwork)
@@ -44,7 +45,7 @@ public struct PickerArtistsListView: View {
         .scrollContentBackground(.hidden)
         .background(Color(.systemBackground))
         .overlay {
-            if filtered.isEmpty {
+            if matches.isEmpty {
                 ContentUnavailableView(query.isEmpty ? pageText("暂无艺人") : pageText("没有找到结果"), systemImage: query.isEmpty ? "music.microphone" : "magnifyingglass")
             }
         }
@@ -68,9 +69,10 @@ public struct PickerAlbumsListView: View {
     }
 
     public var body: some View {
+        let matches = filtered
         List {
             Section {
-                ForEach(filtered) { album in
+                ForEach(matches) { album in
                     NavigationLink(value: MusicPickerRoute.album(id: album.id, title: album.title, subtitle: album.subtitle, downloadedOnly: downloadedOnly)) {
                         PickerCollectionRowLabel(
                             artwork: album.artwork,
@@ -88,7 +90,7 @@ public struct PickerAlbumsListView: View {
         .scrollContentBackground(.hidden)
         .background(Color(.systemBackground))
         .overlay {
-            if filtered.isEmpty {
+            if matches.isEmpty {
                 ContentUnavailableView(query.isEmpty ? pageText("暂无\(emptyNoun)") : pageText("没有找到结果"), systemImage: query.isEmpty ? "square.stack" : "magnifyingglass")
             }
         }
@@ -108,14 +110,17 @@ public struct PickerSongsListView: View {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return songs }
         return songs.filter { song in
-            [song.title, song.artist, song.album].contains { $0.localizedStandardContains(term) }
+            song.title.localizedStandardContains(term)
+                || song.artist.localizedStandardContains(term)
+                || song.album.localizedStandardContains(term)
         }
     }
 
     public var body: some View {
+        let matches = filtered
         List {
             Section {
-                ForEach(filtered) { song in
+                ForEach(matches) { song in
                     MusicPickerSongRow(
                         song: song,
                         selected: isSelected(song.id),
@@ -133,7 +138,7 @@ public struct PickerSongsListView: View {
         .scrollContentBackground(.hidden)
         .background(Color(.systemBackground))
         .overlay {
-            if filtered.isEmpty {
+            if matches.isEmpty {
                 ContentUnavailableView(query.isEmpty ? pageText("暂无歌曲") : pageText("没有找到结果"), systemImage: query.isEmpty ? "music.note" : "magnifyingglass")
             }
         }
@@ -166,9 +171,10 @@ public struct PickerPlaylistsListView: View {
     }
 
     public var body: some View {
+        let matches = entries
         List {
             Section {
-                ForEach(entries) { entry in
+                ForEach(matches) { entry in
                     switch entry {
                     case .folder(let folder, _):
                         NavigationLink(value: MusicPickerRoute.playlistFolder(id: folder.id, title: folder.name)) {
@@ -211,7 +217,7 @@ public struct PickerPlaylistsListView: View {
         .scrollContentBackground(.hidden)
         .background(Color(.systemBackground))
         .overlay {
-            if entries.isEmpty {
+            if matches.isEmpty {
                 ContentUnavailableView(query.isEmpty ? pageText("暂无播放列表") : pageText("没有找到结果"), systemImage: query.isEmpty ? "music.note.list" : "magnifyingglass")
             }
         }
@@ -237,9 +243,10 @@ public struct PickerRecentlyAddedListView: View {
     }
 
     public var body: some View {
+        let matches = filtered
         List {
             Section {
-                ForEach(filtered) { item in
+                ForEach(matches) { item in
                     if let songID = item.songID, let song = source.songByID(songID) {
                         MusicPickerSongRow(
                             song: song,
@@ -279,7 +286,7 @@ public struct PickerRecentlyAddedListView: View {
         .scrollContentBackground(.hidden)
         .background(Color(.systemBackground))
         .overlay {
-            if filtered.isEmpty {
+            if matches.isEmpty {
                 ContentUnavailableView(query.isEmpty ? pageText("暂无最近添加") : pageText("没有找到结果"), systemImage: query.isEmpty ? "clock" : "magnifyingglass")
             }
         }

@@ -373,7 +373,9 @@ public struct AddPlaylistMusicView: View {
     private func matching(_ entries: [LibrarySongItem], term: String) -> [LibrarySongItem] {
         guard !term.isEmpty else { return entries }
         return entries.filter { song in
-            [song.title, song.artist, song.album].contains { $0.localizedStandardContains(term) }
+            song.title.localizedStandardContains(term)
+                || song.artist.localizedStandardContains(term)
+                || song.album.localizedStandardContains(term)
         }
     }
 
