@@ -19,6 +19,10 @@ public struct TrackFilterProjectionInput: Equatable {
         self.sort = sort
     }
 
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.query == rhs.query && lhs.sort == rhs.sort && lhs.tracks.matchesTrackProjection(rhs.tracks)
+    }
+
     public func calculate() -> TrackFilterProjectionResult {
         TrackFilterProjection.calculateSync(self)
     }

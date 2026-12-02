@@ -124,6 +124,14 @@ public struct LibrarySongItem: Identifiable, Equatable {
     }
 }
 
+extension Array where Element == LibrarySongItem {
+    func matchesTrackProjection(_ other: Self) -> Bool {
+        if isTriviallyIdentical(to: other) { return true }
+        // Equal snapshots can still deliver future artwork updates through different handles.
+        return elementsEqual(other) { $0.artworkIdentity == $1.artworkIdentity && $0 == $1 }
+    }
+}
+
 extension LibrarySongItem {
     public func replacingArtwork(from value: Self) -> Self {
         var result = self
@@ -202,10 +210,8 @@ public struct SongsListView: View {
         public let sort: SongSort
 
         public static func == (lhs: Self, rhs: Self) -> Bool {
-            guard lhs.query == rhs.query, lhs.filter == rhs.filter, lhs.sort == rhs.sort else { return false }
-            if lhs.songs.isTriviallyIdentical(to: rhs.songs) { return true }
-            // Equal snapshots can still deliver future artwork updates through different handles.
-            return lhs.songs.elementsEqual(rhs.songs) { $0.artworkIdentity == $1.artworkIdentity && $0 == $1 }
+            lhs.query == rhs.query && lhs.filter == rhs.filter && lhs.sort == rhs.sort
+                && lhs.songs.matchesTrackProjection(rhs.songs)
         }
 
         public func calculate() -> Projection {

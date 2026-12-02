@@ -176,6 +176,56 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertEqual(reads.first, result.ordered.map(\.id))
     }
 
+    @MainActor func testPlaylistOrderProjectionUsesReplacementArtworkHandle() throws {
+        let original = LibrarySongItem(id: "song", title: "Track", artist: "Artist", album: "Album",
+                                       albumArtist: "Artist", trackNumber: 1, artwork: .missing,
+                                       displaySource: .init())
+        var replacement = original
+        replacement.artwork = .missing
+        XCTAssertEqual(replacement, original)
+
+        let projection = LibraryListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
+        let initial = TrackFilterProjectionInput(tracks: [original], query: "")
+        let first = projection.value(for: initial, calculate: initial.calculate)
+        let input = TrackFilterProjectionInput(tracks: [replacement], query: "")
+        let current = projection.value(for: input, calculate: input.calculate)
+        XCTAssertEqual(current.rowPositions, first.rowPositions)
+        let row = try XCTUnwrap(current.tracks.first)
+
+        var updated = replacement
+        updated.artwork = .file(URL(fileURLWithPath: "/covers/playlist.jpg"))
+        replacement.publishArtwork(from: updated)
+        XCTAssertEqual(row.artwork, updated.artwork)
+        XCTAssertEqual(first.tracks.first?.artwork, .missing)
+    }
+
+    @MainActor func testLargePlaylistFilterProjectionUsesReplacementArtworkHandle() async throws {
+        let tracks = (0...TrackFilterProjection.fastPathThreshold).map { index in
+            LibrarySongItem(id: String(index), title: index == 0 ? "Target" : "Other", artist: "Artist",
+                            album: "Album", albumArtist: "Artist", trackNumber: index + 1,
+                            artwork: .missing, displaySource: .init())
+        }
+        var replacements = tracks
+        replacements[0].artwork = .missing
+        XCTAssertEqual(replacements, tracks)
+
+        let projection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
+        let initial = TrackFilterProjectionInput(tracks: tracks, query: "Target", sort: .title)
+        await TrackFilterProjection.update(projection, for: initial)
+        let first = try XCTUnwrap(projection.resolvedValue(for: initial))
+        let input = TrackFilterProjectionInput(tracks: replacements, query: "Target", sort: .title)
+        await TrackFilterProjection.update(projection, for: input)
+        let current = try XCTUnwrap(projection.resolvedValue(for: input))
+        XCTAssertEqual(current.rowPositions, first.rowPositions)
+        let row = try XCTUnwrap(current.tracks.first)
+
+        var updated = replacements[0]
+        updated.artwork = .file(URL(fileURLWithPath: "/covers/filtered-playlist.jpg"))
+        replacements[0].publishArtwork(from: updated)
+        XCTAssertEqual(row.artwork, updated.artwork)
+        XCTAssertEqual(first.tracks.first?.artwork, .missing)
+    }
+
     @MainActor func testPlaylistProjectionReusesRowPositionsAndRetainsFilteredOccurrences() {
         let songs = [
             ("repeated", "Hidden"),
