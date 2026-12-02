@@ -3,8 +3,8 @@ import XCTest
 import AVFoundation
 @testable import FrontAMPlayer
 
-@MainActor final class NowPlayingResourceTests: XCTestCase {
-    func testBluetoothIdentificationRequiresOneBluetoothOutput() {
+final class NowPlayingResourceTests: XCTestCase {
+    @MainActor func testBluetoothIdentificationRequiresOneBluetoothOutput() {
         for port: AVAudioSession.Port in [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE] {
             XCTAssertTrue(ReferenceAudioOutput(outputs: [(port, "Headphones")]).isSingleBluetoothOutput)
             XCTAssertFalse(ReferenceAudioOutput(outputs: [(port, "Headphones"), (.airPlay, "AirPlay")]).isSingleBluetoothOutput)
@@ -13,7 +13,7 @@ import AVFoundation
         XCTAssertFalse(ReferenceAudioOutput(outputs: []).isSingleBluetoothOutput)
     }
 
-    func testReopeningPreservesLoadedLyricsUntilTheirRevisionChanges() async {
+    @MainActor func testReopeningPreservesLoadedLyricsUntilTheirRevisionChanges() async {
         let model = NowPlayingLyricsModel()
         var loads = 0
         let library = PlayerLyricsSource(load: { trackID in
@@ -35,38 +35,81 @@ import AVFoundation
         XCTAssertEqual(model.lyrics?.plainText, "track lyrics 2")
     }
 
-    func testBackdropSharesInFlightSourceAndSurvivesCancellationOfOneWaiter() async {
+    @MainActor func testBackdropSharesInFlightSourceAndSurvivesCancellationOfOneWaiter() async {
         let cache = NowPlayingBackdropCache()
         let url = URL(fileURLWithPath: "/test-cover")
-        let size = CGSize(width: 16, height: 16)
-        let image = UIGraphicsImageRenderer(size: size).image { renderer in
-            UIColor.systemOrange.setFill()
-            renderer.fill(CGRect(origin: .zero, size: size))
-        }
+        let started = expectation(description: "Shared artwork request started")
+        let joined = expectation(description: "Second waiter joined the request")
+        let cancelled = expectation(description: "First waiter returned while the artwork request was suspended")
         var receiveImage: CheckedContinuation<UIImage, Never>?
         let first = Task {
-            await cache.prepare(for: url) {
-                await withCheckedContinuation { receiveImage = $0 }
+            let result = await cache.prepare(for: url) {
+                await withCheckedContinuation {
+                    receiveImage = $0
+                    started.fulfill()
+                }
             }
+            cancelled.fulfill()
+            return result
         }
-        while receiveImage == nil { await Task.yield() }
+        await fulfillment(of: [started], timeout: 3)
 
-        var secondStarted = false
         let second = Task {
-            secondStarted = true
+            joined.fulfill()
             return await cache.prepare(for: url) {
                 XCTFail("Both requests must reuse the already running load")
                 return nil
             }
         }
-        while !secondStarted { await Task.yield() }
+        await fulfillment(of: [joined], timeout: 3)
         first.cancel()
-        receiveImage?.resume(returning: image)
+        await fulfillment(of: [cancelled], timeout: 3)
+        receiveImage?.resume(returning: cover(.systemOrange))
 
         let firstPalette = await first.value
         let secondPalette = await second.value
         XCTAssertNil(firstPalette)
         XCTAssertNotNil(secondPalette)
         XCTAssertEqual(cache.cached(for: url), secondPalette)
+    }
+
+    @MainActor func testBackdropInvalidationReleasesWaiterAndDiscardsLateArtwork() async {
+        let cache = NowPlayingBackdropCache()
+        let url = URL(fileURLWithPath: "/test-cover")
+        let started = expectation(description: "Old artwork request started")
+        let invalidated = expectation(description: "Old waiter returned while its artwork provider was suspended")
+        let returned = expectation(description: "Old artwork provider returned")
+        var receiveImage: CheckedContinuation<UIImage, Never>?
+        let first = Task {
+            let result = await cache.prepare(for: url) {
+                let image = await withCheckedContinuation {
+                    receiveImage = $0
+                    started.fulfill()
+                }
+                returned.fulfill()
+                return image
+            }
+            invalidated.fulfill()
+            return result
+        }
+        await fulfillment(of: [started], timeout: 3)
+        cache.removeCached(for: url)
+        await fulfillment(of: [invalidated], timeout: 3)
+
+        let replacement = await cache.prepare(cover(.systemBlue), for: url)
+        receiveImage?.resume(returning: cover(.systemOrange))
+        await fulfillment(of: [returned], timeout: 3)
+        let stale = await first.value
+        XCTAssertNil(stale)
+        XCTAssertNotNil(replacement)
+        XCTAssertEqual(cache.cached(for: url), replacement)
+    }
+
+    @MainActor private func cover(_ color: UIColor) -> UIImage {
+        let size = CGSize(width: 16, height: 16)
+        return UIGraphicsImageRenderer(size: size).image { renderer in
+            color.setFill()
+            renderer.fill(CGRect(origin: .zero, size: size))
+        }
     }
 }

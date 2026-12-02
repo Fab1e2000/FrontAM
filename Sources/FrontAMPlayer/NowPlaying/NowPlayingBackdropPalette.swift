@@ -310,11 +310,12 @@ struct NowPlayingBackdropPalette: Hashable, Sendable {
     }
 
     private final class Flight {
-        let id = UUID()
-        let task: Task<NowPlayingBackdropPalette?, Never>
-        var waiters: Set<UUID> = []
+        let id: UUID
+        let task: Task<Void, Never>
+        var waiters: [UUID: CheckedContinuation<NowPlayingBackdropPalette?, Never>] = [:]
 
-        init(task: Task<NowPlayingBackdropPalette?, Never>) {
+        init(id: UUID, task: Task<Void, Never>) {
+            self.id = id
             self.task = task
         }
     }
@@ -331,7 +332,9 @@ struct NowPlayingBackdropPalette: Hashable, Sendable {
 
     func removeCached(for url: URL) {
         cache.removeObject(forKey: url as NSURL)
-        flights.removeValue(forKey: url)?.task.cancel()
+        guard let flight = flights.removeValue(forKey: url) else { return }
+        flight.task.cancel()
+        for waiter in flight.waiters.values { waiter.resume(returning: nil) }
     }
 
     func prepare(_ image: UIImage, for url: URL) async -> NowPlayingBackdropPalette? {
@@ -342,44 +345,54 @@ struct NowPlayingBackdropPalette: Hashable, Sendable {
         guard !Task.isCancelled else { return nil }
         if let existing = cached(for: url) { return existing }
 
-        let flight: Flight
-        if let existing = flights[url] {
-            flight = existing
-        } else {
-            let task = Task<NowPlayingBackdropPalette?, Never> {
-                guard !Task.isCancelled, let image = await load(), !Task.isCancelled else { return nil }
-                let analysis = Task.detached(priority: .userInitiated) {
-                    Task.isCancelled ? nil : Self.analyze(image)
-                }
-                return await withTaskCancellationHandler {
-                    await analysis.value
-                } onCancel: {
-                    analysis.cancel()
+        let waiter = UUID()
+        let palette: NowPlayingBackdropPalette? = await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else { continuation.resume(returning: nil); return }
+                if let flight = flights[url] {
+                    flight.waiters[waiter] = continuation
+                } else {
+                    let id = UUID()
+                    let task = Task { [weak self] in
+                        let palette = await Self.loadPalette(using: load)
+                        self?.finish(palette, for: url, flightID: id)
+                    }
+                    let flight = Flight(id: id, task: task)
+                    flight.waiters[waiter] = continuation
+                    flights[url] = flight
                 }
             }
-            flight = Flight(task: task)
-            flights[url] = flight
-        }
-        let waiter = UUID()
-        let flightID = flight.id
-        flight.waiters.insert(waiter)
-        let palette = await withTaskCancellationHandler {
-            await flight.task.value
         } onCancel: {
-            Task { @MainActor in self.release(waiter, for: url, flightID: flightID) }
+            Task { @MainActor [weak self] in self?.cancel(waiter, for: url) }
         }
-        let valid = !Task.isCancelled && flights[url]?.id == flightID
-        if valid, let palette { cache.setObject(Entry(palette), forKey: url as NSURL) }
-        release(waiter, for: url, flightID: flightID)
-        return valid ? palette : nil
+        return Task.isCancelled ? nil : palette
     }
 
-    private func release(_ waiter: UUID, for url: URL, flightID: UUID) {
-        guard let flight = flights[url], flight.id == flightID else { return }
-        flight.waiters.remove(waiter)
+    private func cancel(_ waiter: UUID, for url: URL) {
+        guard let flight = flights[url], let continuation = flight.waiters.removeValue(forKey: waiter) else { return }
         if flight.waiters.isEmpty {
-            flights.removeValue(forKey: url)
+            flights[url] = nil
             flight.task.cancel()
+        }
+        continuation.resume(returning: nil)
+    }
+
+    private func finish(_ palette: NowPlayingBackdropPalette?, for url: URL, flightID: UUID) {
+        guard let flight = flights[url], flight.id == flightID else { return }
+        flights[url] = nil
+        if let palette { cache.setObject(Entry(palette), forKey: url as NSURL) }
+        for waiter in flight.waiters.values { waiter.resume(returning: palette) }
+    }
+
+    private static func loadPalette(using load: @MainActor () async -> UIImage?) async -> NowPlayingBackdropPalette? {
+        guard !Task.isCancelled, let image = await load(), !Task.isCancelled else { return nil }
+        let analysis = Task.detached(priority: .userInitiated) {
+            Task.isCancelled ? nil : Self.analyze(image)
+        }
+        return await withTaskCancellationHandler {
+            await analysis.value
+        } onCancel: {
+            analysis.cancel()
         }
     }
 
