@@ -21,7 +21,7 @@ private struct MenuPresentationWindow: UIViewRepresentable {
         private weak var presentationWindow: UIWindow?
         private static let presentations = NSMapTable<UIWindow, Overrides>.weakToStrongObjects()
 
-        private final class Overrides {
+        @MainActor private final class Overrides {
             let original: UIUserInterfaceStyle
             var entries: [(owner: ObjectIdentifier, style: UIUserInterfaceStyle)] = []
             init(window: UIWindow) { original = window.overrideUserInterfaceStyle }
