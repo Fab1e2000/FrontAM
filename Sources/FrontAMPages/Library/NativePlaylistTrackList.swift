@@ -532,8 +532,9 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         self.model = model
         self.environment = environment
 
-        if songsChanged {
-            let positions = model.rowPositions ?? PlaylistTrackPosition.positions(for: model.songs)
+        let positions = songsChanged ? (model.rowPositions ?? PlaylistTrackPosition.positions(for: model.songs)) : rowPositions
+        let positionsChanged = rowPositions != positions
+        if positionsChanged {
             if rowPositions.count != positions.count { lastReachedEndCount = nil }
             rowPositions = positions
             indexByID = Dictionary(uniqueKeysWithValues: positions.enumerated().map { ($0.element, $0.offset) })
@@ -587,28 +588,31 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         }
 
         let previous = source.snapshot()
-        let oldIDs = previous.itemIdentifiers
-        var snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
-        snapshot.appendSections([.main])
-        var items: [Item] = model.header == nil ? [] : [.header]
-        if model.banner != nil { items.append(.banner) }
-        if model.indexedSections == nil { items.append(contentsOf: ids.map(Item.song)) }
-        if model.showsAddMusicRow { items.append(.addMusic) }
-        if model.footer != nil { items.append(.footer) }
-        snapshot.appendItems(items)
-        let rowsBySongID = Dictionary(grouping: model.indexedSections == nil ? [] : ids, by: \.songID)
-        var groupedIDs: Set<String> = []
-        for group in model.indexedSections ?? [] {
-            let songs = group.songIDs.filter { groupedIDs.insert($0).inserted }.flatMap { rowsBySongID[$0] ?? [] }
-            guard !songs.isEmpty else { continue }
-            let section = Section.indexed(group.title)
-            snapshot.appendSections([section])
-            snapshot.appendItems([.sectionHeading(group.title)] + songs.map(Item.song), toSection: section)
+        let rebuildsSnapshot = structureChanged || positionsChanged || previous.numberOfSections == 0
+        var snapshot = previous
+        if rebuildsSnapshot {
+            snapshot = NSDiffableDataSourceSnapshot<Section, Item>()
+            snapshot.appendSections([.main])
+            var items: [Item] = model.header == nil ? [] : [.header]
+            if model.banner != nil { items.append(.banner) }
+            if model.indexedSections == nil { items.append(contentsOf: ids.map(Item.song)) }
+            if model.showsAddMusicRow { items.append(.addMusic) }
+            if model.footer != nil { items.append(.footer) }
+            snapshot.appendItems(items)
+            let rowsBySongID = Dictionary(grouping: model.indexedSections == nil ? [] : ids, by: \.songID)
+            var groupedIDs: Set<String> = []
+            for group in model.indexedSections ?? [] {
+                let songs = group.songIDs.filter { groupedIDs.insert($0).inserted }.flatMap { rowsBySongID[$0] ?? [] }
+                guard !songs.isEmpty else { continue }
+                let section = Section.indexed(group.title)
+                snapshot.appendSections([section])
+                snapshot.appendItems([.sectionHeading(group.title)] + songs.map(Item.song), toSection: section)
+            }
         }
 
         var reconfigured: [Item] = []
-        let isNewAppearance = oldIDs.isEmpty
-        let reloadsFooter = footerContentChanged && oldIDs.contains(.footer) && model.footer != nil
+        let isNewAppearance = previous.numberOfItems == 0
+        let reloadsFooter = footerContentChanged && previous.indexOfItem(.footer) != nil && model.footer != nil
         if !isNewAppearance {
             if structureChanged || globalAppearanceChanged || albumTitleChanged {
                 if model.header != nil && previousHeader { reconfigured.append(.header) }
@@ -634,13 +638,15 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                 }
             }
         }
-        let snapshotChanged = sectionsChanged || oldIDs != snapshot.itemIdentifiers
+        let snapshotChanged = sectionsChanged || (rebuildsSnapshot && previous.itemIdentifiers != snapshot.itemIdentifiers)
         guard snapshotChanged || !reconfigured.isEmpty || reloadsFooter else {
             if environmentChanged || playbackVisualsChanged || isNewAppearance { observePlayback() }
             return
         }
-        let present = Set(snapshot.itemIdentifiers)
-        snapshot.reconfigureItems(reconfigured.filter { present.contains($0) })
+        if !reconfigured.isEmpty {
+            let present = Set(snapshot.itemIdentifiers)
+            snapshot.reconfigureItems(reconfigured.filter { present.contains($0) })
+        }
         if reloadsFooter { snapshot.reloadItems([.footer]) }
         let isSmallShrink = !isNewAppearance
             && ids.count < previousIndices.count

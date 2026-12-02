@@ -184,6 +184,49 @@ final class PlaylistTrackObservationTests: XCTestCase {
         }
     }
 
+    @MainActor func testTrackMetadataUpdatePreservesCellsAndDuplicateSelectionAcrossSections() throws {
+        var songs = [("a", "First"), ("b", "Other"), ("a", "Duplicate")].map { id, title in
+            LibrarySongItem(id: id, title: title, artist: "Artist", album: "", albumArtist: "",
+                            trackNumber: 0, artwork: .missing, displaySource: .init())
+        }
+        let controller = PlaylistTracksController()
+        var selections: [Int] = []
+        func update(sections: [NativeTrackSection]? = nil) {
+            controller.update(.init(songs: songs, title: "Playlist", showsAddMusicRow: false,
+                                    pageColor: .systemBackground, scheme: .light, indexedSections: sections,
+                                    onPlaySong: { _, index in selections.append(index) }),
+                              environment: EnvironmentValues())
+            controller.view.frame = CGRect(x: 0, y: 0, width: 393, height: 820)
+            controller.view.layoutIfNeeded()
+        }
+
+        update()
+        let collection = try XCTUnwrap(controller.collectionView)
+        let path = IndexPath(item: 2, section: 0)
+        let original = try XCTUnwrap(collection.cellForItem(at: path))
+        songs[2].isFavorite = true
+        update()
+        XCTAssertTrue(collection.cellForItem(at: path) === original)
+        XCTAssertEqual(original.accessibilityLabel, CollectionTrackUI.songAccessibilityLabel(for: songs[2]))
+        controller.collectionView(collection, didSelectItemAt: path)
+
+        let sections = [NativeTrackSection(title: "A", songIDs: ["a"]), .init(title: "B", songIDs: ["b"])]
+        update(sections: sections)
+        let indexedPath = IndexPath(item: 2, section: 1)
+        let indexed = try XCTUnwrap(collection.cellForItem(at: indexedPath))
+        songs[2].isFavorite = false
+        update(sections: sections)
+        XCTAssertTrue(collection.cellForItem(at: indexedPath) === indexed)
+        XCTAssertEqual(indexed.accessibilityLabel, CollectionTrackUI.songAccessibilityLabel(for: songs[2]))
+        controller.collectionView(collection, didSelectItemAt: indexedPath)
+
+        songs.swapAt(1, 2)
+        update(sections: sections)
+        controller.collectionView(collection, didSelectItemAt: indexedPath)
+        XCTAssertEqual(selections, [2, 2, 1])
+        XCTAssertEqual(collection.dataSource?.indexTitles?(for: collection), ["A", "B"])
+    }
+
     @MainActor func testOffscreenArtworkAfterFavoriteEditsInvalidatesRowsOnly() {
         var songs = (0..<256).map { index in
             LibrarySongItem(id: String(index), title: "Track \(index)", artist: "Artist", album: "Album",
