@@ -172,6 +172,15 @@ struct NowPlayingLyricsPage: View {
         .allowsHitTesting(contentReady)
         .accessibilityHidden(!contentReady)
         .transaction(value: contentReady) { $0.animation = nil; $0.disablesAnimations = true }
+        .overlay {
+            // Controls stay hidden while the next track loads, so the placeholder still has to reveal them.
+            if isInterfaceHidden, lyrics == nil, errorMessage == nil {
+                Color.clear
+                    .contentShape(.rect)
+                    .onTapGesture { onInterfaceInteraction?() }
+                    .accessibilityHidden(true)
+            }
+        }
         .task(id: NowPlayingLyricsLoadingRequest(trackID: song.id, isLoading: lyrics == nil && errorMessage == nil,
                                                 isActive: isActive)) {
             guard isActive, lyrics == nil, errorMessage == nil else {

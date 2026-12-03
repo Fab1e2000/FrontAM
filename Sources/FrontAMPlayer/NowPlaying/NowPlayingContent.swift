@@ -18,6 +18,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @State private var showsLyricsControls = true
     @State private var appleMusicControlsActivityGeneration = 0
     @State private var lyricsControlTouchCount = 0
+    @State private var touchesControls = false
     @State private var queueHeaderOffset = QueueHeaderOffset()
     @State private var geometryState: NowPlayingGeometry
     @State private var artworkPageFrame = CGRect.zero
@@ -97,7 +98,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     controlsVisible: showsLyricsControls,
                     active: visualsActive,
                     voiceOver: accessibilityVoiceOverEnabled,
-                    touching: lyricsControlTouchCount > 0,
+                    touching: lyricsControlTouchCount > 0 || touchesControls,
                     transitioning: pageChange != nil,
                     generation: appleMusicControlsActivityGeneration,
                     onAutoHide: { setAppleMusicLyricsControlsVisible(false) }
@@ -147,7 +148,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             guard page == .lyrics else { return }
             if availability == .empty {
                 selectPage(.artwork)
-            } else if availability != .available {
+            } else if availability == .failed {
                 showsLyricsControls = true
             }
         }
@@ -213,12 +214,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         )
         .modifier(LyricsControlSurfaceHitShield(isActive: !wide && page == .lyrics))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { controlsHeight = $0 }
-        .background {
-            if !wide {
-                LyricsControlsIdleTouchMonitor(isActive: page == .lyrics, onBegan: lyricsControlTouchBegan,
-                                              onEnded: lyricsControlTouchEnded)
-            }
-        }
+        .gesture(LyricsControlsTouchObserver { touchesControls = $0 })
         .allowsHitTesting(!hidesControls)
         .accessibilityHidden(hidesControls)
     }
@@ -642,96 +638,47 @@ private struct LyricsControlsAutoHideObserver: View {
     }
 }
 
-private struct LyricsControlsIdleTouchMonitor: UIViewRepresentable {
-    var isActive: Bool
-    var onBegan: () -> Void
-    var onEnded: () -> Void
+// Observes touches on the controls without ever recognizing, so sliders and buttons keep them.
+private struct LyricsControlsTouchObserver: UIGestureRecognizerRepresentable {
+    let onChange: (Bool) -> Void
 
-    func makeUIView(context: Context) -> IdleTouchAnchor {
-        let view = IdleTouchAnchor()
-        view.isUserInteractionEnabled = false
-        view.isMonitoringEnabled = isActive
-        view.onBegan = onBegan
-        view.onEnded = onEnded
-        return view
+    func makeUIGestureRecognizer(context: Context) -> Recognizer {
+        let recognizer = Recognizer()
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.onChange = onChange
+        return recognizer
     }
 
-    func updateUIView(_ uiView: IdleTouchAnchor, context: Context) {
-        uiView.isMonitoringEnabled = isActive
-        uiView.onBegan = onBegan
-        uiView.onEnded = onEnded
+    func updateUIGestureRecognizer(_ recognizer: Recognizer, context: Context) {
+        recognizer.onChange = onChange
     }
 
-    final class IdleTouchAnchor: UIView, UIGestureRecognizerDelegate {
-        var isMonitoringEnabled = false {
-            didSet { recognizer?.isEnabled = isMonitoringEnabled }
-        }
-        var onBegan: (() -> Void)?
-        var onEnded: (() -> Void)?
-        private var recognizer: IdleTouchRecognizer?
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            if window == nil {
-                if let recognizer { recognizer.view?.removeGestureRecognizer(recognizer) }
-                recognizer = nil
-                return
-            }
-            attachIfNeeded()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            attachIfNeeded()
-        }
-
-        private func attachIfNeeded() {
-            guard recognizer == nil, window != nil else { return }
-            var host: UIView = self
-            while let parent = host.superview, parent !== window {
-                if parent.bounds.height > host.bounds.height + 80 { break }
-                host = parent
-            }
-            guard host !== self else { return }
-            let recognizer = IdleTouchRecognizer()
-            recognizer.isEnabled = isMonitoringEnabled
-            recognizer.cancelsTouchesInView = false
-            recognizer.delaysTouchesBegan = false
-            recognizer.delaysTouchesEnded = false
-            recognizer.delegate = self
-            recognizer.onBegan = { [weak self] in self?.onBegan?() }
-            recognizer.onEnded = { [weak self] in self?.onEnded?() }
-            host.addGestureRecognizer(recognizer)
-            self.recognizer = recognizer
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
-                               shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
-    }
-
-    final class IdleTouchRecognizer: UIGestureRecognizer {
-        var onBegan: (() -> Void)?
-        var onEnded: (() -> Void)?
+    final class Recognizer: UIGestureRecognizer {
+        var onChange: ((Bool) -> Void)?
+        private var activeTouches: Set<UITouch> = []
 
         override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
         override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-            super.touchesBegan(touches, with: event)
-            onBegan?()
-            state = .began
+            if activeTouches.isEmpty { onChange?(true) }
+            activeTouches.formUnion(touches)
         }
 
-        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
-            super.touchesEnded(touches, with: event)
-            onEnded?()
-            state = .ended
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches) }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(touches) }
+
+        private func finish(_ touches: Set<UITouch>) {
+            activeTouches.subtract(touches)
+            if activeTouches.isEmpty { state = .failed }
         }
 
-        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
-            super.touchesCancelled(touches, with: event)
-            onEnded?()
-            state = .cancelled
+        // UIKit resets the recognizer after every touch sequence, including interrupted ones.
+        override func reset() {
+            super.reset()
+            activeTouches.removeAll()
+            onChange?(false)
         }
     }
 }
