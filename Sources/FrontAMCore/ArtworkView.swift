@@ -77,6 +77,10 @@ public struct ArtworkView: View {
     public var hidesLoadingPlaceholder = false
     public var showsBorder = true
     public var isZoomAlignmentTarget = false
+    /// On for photos that should crop to the square slot, such as artist portraits.
+    public var fillsSlot = false
+    /// Reports the size of the drawn cover, which is smaller than the slot on one axis when it isn't square.
+    public var onCoverSize: ((CGSize) -> Void)? = nil
     public var loadImage: (@MainActor (URL, Int) async -> UIImage?)? = nil
     @Environment(\.artworkLoadAction) private var loadArtwork
     @Environment(\.displayScale) private var displayScale
@@ -95,24 +99,26 @@ public struct ArtworkView: View {
         Color.clear
             .aspectRatio(1, contentMode: .fit)
             .overlay { content }
-            .clipShape(.rect(cornerRadius: cornerRadius))
-            .overlay {
-                if showsBorder {
-                    RoundedRectangle(cornerRadius: cornerRadius)
-                        .strokeBorder(.black.opacity(DesignTokens.Artwork.hairlineStrokeOpacity), lineWidth: 1 / displayScale)
-                }
-            }
             .accessibilityHidden(true)
     }
+
+    private var edge: ArtworkEdge { ArtworkEdge(cornerRadius: cornerRadius, showsBorder: showsBorder) }
 
     @ViewBuilder private var content: some View {
         switch artwork {
         case .image(let image):
-            image.resizable().scaledToFill()
+            ArtworkCover(image: image, fillsSlot: fillsSlot, edge: edge, onSize: onCoverSize)
         case .file, .deferred:
-            LoadedArtworkView(artwork: artwork, previewArtwork: previewArtwork, retainsImageAcrossSources: contentID != nil, hidesLoadingPlaceholder: hidesLoadingPlaceholder, provider: loadArtwork.provider,
+            LoadedArtworkView(artwork: artwork, previewArtwork: previewArtwork, retainsImageAcrossSources: contentID != nil, hidesLoadingPlaceholder: hidesLoadingPlaceholder, edge: edge, fillsSlot: fillsSlot, onCoverSize: onCoverSize, provider: loadArtwork.provider,
                                   loadImage: loadImage ?? loadArtwork.provider.load(_:pixels:))
                 .id(contentID)
+        case .favorites, .playlist, .folder, .missing:
+            squareDrawing.modifier(edge)
+        }
+    }
+
+    @ViewBuilder private var squareDrawing: some View {
+        switch artwork {
         case .favorites:
             GeometryReader { proxy in
                 DesignTokens.Colors.favoritesBackground
@@ -145,6 +151,8 @@ public struct ArtworkView: View {
             }
         case .missing:
             placeholder(systemImage: "music.note")
+        case .image, .file, .deferred:
+            EmptyView()
         }
     }
 
@@ -175,7 +183,8 @@ public struct ArtworkView: View {
                 previewArtwork: Artwork? = nil,
                 cornerRadius: CGFloat = DesignTokens.Radius.card,
                 hidesLoadingPlaceholder: Bool = false, showsBorder: Bool = true,
-                isZoomAlignmentTarget: Bool = false,
+                isZoomAlignmentTarget: Bool = false, fillsSlot: Bool = false,
+                onCoverSize: ((CGSize) -> Void)? = nil,
                 loadImage: (@MainActor (URL, Int) async -> UIImage?)? = nil) {
         self.artwork = artwork
         self.contentID = contentID
@@ -184,6 +193,8 @@ public struct ArtworkView: View {
         self.hidesLoadingPlaceholder = hidesLoadingPlaceholder
         self.showsBorder = showsBorder
         self.isZoomAlignmentTarget = isZoomAlignmentTarget
+        self.fillsSlot = fillsSlot
+        self.onCoverSize = onCoverSize
         self.loadImage = loadImage
     }
 }
@@ -203,9 +214,46 @@ private struct ArtworkPlaceholderView: View {
     }
 }
 
+private struct ArtworkEdge: ViewModifier {
+    let cornerRadius: CGFloat
+    let showsBorder: Bool
+    @Environment(\.displayScale) private var displayScale
+
+    func body(content: Content) -> some View {
+        content
+            .clipShape(.rect(cornerRadius: cornerRadius))
+            .overlay {
+                if showsBorder {
+                    RoundedRectangle(cornerRadius: cornerRadius)
+                        .strokeBorder(.black.opacity(DesignTokens.Artwork.hairlineStrokeOpacity), lineWidth: 1 / displayScale)
+                }
+            }
+    }
+}
+
+/// Fitting sizes the view to the image's own ratio, so the corners and border follow the cover.
+private struct ArtworkCover: View {
+    let image: Image
+    let fillsSlot: Bool
+    let edge: ArtworkEdge
+    let onSize: ((CGSize) -> Void)?
+
+    var body: some View {
+        if fillsSlot {
+            Color.clear.overlay { image.resizable().scaledToFill() }.modifier(edge)
+        } else {
+            image.resizable().scaledToFit().modifier(edge)
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { onSize?($0) }
+        }
+    }
+}
+
 private struct LoadedArtworkView: View {
     let artwork: Artwork
     let hidesLoadingPlaceholder: Bool
+    let edge: ArtworkEdge
+    let fillsSlot: Bool
+    let onCoverSize: ((CGSize) -> Void)?
     @State private var failedURL: URL?
     let retainsImageAcrossSources: Bool
     let provider: any FrontAMArtworkProvider
@@ -220,9 +268,12 @@ private struct LoadedArtworkView: View {
     @State private var initialArtwork: Artwork?
 
     init(artwork: Artwork, previewArtwork: Artwork?, retainsImageAcrossSources: Bool, hidesLoadingPlaceholder: Bool,
-         provider: any FrontAMArtworkProvider, loadImage: @escaping @MainActor (URL, Int) async -> UIImage?) {
+         edge: ArtworkEdge, fillsSlot: Bool, onCoverSize: ((CGSize) -> Void)?, provider: any FrontAMArtworkProvider, loadImage: @escaping @MainActor (URL, Int) async -> UIImage?) {
         self.artwork = artwork
         self.hidesLoadingPlaceholder = hidesLoadingPlaceholder
+        self.edge = edge
+        self.fillsSlot = fillsSlot
+        self.onCoverSize = onCoverSize
         self.retainsImageAcrossSources = retainsImageAcrossSources
         self.provider = provider
         self.loadImage = loadImage
@@ -271,15 +322,18 @@ private struct LoadedArtworkView: View {
             let hasVisibleImage = displayed != nil || hasPreviewImage
             ZStack {
                 if let displayed {
-                    Image(uiImage: displayed).resizable().scaledToFill()
+                    ArtworkCover(image: Image(uiImage: displayed), fillsSlot: fillsSlot, edge: edge, onSize: onCoverSize)
                         .transition(.opacity)
                 } else if let initialArtwork {
-                    ArtworkView(artwork: initialArtwork, cornerRadius: 0, loadImage: loadImage)
+                    ArtworkView(artwork: initialArtwork, cornerRadius: edge.cornerRadius, showsBorder: edge.showsBorder,
+                                fillsSlot: fillsSlot, onCoverSize: onCoverSize, loadImage: loadImage)
                         .environment(\.nativeArtworkSurfaceEnabled, false)
                 } else if !hidesLoadingPlaceholder || (url != nil && failedURL == url) {
-                    ArtworkPlaceholderView(kind: currentPlaceholder)
+                    ArtworkPlaceholderView(kind: currentPlaceholder).modifier(edge)
                 }
             }
+            // Centers covers inside the square slot; GeometryReader alone pins them to the top leading corner.
+            .frame(width: geometry.size.width, height: geometry.size.height)
             .animation(!reduceMotion && hasVisibleImage ? .easeInOut(duration: 0.2) : nil, value: hasVisibleImage)
             .task(id: (url?.absoluteString ?? "") + ":" + String(pixels)) {
                 guard let url, pixels > 0 else { return }
@@ -332,15 +386,21 @@ public struct ResourceArtworkView: View {
     public let resource: ArtworkResourceState<Artwork>
     public var contentID: String?
     public var cornerRadius: CGFloat = DesignTokens.Radius.card
+    public var fillsSlot = false
+    public var onCoverSize: ((CGSize) -> Void)? = nil
     public var body: some View {
-        ArtworkView(artwork: resource.value, contentID: contentID, cornerRadius: cornerRadius)
+        ArtworkView(artwork: resource.value, contentID: contentID, cornerRadius: cornerRadius,
+                    fillsSlot: fillsSlot, onCoverSize: onCoverSize)
     }
 
     public init(resource: ArtworkResourceState<Artwork>,
                 contentID: String? = nil,
-                cornerRadius: CGFloat = DesignTokens.Radius.card) {
+                cornerRadius: CGFloat = DesignTokens.Radius.card,
+                fillsSlot: Bool = false, onCoverSize: ((CGSize) -> Void)? = nil) {
         self.resource = resource
         self.contentID = contentID
         self.cornerRadius = cornerRadius
+        self.fillsSlot = fillsSlot
+        self.onCoverSize = onCoverSize
     }
 }

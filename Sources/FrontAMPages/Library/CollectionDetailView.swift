@@ -4,11 +4,12 @@ import SwiftUI
 import UIKit
 
 extension View {
-    func detailCoverShadow(on pageBackground: Color) -> some View {
+    func detailCoverShadow(on pageBackground: Color, coverSize: CGSize? = nil) -> some View {
         background {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover)
                 .fill(pageBackground)
                 .shadow(color: .black.opacity(0.14), radius: 10, y: 2)
+                .frame(width: coverSize?.width, height: coverSize?.height)
         }
     }
 
@@ -196,6 +197,7 @@ public struct CollectionDetailView: View {
 }
 
 private struct CollectionDetailContent: View {
+    @State private var coverSize: CGSize?
     let detail: CollectionDetail
     let awaitingDetail: Bool
     let pageBackground: Color
@@ -428,8 +430,9 @@ private struct CollectionDetailContent: View {
             ArtworkView(artwork: displayedArtwork,
                         contentID: matchingPreview?.contentID ?? detail.route.map { String(describing: $0) },
                         previewArtwork: matchingPreview?.artwork,
-                        cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: detail.kind == .album)
-                .detailCoverShadow(on: pageBackground)
+                        cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: detail.kind == .album,
+                        onCoverSize: { coverSize = $0 })
+                .detailCoverShadow(on: pageBackground, coverSize: coverSize)
         }
     }
 

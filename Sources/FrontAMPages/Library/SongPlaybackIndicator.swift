@@ -40,10 +40,12 @@ public struct PlaylistSongArtwork: View {
     public let song: LibrarySongItem
     public var cornerRadius: CGFloat = DesignTokens.Radius.songRowCover
 
+    @State private var coverSize: CGSize?
+
     public var body: some View {
-        ArtworkView(artwork: song.artwork, cornerRadius: cornerRadius)
+        ArtworkView(artwork: song.artwork, cornerRadius: cornerRadius, onCoverSize: { coverSize = $0 })
             .environment(\.nativeArtworkSurfaceEnabled, false)
-            .songPlaybackOverlay(songID: song.id, cornerRadius: cornerRadius)
+            .songPlaybackOverlay(songID: song.id, cornerRadius: cornerRadius, coverSize: coverSize)
     }
 
     public init(song: LibrarySongItem,
@@ -56,6 +58,7 @@ public struct PlaylistSongArtwork: View {
 private struct SongPlaybackOverlay: ViewModifier {
     let songID: String
     let cornerRadius: CGFloat
+    let coverSize: CGSize?
     @Environment(\.songRowPlayback) private var playback
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.songPlaybackIndicatorsActive) private var indicatorsActive
@@ -79,14 +82,16 @@ private struct SongPlaybackOverlay: ViewModifier {
                         .accessibilityLabel(playback.isPlaying ? pageText("正在播放") : pageText("已暂停"))
                         .accessibilityIdentifier("playlist.playback.\(songID)")
                         .allowsHitTesting(false)
+                        .frame(width: coverSize?.width, height: coverSize?.height)
                 }
             }
     }
 }
 
 extension View {
-    public func songPlaybackOverlay(songID: String, cornerRadius: CGFloat = DesignTokens.Radius.songRowCover) -> some View {
-        modifier(SongPlaybackOverlay(songID: songID, cornerRadius: cornerRadius))
+    public func songPlaybackOverlay(songID: String, cornerRadius: CGFloat = DesignTokens.Radius.songRowCover,
+                                    coverSize: CGSize? = nil) -> some View {
+        modifier(SongPlaybackOverlay(songID: songID, cornerRadius: cornerRadius, coverSize: coverSize))
     }
 }
 

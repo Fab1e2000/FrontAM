@@ -100,7 +100,12 @@ struct ArtworkImage: View {
 
     @ViewBuilder private func content(image: UIImage?) -> some View {
         if let image {
-            Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+            if contentMode == .fill && aspectRatio == 1 {
+                // A square slot shows the whole cover at its own ratio, with the corners on the cover.
+                Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: cornerRadius))
+            } else {
+                Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
+            }
         } else if failed || url == nil {
             ZStack {
                 DizzyPalette.artworkPlaceholder

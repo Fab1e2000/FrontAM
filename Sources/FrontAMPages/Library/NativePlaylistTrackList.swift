@@ -931,6 +931,9 @@ private final class AccessibleTrackTitle: UILabel {
 private final class PlaylistTrackCell: UICollectionViewListCell {
     private let favoriteStar = UIImageView()
     private let artworkContainer = UIView()
+    private let artworkCover = UIView()
+    private var coverWidth: NSLayoutConstraint?
+    private var coverHeight: NSLayoutConstraint?
     private let placeholderView = UIView()
     private let placeholderIcon = UIImageView()
     private let artworkImageView = UIImageView()
@@ -986,14 +989,17 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
         favoriteStar.isHidden = true
         contentView.addSubview(favoriteStar)
 
-        artworkContainer.clipsToBounds = true
-        artworkContainer.layer.borderColor = UIColor.black.withAlphaComponent(0.06).cgColor
         artworkContainer.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(artworkContainer)
 
+        artworkCover.clipsToBounds = true
+        artworkCover.layer.borderColor = UIColor.black.withAlphaComponent(0.06).cgColor
+        artworkCover.translatesAutoresizingMaskIntoConstraints = false
+        artworkContainer.addSubview(artworkCover)
+
         placeholderView.backgroundColor = .secondarySystemFill
         placeholderView.translatesAutoresizingMaskIntoConstraints = false
-        artworkContainer.addSubview(placeholderView)
+        artworkCover.addSubview(placeholderView)
 
         placeholderIcon.tintColor = .tertiaryLabel
         placeholderIcon.contentMode = .scaleAspectFit
@@ -1003,12 +1009,12 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
         artworkImageView.contentMode = .scaleAspectFill
         artworkImageView.clipsToBounds = true
         artworkImageView.translatesAutoresizingMaskIntoConstraints = false
-        artworkContainer.addSubview(artworkImageView)
+        artworkCover.addSubview(artworkImageView)
 
         playbackOverlay.backgroundColor = UIColor.black.withAlphaComponent(0.4)
         playbackOverlay.isHidden = true
         playbackOverlay.translatesAutoresizingMaskIntoConstraints = false
-        artworkContainer.addSubview(playbackOverlay)
+        artworkCover.addSubview(playbackOverlay)
 
         spectrumView.barColor = .white
         spectrumView.translatesAutoresizingMaskIntoConstraints = false
@@ -1052,7 +1058,16 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
         let textTop = textStack.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 4)
         let textBottom = textStack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -4)
 
+        let coverWidth = artworkCover.widthAnchor.constraint(equalToConstant: 48)
+        let coverHeight = artworkCover.heightAnchor.constraint(equalToConstant: 48)
+        self.coverWidth = coverWidth
+        self.coverHeight = coverHeight
+
         NSLayoutConstraint.activate([
+            artworkCover.centerXAnchor.constraint(equalTo: artworkContainer.centerXAnchor),
+            artworkCover.centerYAnchor.constraint(equalTo: artworkContainer.centerYAnchor),
+            coverWidth, coverHeight,
+
             artworkContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
             artworkContainer.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             artworkContainer.widthAnchor.constraint(equalToConstant: 48),
@@ -1064,25 +1079,25 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
             favoriteStar.widthAnchor.constraint(equalToConstant: 10),
             favoriteStar.heightAnchor.constraint(equalToConstant: 12),
 
-            placeholderView.leadingAnchor.constraint(equalTo: artworkContainer.leadingAnchor),
-            placeholderView.trailingAnchor.constraint(equalTo: artworkContainer.trailingAnchor),
-            placeholderView.topAnchor.constraint(equalTo: artworkContainer.topAnchor),
-            placeholderView.bottomAnchor.constraint(equalTo: artworkContainer.bottomAnchor),
+            placeholderView.leadingAnchor.constraint(equalTo: artworkCover.leadingAnchor),
+            placeholderView.trailingAnchor.constraint(equalTo: artworkCover.trailingAnchor),
+            placeholderView.topAnchor.constraint(equalTo: artworkCover.topAnchor),
+            placeholderView.bottomAnchor.constraint(equalTo: artworkCover.bottomAnchor),
 
             placeholderIcon.centerXAnchor.constraint(equalTo: placeholderView.centerXAnchor),
             placeholderIcon.centerYAnchor.constraint(equalTo: placeholderView.centerYAnchor),
             placeholderIcon.widthAnchor.constraint(equalToConstant: 18),
             placeholderIcon.heightAnchor.constraint(equalToConstant: 18),
 
-            artworkImageView.leadingAnchor.constraint(equalTo: artworkContainer.leadingAnchor),
-            artworkImageView.trailingAnchor.constraint(equalTo: artworkContainer.trailingAnchor),
-            artworkImageView.topAnchor.constraint(equalTo: artworkContainer.topAnchor),
-            artworkImageView.bottomAnchor.constraint(equalTo: artworkContainer.bottomAnchor),
+            artworkImageView.leadingAnchor.constraint(equalTo: artworkCover.leadingAnchor),
+            artworkImageView.trailingAnchor.constraint(equalTo: artworkCover.trailingAnchor),
+            artworkImageView.topAnchor.constraint(equalTo: artworkCover.topAnchor),
+            artworkImageView.bottomAnchor.constraint(equalTo: artworkCover.bottomAnchor),
 
-            playbackOverlay.leadingAnchor.constraint(equalTo: artworkContainer.leadingAnchor),
-            playbackOverlay.trailingAnchor.constraint(equalTo: artworkContainer.trailingAnchor),
-            playbackOverlay.topAnchor.constraint(equalTo: artworkContainer.topAnchor),
-            playbackOverlay.bottomAnchor.constraint(equalTo: artworkContainer.bottomAnchor),
+            playbackOverlay.leadingAnchor.constraint(equalTo: artworkCover.leadingAnchor),
+            playbackOverlay.trailingAnchor.constraint(equalTo: artworkCover.trailingAnchor),
+            playbackOverlay.topAnchor.constraint(equalTo: artworkCover.topAnchor),
+            playbackOverlay.bottomAnchor.constraint(equalTo: artworkCover.bottomAnchor),
 
             spectrumView.centerXAnchor.constraint(equalTo: playbackOverlay.centerXAnchor),
             spectrumView.centerYAnchor.constraint(equalTo: playbackOverlay.centerYAnchor),
@@ -1147,8 +1162,8 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
         self.menuProvider = menuProvider
 
         let scale = max(1, traitCollection.displayScale)
-        artworkContainer.layer.cornerRadius = cornerRadius
-        artworkContainer.layer.borderWidth = 1 / scale
+        artworkCover.layer.cornerRadius = cornerRadius
+        artworkCover.layer.borderWidth = 1 / scale
         playbackOverlay.layer.cornerRadius = cornerRadius
 
         let isAccessibility = accessibilityLayout || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
@@ -1332,6 +1347,10 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
             && !UIAccessibility.isReduceMotionEnabled
         artworkImageView.layer.removeAnimation(forKey: "opacity")
         artworkImageView.image = image
+        let size = image?.size ?? CGSize(width: 1, height: 1)
+        let longSide = max(size.width, size.height, 1)
+        coverWidth?.constant = 48 * size.width / longSide
+        coverHeight?.constant = 48 * size.height / longSide
         placeholderView.isHidden = image != nil && !fade
         artworkImageView.alpha = fade ? 0 : 1
         if fade {

@@ -657,7 +657,7 @@ public struct ArtistAvatar: View {
         Group {
             switch current {
             case .portrait(let artwork):
-                ArtworkView(artwork: artwork, cornerRadius: 0, showsBorder: false)
+                ArtworkView(artwork: artwork, cornerRadius: 0, showsBorder: false, fillsSlot: true)
             case .album(let artwork, let backdrop):
                 ArtistAlbumAvatar(artwork: artwork, backdrop: backdrop)
             case .missing:
@@ -695,7 +695,7 @@ private struct ArtistAlbumAvatar: View {
             Circle()
                 .fill(color?.color ?? Color(.secondarySystemFill))
                 .overlay {
-                    ArtworkView(artwork: artwork, cornerRadius: side * 0.06, showsBorder: false)
+                    ArtworkView(artwork: artwork, cornerRadius: side * 0.06, showsBorder: false, fillsSlot: true)
                         .frame(width: side)
                 }
         }

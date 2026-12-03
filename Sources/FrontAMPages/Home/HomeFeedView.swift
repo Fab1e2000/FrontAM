@@ -387,6 +387,7 @@ private struct HomeSongRecommendationRow: View {
     let prepareNavigation: (LibraryNavigationPreview) -> Void
     let play: () -> Void
     @Environment(\.openLibraryRoute) private var openRoute
+    @State private var coverSize: CGSize?
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
         Button {
@@ -399,9 +400,11 @@ private struct HomeSongRecommendationRow: View {
             }
         } label: {
             HStack(spacing: 12) {
-                ArtworkView(artwork: item.artwork, contentID: "\(ownerID ?? "public"):\(item.id)", cornerRadius: DesignTokens.Radius.songRowCover)
+                ArtworkView(artwork: item.artwork, contentID: "\(ownerID ?? "public"):\(item.id)", cornerRadius: DesignTokens.Radius.songRowCover,
+                            onCoverSize: { coverSize = $0 })
                     .environment(\.nativeArtworkSurfaceEnabled, false)
-                    .songPlaybackOverlay(songID: item.playbackSongID ?? item.id, cornerRadius: DesignTokens.Radius.songRowCover)
+                    .songPlaybackOverlay(songID: item.playbackSongID ?? item.id, cornerRadius: DesignTokens.Radius.songRowCover,
+                                         coverSize: coverSize)
                     .frame(width: DesignTokens.Artwork.rowCoverSize, height: DesignTokens.Artwork.rowCoverSize)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.title).font(.subheadline).foregroundStyle(.primary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
@@ -443,7 +446,7 @@ private struct HomeContentCard: View {
                     .frame(width: large ? HomeMetrics.heroWidth : HomeMetrics.artworkSize,
                            height: large ? nil : HomeMetrics.artworkSize)
                     .clipShape(.rect(cornerRadius: large ? DesignTokens.Radius.heroCard : DesignTokens.Radius.card))
-                    .overlay { if !large { RoundedRectangle(cornerRadius: DesignTokens.Radius.card).strokeBorder(.black.opacity(0.10), lineWidth: 1 / displayScale) } }
+                    .overlay { if !large && item.style == .favorites { RoundedRectangle(cornerRadius: DesignTokens.Radius.card).strokeBorder(.black.opacity(0.10), lineWidth: 1 / displayScale) } }
                     .background {
                         if large {
                             RoundedRectangle(cornerRadius: DesignTokens.Radius.heroCard)
@@ -491,7 +494,7 @@ private struct HomeContentCard: View {
                 if large {
                     HomePlaylistArtwork(artwork: item.artwork).id(sourceID)
                 } else {
-                    ArtworkView(artwork: item.artwork, contentID: sourceID, cornerRadius: 0, showsBorder: false)
+                    ArtworkView(artwork: item.artwork, contentID: sourceID, cornerRadius: DesignTokens.Radius.card)
                         .environment(\.nativeArtworkSurfaceEnabled, false)
                 }
             }

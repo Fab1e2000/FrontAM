@@ -8,7 +8,7 @@ public struct NowPlayingBackdropImage: View {
     public var body: some View { BackdropImageSurface(image: image, animated: animated) }
 }
 
-private struct BackdropImageSurface: UIViewRepresentable {
+struct BackdropImageSurface: UIViewRepresentable {
     let image: UIImage
     var animated = true
 
@@ -30,7 +30,8 @@ private struct BackdropImageSurface: UIViewRepresentable {
             clipsToBounds = true
             for imageView in [base, overlay] {
                 imageView.contentMode = .scaleToFill
-                imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                imageView.clipsToBounds = true
+                imageView.layer.cornerCurve = .continuous
                 addSubview(imageView)
             }
             overlay.alpha = 0
@@ -38,8 +39,24 @@ private struct BackdropImageSurface: UIViewRepresentable {
         required init?(coder: NSCoder) { nil }
         override func layoutSubviews() {
             super.layoutSubviews()
-            base.frame = bounds
-            overlay.frame = bounds
+            place(base)
+            place(overlay)
+        }
+
+        /// The bar's slot stays square; a non-square cover sits centered at its own ratio with its own corners.
+        private func place(_ view: UIImageView) {
+            guard let size = view.image?.size, size.width > 0, size.height > 0 else { view.frame = bounds; return }
+            view.frame = Self.fit(size, in: bounds)
+            view.layer.cornerRadius = view.frame.size == bounds.size ? 0 : Self.coverRadius
+        }
+
+        private static let coverRadius: CGFloat = 5
+
+        private static func fit(_ size: CGSize, in slot: CGRect) -> CGRect {
+            let scale = min(slot.width / size.width, slot.height / size.height)
+            let fitted = CGSize(width: size.width * scale, height: size.height * scale)
+            return CGRect(x: slot.midX - fitted.width / 2, y: slot.midY - fitted.height / 2,
+                          width: fitted.width, height: fitted.height)
         }
 
         func setImage(_ image: UIImage, animated: Bool) {
@@ -58,8 +75,13 @@ private struct BackdropImageSurface: UIViewRepresentable {
             base.alpha = 1
             overlay.image = image
             overlay.alpha = 0
+            place(base)
+            place(overlay)
+            // Where shapes differ, the old cover would otherwise stay visible around the new one until the end.
+            let reshapes = base.frame != overlay.frame
             let transition = UIViewPropertyAnimator(duration: 0.6, curve: .easeInOut) {
                 self.overlay.alpha = 1
+                if reshapes { self.base.alpha = 0 }
             }
             transition.addCompletion { [weak self] position in
                 guard let self, position == .end, self.target === image else { return }
@@ -71,15 +93,21 @@ private struct BackdropImageSurface: UIViewRepresentable {
 
         private func currentComposite() -> UIImage? {
             guard let bottom = base.image else { return nil }
-            guard animator != nil, let top = overlay.image else { return bottom }
-            let alpha = CGFloat(overlay.layer.presentation()?.opacity ?? Float(overlay.alpha))
+            guard animator != nil, let top = overlay.image, !bounds.isEmpty else { return bottom }
+            func opacity(_ view: UIView) -> CGFloat {
+                CGFloat(view.layer.presentation()?.opacity ?? Float(view.alpha))
+            }
+            let slot = CGRect(origin: .zero, size: bounds.size)
             let format = UIGraphicsImageRendererFormat()
-            format.scale = 1
-            format.opaque = true
-            return UIGraphicsImageRenderer(size: bottom.size, format: format).image { _ in
-                let rect = CGRect(origin: .zero, size: bottom.size)
-                bottom.draw(in: rect)
-                top.draw(in: rect, blendMode: .normal, alpha: alpha)
+            format.scale = max(1, traitCollection.displayScale)
+            return UIGraphicsImageRenderer(size: slot.size, format: format).image { renderer in
+                for (image, alpha) in [(bottom, opacity(base)), (top, opacity(overlay))] {
+                    let rect = Self.fit(image.size, in: slot)
+                    renderer.cgContext.saveGState()
+                    if rect.size != slot.size { UIBezierPath(roundedRect: rect, cornerRadius: Self.coverRadius).addClip() }
+                    image.draw(in: rect, blendMode: .normal, alpha: alpha)
+                    renderer.cgContext.restoreGState()
+                }
             }
         }
 
@@ -89,6 +117,7 @@ private struct BackdropImageSurface: UIViewRepresentable {
             base.alpha = 1
             overlay.image = nil
             overlay.alpha = 0
+            place(base)
         }
 
         func stop() {

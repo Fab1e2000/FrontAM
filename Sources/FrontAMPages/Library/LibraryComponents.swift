@@ -144,7 +144,8 @@ public struct OpenLibraryRouteAction {
     @MainActor public func callAsFunction(_ item: LibraryShelfItem, sourceProvider: @escaping () -> UIView?) {
         guard let route = item.route else { return }
         var artwork = item.artwork
-        if case .file(let url) = artwork, let image = FrontAMLocalArtworkProvider.shared.cached(url, pixels: 0) {
+        if case .file(let url) = artwork, let image = FrontAMLocalArtworkProvider.shared.cached(url, pixels: 0),
+           image.size.width == image.size.height {
             artwork = .image(Image(uiImage: image))
         }
         let preview = LibraryNavigationPreview(route: route, ownerID: item.sourceOwnerID,

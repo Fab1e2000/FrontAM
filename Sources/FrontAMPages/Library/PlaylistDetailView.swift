@@ -21,6 +21,7 @@ public struct PlaylistDetailView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     public let playlistID: String
+    @State private var coverSize: CGSize?
     @State private var submission = PlaylistSubmission()
     public let library: any FrontAMPlaylistSource
     public let songs: [LibrarySongItem]
@@ -316,7 +317,7 @@ public struct PlaylistDetailView: View {
                 }
             }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
                 .frame(width: Self.coverSize, height: Self.coverSize)
-                .detailCoverShadow(on: pageBackground)
+                .detailCoverShadow(on: pageBackground, coverSize: externalArtwork == nil ? coverSize : nil)
                 .padding(.top, Self.coverTopInset)
                 .padding(.bottom, 22)
                 .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
@@ -400,7 +401,8 @@ public struct PlaylistDetailView: View {
         } else {
             ArtworkView(artwork: visibleArtwork,
                         contentID: preview?.contentID ?? "\(playlist.sourceOwnerID ?? "local"):\(playlistID)",
-                        previewArtwork: preview?.artwork, cornerRadius: DesignTokens.Radius.detailCover)
+                        previewArtwork: preview?.artwork, cornerRadius: DesignTokens.Radius.detailCover,
+                        onCoverSize: { coverSize = $0 })
         }
     }
 
