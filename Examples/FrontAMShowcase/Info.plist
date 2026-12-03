@@ -23,5 +23,7 @@
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Identify the connected headphones to display their device icon.</string>
 </dict>
 </plist>

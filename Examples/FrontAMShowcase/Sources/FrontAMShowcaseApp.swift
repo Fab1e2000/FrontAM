@@ -211,7 +211,7 @@ private struct ShowcaseDestination: View {
             PlaylistsListView(library: library.playlists)
         case .category(.downloaded):
             DownloadedLibraryView(albums: [])
-        case .downloadedCategory:
+        case .downloadedCategory, .downloadedAlbum, .downloadedPlaylist, .downloadedArtist:
             ContentUnavailableView("暂无下载", systemImage: "arrow.down.circle")
         case .album, .libraryArtistAlbum:
             if let item = library.item(for: route) {
