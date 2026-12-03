@@ -12,13 +12,11 @@ struct NowPlayingAudioQualityControl: View {
 
     private struct BadgeIdentity: Hashable {
         let title: String
-        let isLocalFormat: Bool
-        let isLossless: Bool
+        let kind: PlayerAudioQuality.Kind
 
         init(_ quality: PlayerAudioQuality) {
             title = quality.title
-            isLocalFormat = quality.isLocalFormat
-            isLossless = quality.isLossless
+            kind = quality.kind
         }
     }
 
@@ -248,28 +246,13 @@ private struct PlayerQualityInformation: View {
 
     private var details: some View {
         VStack(spacing: 0) {
-            Group {
-                if quality.isLocalFormat {
-                    VStack(spacing: 10) {
-                        Image(systemName: "waveform").font(.system(size: 26, weight: .medium))
-                        Text(quality.title).font(.system(size: 21, weight: .bold, design: .rounded)).tracking(1)
-                    }
-                    .frame(width: 104, height: 100)
-                    .overlay(RoundedRectangle(cornerRadius: 14).stroke(.pink.opacity(0.8), lineWidth: 2))
-                    .foregroundStyle(.pink)
-                } else if quality.isLossless {
-                    PlayerLosslessSymbol()
-                        .stroke(style: StrokeStyle(lineWidth: symbolWidth / 24, lineCap: .round, lineJoin: .round))
-                } else {
-                    Image(systemName: "waveform").resizable().scaledToFit()
-                }
-            }
-            .foregroundStyle(LinearGradient(colors: [.primary.opacity(0.5), Color(red: 1, green: 0.35, blue: 0.43)],
-                                            startPoint: .leading, endPoint: .trailing))
-            .frame(width: quality.isLocalFormat ? 104 : symbolWidth, height: quality.isLocalFormat ? 100 : symbolWidth * 36 / 66)
-            .accessibilityHidden(true)
-            .padding(.top, 43)
-            .padding(.bottom, 39)
+            PlayerQualitySymbol(kind: quality.kind)
+                .fill(LinearGradient(colors: [.primary.opacity(0.5), Color(red: 1, green: 0.35, blue: 0.43)],
+                                     startPoint: .leading, endPoint: .trailing))
+                .frame(width: symbolWidth, height: symbolWidth * 2 / 3)
+                .accessibilityHidden(true)
+                .padding(.top, 39)
+                .padding(.bottom, 35)
 
             VStack(spacing: 4) {
                 Text(quality.title).font(.system(size: titleSize))
@@ -375,22 +358,15 @@ private struct PlayerQualityDialogButton: UIViewRepresentable {
 struct NowPlayingAudioQualityBadge: View {
     let quality: PlayerAudioQuality
     @ScaledMetric(relativeTo: .caption2) private var fontSize = 12
-    @ScaledMetric(relativeTo: .caption2) private var symbolWidth = 14
+    @ScaledMetric(relativeTo: .caption2) private var symbolWidth = 15
     @ScaledMetric(relativeTo: .caption2) private var lineHeight = 18
 
     var body: some View {
         HStack(spacing: 4) {
-            if quality.isLocalFormat {
-                Image(systemName: "waveform")
-                    .font(.system(size: 11))
-                    .contentTransition(.symbolEffect(.replace))
-                    .transition(.opacity)
-            } else if quality.isLossless {
-                PlayerLosslessSymbol()
-                    .stroke(style: StrokeStyle(lineWidth: symbolWidth / 24, lineCap: .round, lineJoin: .round))
-                    .frame(width: symbolWidth, height: symbolWidth * 36 / 66)
-                    .transition(.opacity)
-            }
+            PlayerQualitySymbol(kind: quality.kind)
+                .frame(width: symbolWidth, height: symbolWidth * 2 / 3)
+                .id(quality.kind)
+                .transition(.opacity)
             Text(quality.title)
                 .font(.system(size: fontSize, weight: .medium))
                 .contentTransition(.opacity)
@@ -407,22 +383,36 @@ struct NowPlayingAudioQualityBadge: View {
     }
 }
 
-private struct PlayerLosslessSymbol: Shape {
+/// 声柱图标组，画在 24×16 网格上；音质越高，声柱越多越密。
+private struct PlayerQualitySymbol: Shape {
+    let kind: PlayerAudioQuality.Kind
+
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        for offset in [CGFloat(0), 11, 22] {
-            path.move(to: CGPoint(x: 1 + offset, y: 20))
-            path.addCurve(to: CGPoint(x: 14 + offset, y: 8),
-                          control1: CGPoint(x: 4 + offset, y: -2),
-                          control2: CGPoint(x: 10 + offset, y: -4))
-            path.addCurve(to: CGPoint(x: 29 + offset, y: 34),
-                          control1: CGPoint(x: 19 + offset, y: 20),
-                          control2: CGPoint(x: 21 + offset, y: 38))
-            path.addCurve(to: CGPoint(x: 43 + offset, y: 15),
-                          control1: CGPoint(x: 37 + offset, y: 37),
-                          control2: CGPoint(x: 40 + offset, y: 30))
+        func capsule(_ frame: CGRect) {
+            let radius = min(frame.width, frame.height) / 2
+            path.addRoundedRect(in: frame, cornerSize: CGSize(width: radius, height: radius))
         }
-        return path.applying(CGAffineTransform(scaleX: rect.width / 66, y: rect.height / 36)
-            .translatedBy(x: rect.minX, y: rect.minY))
+        func bars(_ heights: [CGFloat], width: CGFloat, gap: CGFloat, baseline: CGFloat? = nil) {
+            let total = CGFloat(heights.count) * width + CGFloat(heights.count - 1) * gap
+            var x = (24 - total) / 2
+            for value in heights {
+                let height = max(width, value * 14)
+                let y = baseline.map { $0 - height } ?? 8 - height / 2
+                capsule(CGRect(x: x, y: y, width: width, height: height))
+                x += width + gap
+            }
+        }
+        switch kind {
+        case .standard: bars([0.42, 0.78, 0.55], width: 2.8, gap: 2.4)
+        case .high: bars([0.34, 0.66, 0.95, 0.66, 0.34], width: 2.4, gap: 2)
+        case .lossless: bars([0.28, 0.6, 1, 0.46, 0.82, 0.56, 0.28], width: 1.9, gap: 1.5)
+        case .hiRes: bars([0.2, 0.45, 0.75, 1, 0.5, 0.88, 0.66, 0.4, 0.2], width: 1.45, gap: 1.15)
+        case .localFile:
+            bars([0.38, 0.72, 0.5, 0.6], width: 2.6, gap: 2, baseline: 11.4)
+            capsule(CGRect(x: 3.15, y: 13.55, width: 17.7, height: 1.7))
+        }
+        return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
+            .scaledBy(x: rect.width / 24, y: rect.height / 16))
     }
 }

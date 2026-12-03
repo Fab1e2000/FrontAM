@@ -4,15 +4,19 @@ import SwiftUI
 import UIKit
 
 public struct PlayerAudioQuality: Equatable, Sendable {
+    public enum Kind: Sendable {
+        case standard, high, lossless, hiRes, localFile
+    }
+
     public let title: String
     public var detail: String? = nil
-    public var isLossless = false
-    public var isLocalFormat = false
+    public var kind: Kind
 
-
-    public init(title: String, detail: String? = nil, isLossless: Bool = false, isLocalFormat: Bool = false) {
-        self.title = title; self.detail = detail; self.isLossless = isLossless; self.isLocalFormat = isLocalFormat
+    public init(title: String, detail: String? = nil, kind: Kind) {
+        self.title = title; self.detail = detail; self.kind = kind
     }
+
+    public var isLocalFormat: Bool { kind == .localFile }
 
 }
 
