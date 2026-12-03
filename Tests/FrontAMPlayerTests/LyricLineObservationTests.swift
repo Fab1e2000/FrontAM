@@ -30,25 +30,6 @@ import XCTest
         XCTAssertGreaterThan(reads(true), 0)
     }
 
-    func testProgressClockVisibilityFollowsInterpolatedOpacityAndParentActivity() {
-        struct Probe: View {
-            @Environment(\.playerVisualsActive) var active
-            let report: (Bool) -> Void
-            var body: some View {
-                report(active)
-                return Color.clear
-            }
-        }
-        for (opacity, parent, expected) in [(0.0, true, false), (0.5, true, true), (1, true, true), (1, false, false)] {
-            var activity: Bool?
-            let renderer = ImageRenderer(content: Probe(report: { activity = $0 })
-                .modifier(NowPlayingProgressOpacity(opacity: opacity))
-                .environment(\.playerVisualsActive, parent).frame(width: 4, height: 4))
-            XCTAssertNotNil(renderer.uiImage)
-            XCTAssertEqual(activity, expected)
-        }
-    }
-
     func testScaleAnchorRemainsFiniteDuringZeroHeightLayout() {
         for height in [CGFloat.zero, -1, .infinity, .nan] {
             XCTAssertEqual(NowPlayingPagePresentation.scaleAnchor(top: 319.3, height: height), .center)

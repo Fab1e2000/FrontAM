@@ -100,6 +100,9 @@ struct NowPlayingBottomControls: View {
         @ViewBuilder content: () -> Content
     ) -> some View {
         content()
+            .transformEnvironment(\.playerVisualsActive) {
+                if layer == .progress && isInterfaceHidden { $0 = false }
+            }
             .animation(
                 NowPlayingInterfaceTransition.controlAnimation(
                     for: layer,
@@ -120,27 +123,7 @@ struct NowPlayingBottomControls: View {
                     reducesMotion: accessibilityReduceMotion
                 )
             ) {
-                if layer == .progress {
-                    $0.modifier(NowPlayingProgressOpacity(opacity: isInterfaceHidden ? 0 : 1))
-                } else {
-                    $0.opacity(layer == .volume || !isInterfaceHidden ? 1 : 0)
-                }
+                $0.opacity(layer == .volume || !isInterfaceHidden ? 1 : 0)
             }
-    }
-}
-
-
-// The track and time labels follow the system-interpolated opacity through the fade.
-nonisolated struct NowPlayingProgressOpacity: ViewModifier, Animatable {
-    var opacity: Double
-    var animatableData: Double {
-        get { opacity }
-        set { opacity = newValue }
-    }
-
-    func body(content: Content) -> some View {
-        content
-            .transformEnvironment(\.playerVisualsActive) { $0 = $0 && opacity > 0 }
-            .opacity(opacity)
     }
 }

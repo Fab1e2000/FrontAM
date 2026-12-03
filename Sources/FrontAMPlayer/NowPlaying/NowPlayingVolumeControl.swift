@@ -115,14 +115,14 @@ struct NowPlayingVolumeControl: View {
                     )
                     .position(x: layout.x(196.5), y: 21)
                 }
-                .opacity(isInterfaceHidden ? 0 : 1)
                 .animation(
                     NowPlayingInterfaceTransition.controlOpacityAnimation(
                         isVisible: !isInterfaceHidden,
                         reducesMotion: accessibilityReduceMotion
-                    ),
-                    value: isInterfaceHidden
-                )
+                    )
+                ) {
+                    $0.opacity(isInterfaceHidden ? 0 : 1)
+                }
 
                 SystemVolumeSlider(volumeState: volumeState)
                     .frame(width: trackWidth, height: 43)
