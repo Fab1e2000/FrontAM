@@ -281,6 +281,7 @@ public struct PinnedCollectionView: UIViewRepresentable {
                 PinnedCellContent(item: item, isEditing: latest.isEditing) {
                     withAnimation { remove(item) }
                 }
+                .id(id)
                 .libraryHostedAppearance(environment)
                 .environment(\.nativeArtworkSurfaceEnabled, false)
             }
@@ -481,12 +482,27 @@ private struct PinnedCellContent: View {
     let item: LibraryShelfItem
     let isEditing: Bool
     let remove: () -> Void
+    @State private var coverSize: CGSize?
 
     private var artwork: some View {
         Group {
             if let avatar = item.artistAvatar { ArtistAvatar(source: avatar, identity: item.pinnedArtistIdentity) }
-            else { ArtworkView(artwork: item.artwork, contentID: item.id) }
+            else { ArtworkView(artwork: item.artwork, contentID: item.id, onCoverSize: { coverSize = $0 }) }
         }
+    }
+
+    // 封面表面会裁切自身,投影画在它后面;非方形封面跟随实际尺寸。
+    private var shadow: some View {
+        Group {
+            if item.artistAvatar == nil {
+                RoundedRectangle(cornerRadius: DesignTokens.Radius.card)
+                    .fill(Color(.systemBackground))
+                    .frame(width: coverSize?.width, height: coverSize?.height)
+            } else {
+                Circle().fill(Color(.systemBackground))
+            }
+        }
+        .shadow(color: .black.opacity(0.18), radius: 5, y: 3)
     }
 
     var body: some View {
@@ -494,6 +510,7 @@ private struct PinnedCellContent: View {
             LibraryArtworkSurface(content: artwork, cornerRadius: item.artistAvatar == nil ? DesignTokens.Radius.card : 0,
                                   isUserInteractionEnabled: false)
                 .aspectRatio(1, contentMode: .fit)
+                .background { shadow }
             Text(item.title)
                 .font(.caption.weight(.medium))
                 .lineLimit(1)

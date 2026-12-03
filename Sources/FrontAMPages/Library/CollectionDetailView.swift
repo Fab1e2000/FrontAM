@@ -377,30 +377,28 @@ private struct CollectionDetailContent: View {
                 .frame(width: textSize.isAccessibilitySize && !isFavorites ? 180 : 266,
                        height: textSize.isAccessibilitySize && !isFavorites ? 180 : 266)
                 .padding(.top, 13)
-                .padding(.bottom, 23)
-            if !isFavorites {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(detail.title).font(.title2.weight(.bold))
-                    if detail.isFavorite {
-                        Image(systemName: "star.fill")
-                            .font(.footnote)
-                            .baselineOffset(2)
-                            .foregroundStyle(.secondary)
-                            .accessibilityLabel(pageText("已喜爱"))
-                    }
+                .padding(.bottom, isFavorites ? 36 : 23)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text(detail.title).font(.title2.weight(.bold))
+                if detail.isFavorite && !isFavorites {
+                    Image(systemName: "star.fill")
+                        .font(.footnote)
+                        .baselineOffset(2)
+                        .foregroundStyle(.secondary)
+                        .accessibilityLabel(pageText("已喜爱"))
                 }
-                .multilineTextAlignment(.center)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
             }
+            .multilineTextAlignment(.center)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
             if let subtitle = detail.subtitle {
                 headerSubtitle(subtitle)
                     .padding(.top, 4)
             }
             if let caption = detail.caption {
                 Text(caption)
-                    .font(.caption2.weight(.bold))
-                    .foregroundStyle(captionColor)
+                    .font(.caption2.weight(isFavorites ? .semibold : .bold))
+                    .foregroundStyle(isFavorites ? AnyShapeStyle(.secondary) : AnyShapeStyle(captionColor))
                     .padding(.top, 5 - 2.0 / 3)
             }
         }
