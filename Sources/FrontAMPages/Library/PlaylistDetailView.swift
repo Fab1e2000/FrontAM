@@ -541,7 +541,8 @@ public struct PlaylistDetailView: View {
         LibraryMenuContents(sections: [
             collectionActions.queueItems(route, isDisabled: tracks.isEmpty)
         ], firstSectionIsRow: false)
-        if playlist.canEditTracks || playlist.isSubscribed { Section {
+        if playlist.canEditTracks || playlist.isSubscribed
+            || (playlist.isDownloadedSnapshot && !isDownloadedScope && collectionActions.canDelete(route)) { Section {
             Button(pageText("从资料库删除"), systemImage: "trash", role: .destructive) { library.pendingDeletion = playlist }
         } }
     }
