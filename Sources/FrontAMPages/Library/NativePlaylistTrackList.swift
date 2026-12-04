@@ -1406,6 +1406,7 @@ private final class PlaylistDownloadBadgeView: UIView {
     private let button = UIButton(type: .system)
     private let imageView = UIImageView()
     private let spinner = UIActivityIndicatorView(style: .medium)
+    private let ringView = UIView()
     private let trackLayer = CAShapeLayer()
     private let progressLayer = CAShapeLayer()
     private var widthConstraint: NSLayoutConstraint!
@@ -1431,19 +1432,26 @@ private final class PlaylistDownloadBadgeView: UIView {
         spinner.translatesAutoresizingMaskIntoConstraints = false
         addSubview(spinner)
 
+        ringView.translatesAutoresizingMaskIntoConstraints = false
+        ringView.isUserInteractionEnabled = false
+        ringView.isHidden = true
+        ringView.clipsToBounds = true
+        addSubview(ringView)
+        let path = UIBezierPath(arcCenter: CGPoint(x: 7, y: 7), radius: 6,
+                                startAngle: -.pi / 2, endAngle: 1.5 * .pi, clockwise: true).cgPath
+        trackLayer.path = path
+        progressLayer.path = path
         trackLayer.fillColor = UIColor.clear.cgColor
         trackLayer.lineWidth = 1.7
         trackLayer.strokeColor = UIColor.label.withAlphaComponent(0.3).cgColor
-        trackLayer.isHidden = true
-        layer.addSublayer(trackLayer)
+        ringView.layer.addSublayer(trackLayer)
 
         progressLayer.fillColor = UIColor.clear.cgColor
         progressLayer.lineWidth = 1.7
         progressLayer.lineCap = .round
         progressLayer.strokeColor = UIColor.label.cgColor
         progressLayer.strokeEnd = 0
-        progressLayer.isHidden = true
-        layer.addSublayer(progressLayer)
+        ringView.layer.addSublayer(progressLayer)
 
         button.addAction(UIAction { _ in LibraryHaptics.prepareImpact() }, for: .touchDown)
         button.addAction(UIAction { [weak self] _ in self?.tapHandler?() }, for: .touchUpInside)
@@ -1455,6 +1463,11 @@ private final class PlaylistDownloadBadgeView: UIView {
             imageView.centerYAnchor.constraint(equalTo: centerYAnchor),
             imageView.widthAnchor.constraint(equalToConstant: 14),
             imageView.heightAnchor.constraint(equalToConstant: 14),
+
+            ringView.leadingAnchor.constraint(equalTo: imageView.leadingAnchor),
+            ringView.trailingAnchor.constraint(equalTo: imageView.trailingAnchor),
+            ringView.topAnchor.constraint(equalTo: imageView.topAnchor),
+            ringView.bottomAnchor.constraint(equalTo: imageView.bottomAnchor),
 
             spinner.trailingAnchor.constraint(equalTo: trailingAnchor, constant: 3),
             spinner.centerYAnchor.constraint(equalTo: centerYAnchor),
@@ -1473,14 +1486,6 @@ private final class PlaylistDownloadBadgeView: UIView {
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        let path = UIBezierPath(arcCenter: CGPoint(x: bounds.maxX - 7, y: bounds.midY),
-                                radius: 6, startAngle: -.pi / 2, endAngle: 1.5 * .pi, clockwise: true).cgPath
-        trackLayer.path = path
-        progressLayer.path = path
-    }
-
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         if button.isUserInteractionEnabled {
             return bounds.inset(by: UIEdgeInsets(top: 0, left: -12, bottom: 0, right: 0)).contains(point)
@@ -1493,8 +1498,7 @@ private final class PlaylistDownloadBadgeView: UIView {
         imageView.isHidden = true
         spinner.stopAnimating()
         spinner.isHidden = true
-        trackLayer.isHidden = true
-        progressLayer.isHidden = true
+        ringView.isHidden = true
         button.isUserInteractionEnabled = false
         button.isAccessibilityElement = false
         button.accessibilityValue = nil
@@ -1529,8 +1533,7 @@ private final class PlaylistDownloadBadgeView: UIView {
         case .queued, .waiting, .downloading:
             widthConstraint.constant = usesAccessibilityLayout ? 44 : 28
             let progress: CGFloat = if case .downloading(let value) = state { CGFloat(min(1, max(0, value))) } else { 0 }
-            trackLayer.isHidden = false
-            progressLayer.isHidden = false
+            ringView.isHidden = false
             progressLayer.strokeEnd = progress
             button.isUserInteractionEnabled = true
             button.accessibilityLabel = state == .waiting ? pageText("等待 Wi-Fi，轻点停止下载") : pageText("停止下载")
