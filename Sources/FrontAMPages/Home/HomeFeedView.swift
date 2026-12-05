@@ -165,11 +165,16 @@ public struct HomeQuickActionCardLabel: View {
     public let state: HomeQuickActionState
     public let sources: LibraryArtworkSources
     public let sourceID: String
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var radarVisible = false
     @State private var hasVisibleArtwork = false
 
     @ViewBuilder
     public var body: some View {
-        if let expiration = item.artworkExpiresAt {
+        if item.action == .privateRadar {
+            label(showsArtwork: true)
+                .onScrollVisibilityChange(threshold: 0.01) { radarVisible = $0 }
+        } else if let expiration = item.artworkExpiresAt {
             TimelineView(.explicit([.distantPast, expiration])) { context in
                 label(showsArtwork: context.date < expiration && Date.now < expiration)
             }
@@ -179,7 +184,8 @@ public struct HomeQuickActionCardLabel: View {
     }
 
     private func label(showsArtwork: Bool) -> some View {
-        let artworkIsVisible = showsArtwork && item.artwork != nil && hasVisibleArtwork
+        let isRadar = item.action == .privateRadar
+        let artworkIsVisible = isRadar || showsArtwork && item.artwork != nil && hasVisibleArtwork
         return HomeQuickActionCardContent(item: item, state: state,
                                    textColor: artworkIsVisible ? .white : .primary,
                                    eyebrowColor: artworkIsVisible ? .white.opacity(0.75) : .secondary,
@@ -187,7 +193,9 @@ public struct HomeQuickActionCardLabel: View {
             .background {
                 LibraryCardArtwork(content: AnyView(
                     Group {
-                        if showsArtwork {
+                        if isRadar {
+                            PrivateRadarBackdrop(isActive: radarVisible && scenePhase == .active)
+                        } else if showsArtwork {
                             HomeQuickActionArtwork(item: item, onVisibleArtworkChange: { hasVisibleArtwork = $0 })
                         } else {
                             Color(.secondarySystemFill).onAppear { hasVisibleArtwork = false }
@@ -196,6 +204,16 @@ public struct HomeQuickActionCardLabel: View {
                 ), sources: sources, sourceID: sourceID, cornerRadius: DesignTokens.Radius.heroCard)
                 .overlay {
                     if !artworkIsVisible { Color(.secondarySystemBackground) }
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if isRadar {
+                    Text(verbatim: "NeoMusic")
+                        .font(.system(size: 15, weight: .heavy)).tracking(-0.5)
+                        .scaleEffect(x: 1.2, y: 1, anchor: .trailing)
+                        .foregroundStyle(.white)
+                        .padding(.top, 8).padding(.trailing, 11)
+                        .accessibilityHidden(true)
                 }
             }
             .clipShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
@@ -228,30 +246,49 @@ public struct HomeQuickActionCardContent: View {
     @ScaledMetric(relativeTo: .caption) private var eyebrowSize: CGFloat = 12
     @ScaledMetric(relativeTo: .footnote) private var subtitleSize: CGFloat = 13
 
+    @ScaledMetric(relativeTo: .headline) private var radarTitleSize: CGFloat = 16.5
+
+    private var radarEyebrow: String {
+        switch state {
+        case .idle: item.action.eyebrow
+        case .loading: item.action.loadingMessage
+        case .failed: pageText("轻点重试")
+        }
+    }
+
     public var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: item.action == .privateRadar ? 2 : 4) {
             Spacer(minLength: textSize.isAccessibilitySize ? HomeMetrics.heroHeight - DesignTokens.Spacing.heroCardInset : 0)
-            Text(item.action.eyebrow)
-                .font(.system(size: eyebrowSize))
-                .foregroundStyle(eyebrowColor)
-                .lineLimit(textSize.isAccessibilitySize ? nil : 1)
-            Text(item.action.title).font(.title2.bold()).lineLimit(textSize.isAccessibilitySize ? nil : 2)
-            switch state {
-            case .idle:
-                if !item.subtitle.isEmpty {
-                    Text(item.subtitle)
+            if item.action == .privateRadar {
+                Text(radarEyebrow)
+                    .font(.system(size: eyebrowSize))
+                    .foregroundStyle(Color(.sRGB, white: 0.55, opacity: 1))
+                    .blendMode(.plusLighter)
+                Text(item.action.title)
+                    .font(.system(size: radarTitleSize, weight: .semibold))
+            } else {
+                Text(item.action.eyebrow)
+                    .font(.system(size: eyebrowSize))
+                    .foregroundStyle(eyebrowColor)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                Text(item.action.title).font(.title2.bold()).lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                switch state {
+                case .idle:
+                    if !item.subtitle.isEmpty {
+                        Text(item.subtitle)
+                            .font(.system(size: subtitleSize))
+                            .foregroundStyle(secondaryColor)
+                            .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                    }
+                case .loading:
+                    Text(item.action.loadingMessage)
                         .font(.system(size: subtitleSize))
                         .foregroundStyle(secondaryColor)
                         .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                case .failed(let error):
+                    Text(error).font(.system(size: subtitleSize)).lineLimit(textSize.isAccessibilitySize ? nil : 3)
+                    Text(pageText("轻点重试")).font(.system(size: subtitleSize, weight: .semibold))
                 }
-            case .loading:
-                Text(item.action.loadingMessage)
-                    .font(.system(size: subtitleSize))
-                    .foregroundStyle(secondaryColor)
-                    .lineLimit(textSize.isAccessibilitySize ? nil : 2)
-            case .failed(let error):
-                Text(error).font(.system(size: subtitleSize)).lineLimit(textSize.isAccessibilitySize ? nil : 3)
-                Text(pageText("轻点重试")).font(.system(size: subtitleSize, weight: .semibold))
             }
         }
         .foregroundStyle(textColor)

@@ -95,6 +95,7 @@ public struct LibraryNavigationPreview: Equatable {
     public let artwork: Artwork
     public let albumBackdrop: AlbumArtworkBackdrop?
     public var backdropFile: URL?
+    public var usesPlaceholderCover = false
     public var requiresMatchingAccount = false
 
     public func matches(owner: String?) -> Bool {

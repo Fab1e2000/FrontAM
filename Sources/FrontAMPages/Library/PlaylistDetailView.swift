@@ -22,6 +22,7 @@ public struct PlaylistDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     public let playlistID: String
     @State private var coverSize: CGSize?
+    @State private var detailHasAppeared = false
     @State private var submission = PlaylistSubmission()
     public let library: any FrontAMPlaylistSource
     public let songs: [LibrarySongItem]
@@ -96,6 +97,7 @@ public struct PlaylistDetailView: View {
     }
 
     private var preparedBackdrop: AlbumArtworkBackdrop? {
+        if let preview = matchingPreview, preview.usesPlaceholderCover { return preview.albumBackdrop }
         let artwork = backgroundArtwork
         return loadArtwork.provider.cachedBackdrop(for: artwork)
             ?? (backdrop?.artwork == artwork ? backdrop?.color : nil)
@@ -129,6 +131,7 @@ public struct PlaylistDetailView: View {
             }
         }
         .task(id: backgroundArtwork) {
+            guard matchingPreview?.usesPlaceholderCover != true else { return }
             let artwork = backgroundArtwork
             let result = await CollectionBackdropResolver.resolve(artwork: artwork, loadArtwork: loadArtwork)
             guard !Task.isCancelled else { return }
@@ -281,7 +284,9 @@ public struct PlaylistDetailView: View {
         return list
         .ignoresSafeArea(.container, edges: .vertical)
         .background(pageBackground)
-        .detailLoadingMask(awaitingDetail: awaitingDetail, pageColor: pageBackground)
+        .detailLoadingMask(awaitingDetail: awaitingDetail || (matchingPreview?.usesPlaceholderCover == true && !detailHasAppeared),
+                           pageColor: pageBackground)
+        .onAppear { detailHasAppeared = true }
         .environment(\.colorScheme, scheme)
         .environment(\.collectionPagePalette, palette)
         .modifier(PlaylistRootChrome(isRoot: chrome?.isRoot == true))
@@ -310,7 +315,11 @@ public struct PlaylistDetailView: View {
     private func header(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
         VStack(spacing: 0) {
             LibraryArtworkSurface(content: Group {
-                if let externalArtwork {
+                if matchingPreview?.usesPlaceholderCover == true {
+                    Rectangle().fill(.white.opacity(0.14))
+                        .overlay { Image(systemName: "music.note.list").font(.system(size: 48)).foregroundStyle(.white.opacity(0.8)) }
+                        .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+                } else if let externalArtwork {
                     externalArtwork.clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
                 } else {
                     detailArtwork(playlist)
