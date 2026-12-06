@@ -160,20 +160,26 @@ public struct HomeQuickActionCard: View {
 
 }
 
+private extension HomeQuickAction {
+    var hasAnimatedCover: Bool {
+        self == .dailySongs || self == .privateRadar || self == .hotSongs
+    }
+}
+
 public struct HomeQuickActionCardLabel: View {
     public let item: HomeQuickActionItem
     public let state: HomeQuickActionState
     public let sources: LibraryArtworkSources
     public let sourceID: String
     @Environment(\.scenePhase) private var scenePhase
-    @State private var radarVisible = false
+    @State private var coverVisible = false
     @State private var hasVisibleArtwork = false
 
     @ViewBuilder
     public var body: some View {
-        if item.action == .privateRadar {
+        if item.action.hasAnimatedCover {
             label(showsArtwork: true)
-                .onScrollVisibilityChange(threshold: 0.01) { radarVisible = $0 }
+                .onScrollVisibilityChange(threshold: 0.01) { coverVisible = $0 }
         } else if let expiration = item.artworkExpiresAt {
             TimelineView(.explicit([.distantPast, expiration])) { context in
                 label(showsArtwork: context.date < expiration && Date.now < expiration)
@@ -184,8 +190,8 @@ public struct HomeQuickActionCardLabel: View {
     }
 
     private func label(showsArtwork: Bool) -> some View {
-        let isRadar = item.action == .privateRadar
-        let artworkIsVisible = isRadar || showsArtwork && item.artwork != nil && hasVisibleArtwork
+        let animated = item.action.hasAnimatedCover
+        let artworkIsVisible = animated || showsArtwork && item.artwork != nil && hasVisibleArtwork
         return HomeQuickActionCardContent(item: item, state: state,
                                    textColor: artworkIsVisible ? .white : .primary,
                                    eyebrowColor: artworkIsVisible ? .white.opacity(0.75) : .secondary,
@@ -193,8 +199,10 @@ public struct HomeQuickActionCardLabel: View {
             .background {
                 LibraryCardArtwork(content: AnyView(
                     Group {
-                        if isRadar {
-                            PrivateRadarBackdrop(isActive: radarVisible && scenePhase == .active)
+                        if item.action == .privateRadar {
+                            PrivateRadarBackdrop(isActive: coverVisible && scenePhase == .active)
+                        } else if animated {
+                            HomeRibbonBackdrop(action: item.action, isActive: coverVisible && scenePhase == .active)
                         } else if showsArtwork {
                             HomeQuickActionArtwork(item: item, onVisibleArtworkChange: { hasVisibleArtwork = $0 })
                         } else {
@@ -207,7 +215,7 @@ public struct HomeQuickActionCardLabel: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if isRadar {
+                if animated {
                     Text(verbatim: "NeoMusic")
                         .font(.system(size: 15, weight: .heavy)).tracking(-0.5)
                         .scaleEffect(x: 1.2, y: 1, anchor: .trailing)
@@ -246,9 +254,9 @@ public struct HomeQuickActionCardContent: View {
     @ScaledMetric(relativeTo: .caption) private var eyebrowSize: CGFloat = 12
     @ScaledMetric(relativeTo: .footnote) private var subtitleSize: CGFloat = 13
 
-    @ScaledMetric(relativeTo: .headline) private var radarTitleSize: CGFloat = 16.5
+    @ScaledMetric(relativeTo: .headline) private var featuredTitleSize: CGFloat = 16.5
 
-    private var radarEyebrow: String {
+    private var featuredEyebrow: String {
         switch state {
         case .idle: item.action.eyebrow
         case .loading: item.action.loadingMessage
@@ -257,15 +265,15 @@ public struct HomeQuickActionCardContent: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: item.action == .privateRadar ? 2 : 4) {
+        VStack(alignment: .leading, spacing: item.action.hasAnimatedCover ? 2 : 4) {
             Spacer(minLength: textSize.isAccessibilitySize ? HomeMetrics.heroHeight - DesignTokens.Spacing.heroCardInset : 0)
-            if item.action == .privateRadar {
-                Text(radarEyebrow)
+            if item.action.hasAnimatedCover {
+                Text(featuredEyebrow)
                     .font(.system(size: eyebrowSize))
                     .foregroundStyle(Color(.sRGB, white: 0.55, opacity: 1))
                     .blendMode(.plusLighter)
                 Text(item.action.title)
-                    .font(.system(size: radarTitleSize, weight: .semibold))
+                    .font(.system(size: featuredTitleSize, weight: .semibold))
             } else {
                 Text(item.action.eyebrow)
                     .font(.system(size: eyebrowSize))
