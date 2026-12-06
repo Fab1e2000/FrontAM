@@ -2,7 +2,9 @@ import FrontAMCore
 import SwiftUI
 
 extension EnvironmentValues {
-    /// The personalized byline also identifies the daily recommendation presentation.
+    @Entry public var isHotChartDetail = false
+
+    /// Personalized signature shared by the featured playlist pages.
     @Entry public var dailyRecommendationByline: String? = nil
 }
 
@@ -29,30 +31,38 @@ enum DailyRecommendationDate {
 
     static func caption(_ value: String, now: Date = .now) -> String {
         guard let date = parser.date(from: value) else { return pageText("\(value) 更新") }
+        return caption(date, now: now)
+    }
+
+    static func caption(_ date: Date, now: Date = .now) -> String {
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = parser.timeZone
-        let days = calendar.dateComponents([.day], from: date, to: calendar.startOfDay(for: now)).day ?? 0
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date), to: calendar.startOfDay(for: now)).day ?? 0
         if days == 0 { return pageText("今天更新") }
         if days == 1 { return pageText("昨天更新") }
         if days > 1 { return pageText("\(days) 天前更新") }
-        return pageText("\(value) 更新")
+        return pageText("\(parser.string(from: date)) 更新")
     }
 }
 
-struct DailyRecommendationArtwork: View {
+struct FeaturedPlaylistArtwork: View {
+    let action: HomeQuickAction
+    let backdrop: AlbumArtworkBackdrop
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.playlistScrollDistance) private var scroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        LibraryArtworkSurface(content: DailyRibbonLayer(scroll: scroll, active: scenePhase == .active,
+        LibraryArtworkSurface(content: FeaturedRibbonLayer(action: action, backdrop: backdrop, scroll: scroll, active: scenePhase == .active,
                                                        reduceMotion: reduceMotion),
                               cornerRadius: 0, isZoomAlignmentTarget: true)
             .accessibilityHidden(true)
     }
 }
 
-private struct DailyRibbonLayer: View {
+private struct FeaturedRibbonLayer: View {
+    let action: HomeQuickAction
+    let backdrop: AlbumArtworkBackdrop
     let scroll: PlaylistScrollDistance?
     let active: Bool
     let reduceMotion: Bool
@@ -60,23 +70,25 @@ private struct DailyRibbonLayer: View {
     var body: some View {
         let distance = max(0, scroll?.distance ?? 0)
         let fade = min(1, max(0, (distance - 150) / 330))
-        HomeRibbonBackdrop(action: .dailySongs, isActive: active && fade < 1)
+        HomeRibbonBackdrop(action: action, isActive: active && fade < 1)
             .offset(y: reduceMotion ? 0 : distance * 0.6)
             .blur(radius: reduceMotion ? 0 : 60 * fade)
             .opacity(1 - fade)
             .overlay {
                 LinearGradient(stops: [.init(color: .clear, location: 0.47),
-                                       .init(color: HomeMetrics.dailyDetailBackdrop.color.opacity(0.35), location: 0.72),
-                                       .init(color: HomeMetrics.dailyDetailBackdrop.color, location: 1)],
+                                       .init(color: backdrop.color.opacity(0.35), location: 0.72),
+                                       .init(color: backdrop.color, location: 1)],
                                startPoint: .top, endPoint: .bottom)
             }
-            .background(HomeMetrics.dailyDetailBackdrop.color)
+            .background(backdrop.color)
     }
 }
 
 struct DailyFeaturedArtists: View {
     static let backgroundColor = Color(.sRGB, red: 172 / 255, green: 30 / 255, blue: 49 / 255)
 
+    var sectionBackground = Self.backgroundColor
+    var controlsInk = FeaturedArtworkInk.color
     let artists: [LibraryArtistReference]
     let owner: String?
     let open: OpenLibraryRouteAction
@@ -87,7 +99,7 @@ struct DailyFeaturedArtists: View {
             Button { showsAll = true } label: {
                 HStack {
                     Text(pageText("精选艺人")).font(.headline)
-                    Image(systemName: "chevron.right").font(.footnote.bold()).featuredArtworkInk(DailyInkAdjustment.shared.color(.controls))
+                    Image(systemName: "chevron.right").font(.footnote.bold()).featuredArtworkInk(controlsInk)
                 }
             }.padding(.horizontal, 20)
             ScrollView(.horizontal) {
@@ -104,7 +116,7 @@ struct DailyFeaturedArtists: View {
             }.contentMargins(.horizontal, 20).scrollIndicators(.hidden)
         }
         .padding(.vertical, 24)
-        .background(Self.backgroundColor)
+        .background(sectionBackground)
         .buttonStyle(.plain)
         .sheet(isPresented: $showsAll) {
             NavigationStack {

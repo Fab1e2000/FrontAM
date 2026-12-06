@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 
 public enum HomeMetrics {
+    public static let hotChartBackdrop = AlbumArtworkBackdrop(red: 174 / 255, green: 44 / 255, blue: 20 / 255)
     public static let dailyDetailBackdrop = AlbumArtworkBackdrop(red: 184 / 255, green: 39 / 255, blue: 59 / 255)
     public static let margin: CGFloat = DesignTokens.Spacing.pageMargin
     public static let cardSpacing: CGFloat = 12
@@ -172,6 +173,8 @@ private struct HeartModeCardButtonStyle: ButtonStyle {
 }
 
 private extension HomeQuickAction {
+    var usesWholeCardZoom: Bool { self == .dailySongs || self == .hotSongs }
+
     var usesRadarBackdrop: Bool { self == .heartMode || self == .privateRadar }
 
     var hasAnimatedCover: Bool {
@@ -190,7 +193,7 @@ public struct HomeQuickActionCardLabel: View {
 
     @ViewBuilder
     public var body: some View {
-        if item.action == .dailySongs {
+        if item.action.usesWholeCardZoom {
             // SwiftUI owns the button hit region; UIKit owns only the zoom source.
             Color.clear
                 .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroHeight)
@@ -235,7 +238,7 @@ public struct HomeQuickActionCardLabel: View {
                         }
                     }.id(sourceID)
                 )
-                if item.action == .dailySongs {
+                if item.action.usesWholeCardZoom {
                     artwork
                 } else {
                     LibraryCardArtwork(content: artwork, sources: sources, sourceID: sourceID,
@@ -255,7 +258,7 @@ public struct HomeQuickActionCardLabel: View {
             }
             .clipShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
             .background {
-                if item.action != .dailySongs {
+                if !item.action.usesWholeCardZoom {
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.heroCard)
                         .fill(Color(.systemBackground))
                         .shadow(color: .black.opacity(0.18), radius: 16, x: 0, y: 12)

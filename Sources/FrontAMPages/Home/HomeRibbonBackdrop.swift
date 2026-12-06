@@ -4,13 +4,12 @@ struct HomeRibbonBackdrop: View {
     let action: HomeQuickAction
     let isActive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    private static let dailyStart = Date.now
-    @State private var start = Date.now
+    private static let start = Date.now
 
     var body: some View {
         let model = action == .dailySongs ? RibbonModel.discovery : .energy
         TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion || !isActive)) { tick in
-            let elapsed = reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(action == .dailySongs ? Self.dailyStart : start))
+            let elapsed = reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(Self.start))
             Rectangle().fill(.white).colorEffect(ShaderLibrary.bundle(.module).homeRibbons(
                 .boundingRect, .float(model.vertical ? 1 : 0), .floatArray(model.base),
                 .floatArray(model.colors), .floatArray(model.pose(at: elapsed))))
