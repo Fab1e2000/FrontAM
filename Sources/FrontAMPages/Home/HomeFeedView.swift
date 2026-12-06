@@ -4,6 +4,7 @@ import SwiftUI
 import UIKit
 
 public enum HomeMetrics {
+    public static let dailyDetailBackdrop = AlbumArtworkBackdrop(red: 184 / 255, green: 39 / 255, blue: 59 / 255)
     public static let margin: CGFloat = DesignTokens.Spacing.pageMargin
     public static let cardSpacing: CGFloat = 12
     public static let sectionSpacing: CGFloat = 32
@@ -251,10 +252,10 @@ public struct HomeQuickActionCardContent: View {
     public let eyebrowColor: Color
     public let secondaryColor: Color
     @Environment(\.dynamicTypeSize) private var textSize
-    @ScaledMetric(relativeTo: .caption) private var eyebrowSize: CGFloat = 12
-    @ScaledMetric(relativeTo: .footnote) private var subtitleSize: CGFloat = 13
 
-    @ScaledMetric(relativeTo: .headline) private var featuredTitleSize: CGFloat = 16.5
+    @ScaledMetric(relativeTo: .largeTitle) private var dailyTitleSize: CGFloat = 40
+
+    @ScaledMetric(relativeTo: .footnote) private var dailyCreditLineSpacing: CGFloat = 4
 
     private var featuredEyebrow: String {
         switch state {
@@ -265,37 +266,71 @@ public struct HomeQuickActionCardContent: View {
     }
 
     public var body: some View {
+        if item.action == .dailySongs {
+            Text(item.action.title)
+                .font(.system(size: dailyTitleSize, weight: .semibold))
+                .foregroundStyle(textColor)
+                .lineLimit(1)
+                .minimumScaleFactor(0.5)
+                .padding(.horizontal, 16)
+                .padding(.bottom, HomeMetrics.heroHeight * 0.03)
+                .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroHeight)
+                .overlay(alignment: .bottomLeading) {
+                    // Anchor the credits to the same last baseline as the radar card's title.
+                    Text(HomeQuickAction.privateRadar.title)
+                        .font(.subheadline.weight(.semibold))
+                        .hidden()
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: Alignment(horizontal: .leading, vertical: .lastTextBaseline)) {
+                            featuredCaption(state == .idle ? item.subtitle : featuredEyebrow)
+                                .lineSpacing(dailyCreditLineSpacing)
+                                .lineLimit(textSize.isAccessibilitySize ? 2 : 3)
+                                .multilineTextAlignment(.leading)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding([.leading, .bottom], DesignTokens.Spacing.heroCardInset)
+                        .padding(.trailing, 14)
+                }
+        } else {
+            standardContent
+        }
+    }
+
+    private func featuredCaption(_ text: String) -> some View {
+        Text(text)
+            .font(.footnote)
+            .featuredArtworkInk()
+    }
+
+    private var standardContent: some View {
         VStack(alignment: .leading, spacing: item.action.hasAnimatedCover ? 2 : 4) {
             Spacer(minLength: textSize.isAccessibilitySize ? HomeMetrics.heroHeight - DesignTokens.Spacing.heroCardInset : 0)
             if item.action.hasAnimatedCover {
-                Text(featuredEyebrow)
-                    .font(.system(size: eyebrowSize))
-                    .foregroundStyle(Color(.sRGB, white: 0.55, opacity: 1))
-                    .blendMode(.plusLighter)
+                featuredCaption(featuredEyebrow)
                 Text(item.action.title)
-                    .font(.system(size: featuredTitleSize, weight: .semibold))
+                    .font(.subheadline.weight(.semibold))
             } else {
                 Text(item.action.eyebrow)
-                    .font(.system(size: eyebrowSize))
+                    .font(.footnote)
                     .foregroundStyle(eyebrowColor)
                     .lineLimit(textSize.isAccessibilitySize ? nil : 1)
-                Text(item.action.title).font(.title2.bold()).lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                Text(item.action.title).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 switch state {
                 case .idle:
                     if !item.subtitle.isEmpty {
                         Text(item.subtitle)
-                            .font(.system(size: subtitleSize))
+                            .font(.footnote)
                             .foregroundStyle(secondaryColor)
                             .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                     }
                 case .loading:
                     Text(item.action.loadingMessage)
-                        .font(.system(size: subtitleSize))
+                        .font(.footnote)
                         .foregroundStyle(secondaryColor)
                         .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 case .failed(let error):
-                    Text(error).font(.system(size: subtitleSize)).lineLimit(textSize.isAccessibilitySize ? nil : 3)
-                    Text(pageText("轻点重试")).font(.system(size: subtitleSize, weight: .semibold))
+                    Text(error).font(.footnote).lineLimit(textSize.isAccessibilitySize ? nil : 3)
+                    Text(pageText("轻点重试")).font(.footnote.weight(.semibold))
                 }
             }
         }
@@ -365,7 +400,7 @@ private struct HomeContentShelf: View {
     let prepareNavigation: (LibraryNavigationPreview) -> Void
     let retry: () async -> Void
     let play: (HomeContentItem) -> Void
-    @ScaledMetric(relativeTo: .title3) private var headingSize: CGFloat = 20
+    @ScaledMetric(relativeTo: .title3) private var headingSize: CGFloat = 19
     private var songGroups: [[HomeContentItem]] {
         var groups: [[HomeContentItem]] = []
         for item in section.items {
@@ -378,7 +413,7 @@ private struct HomeContentShelf: View {
     var body: some View {
         VStack(alignment: .leading, spacing: HomeMetrics.headingSpacing) {
             if !section.title.isEmpty {
-                Text(section.title).font(.system(size: headingSize, weight: .bold))
+                Text(section.title).font(.system(size: headingSize, weight: .semibold))
                     .padding(.horizontal, HomeMetrics.margin)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("home.heading.\(section.id)")
@@ -452,8 +487,8 @@ private struct HomeSongRecommendationRow: View {
                                          coverSize: coverSize)
                     .frame(width: DesignTokens.Artwork.rowCoverSize, height: DesignTokens.Artwork.rowCoverSize)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(item.title).font(.subheadline).foregroundStyle(.primary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
-                    Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                    Text(item.title).font(.footnote.weight(.medium)).foregroundStyle(.primary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                    Text(item.subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
                 }
                 Spacer(minLength: 0)
             }.frame(minHeight: 64).fixedSize(horizontal: false, vertical: true).contentShape(.rect)
@@ -473,8 +508,6 @@ private struct HomeContentCard: View {
     @Environment(\.openLibraryRoute) private var openRoute
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var textSize
-    @ScaledMetric(relativeTo: .caption) private var eyebrowSize: CGFloat = 12
-    @ScaledMetric(relativeTo: .footnote) private var subtitleSize: CGFloat = 13
 
     var body: some View {
         Button {
@@ -500,10 +533,10 @@ private struct HomeContentCard: View {
                         }
                     }
                 if !large {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(item.title).font(.subheadline).foregroundStyle(.primary).lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text(item.title).font(.footnote.weight(.medium)).foregroundStyle(.primary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
                         if !item.subtitle.isEmpty {
-                            Text(item.subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                            Text(item.subtitle).font(.footnote).foregroundStyle(.secondary).lineLimit(textSize.isAccessibilitySize ? nil : 1)
                         }
                     }
                 }
@@ -549,11 +582,11 @@ private struct HomeContentCard: View {
     private var caption: some View {
         VStack(alignment: .leading, spacing: 4) {
             if let eyebrow = item.eyebrow, !eyebrow.isEmpty {
-                Text(eyebrow).font(.system(size: eyebrowSize)).foregroundStyle(.white.opacity(0.75)).lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                Text(eyebrow).font(.footnote).foregroundStyle(.white.opacity(0.75)).lineLimit(textSize.isAccessibilitySize ? nil : 1)
             }
-            if item.style != .daily { Text(item.title).font(.title2.bold()).lineLimit(textSize.isAccessibilitySize ? nil : 2) }
+            if item.style != .daily { Text(item.title).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? nil : 2) }
             if !item.subtitle.isEmpty {
-                Text(item.subtitle).font(.system(size: subtitleSize)).foregroundStyle(.white.opacity(0.8)).lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                Text(item.subtitle).font(.footnote).foregroundStyle(.white.opacity(0.8)).lineLimit(textSize.isAccessibilitySize ? nil : 1)
             }
         }
         .multilineTextAlignment(.leading)

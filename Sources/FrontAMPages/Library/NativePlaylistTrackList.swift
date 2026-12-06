@@ -219,6 +219,9 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
     public var headerSeparatorInset: CGFloat = 0
     public var lastSongSeparatorLeading: CGFloat = 20
     public var swipeMode: NativePlaylistSwipeMode = .standard(animateFavoriteRemoval: false)
+    var dailyRowInk: DailyRowInk?
+    var snapsBackToHeader = false
+    var footerContinuationColor: UIColor?
     public var scrollDistance: PlaylistScrollDistance? = nil
     public var pendingPlaybackSongID: String? = nil
     var rowPositions: [PlaylistTrackPosition]? = nil
@@ -319,6 +322,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
     private var observedActive = false
     private var playbackObservationToken = 0
     private var lastReachedEndCount: Int?
+    private let footerContinuation = UIView()
 
     public init() {
         super.init(collectionViewLayout: UICollectionViewCompositionalLayout.list(using: .init(appearance: .plain)))
@@ -529,6 +533,20 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             || self.environment.libraryDownloads !== environment.libraryDownloads
             || self.environment.accessibilityReduceMotion != environment.accessibilityReduceMotion
 
+        collectionView.bounces = !model.snapsBackToHeader
+        if let color = model.footerContinuationColor {
+            if footerContinuation.superview == nil {
+                let background = UIView()
+                background.isUserInteractionEnabled = false
+                background.addSubview(footerContinuation)
+                collectionView.backgroundView = background
+            }
+            footerContinuation.backgroundColor = color
+        } else if footerContinuation.superview != nil {
+            footerContinuation.removeFromSuperview()
+            collectionView.backgroundView = nil
+        }
+        let inkChanged = self.model?.dailyRowInk != model.dailyRowInk
         self.model = model
         self.environment = environment
 
@@ -570,7 +588,15 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             || previousAddMusic != model.showsAddMusicRow
             || previousIndices.count != ids.count
             || sectionsChanged
-        let globalAppearanceChanged = schemeChanged || backgroundChanged || environmentChanged
+        if inkChanged && !songsChanged {
+            for case let cell as PlaylistTrackCell in collectionView.visibleCells {
+                guard let path = collectionView.indexPath(for: cell),
+                      case .song(let position) = source.itemIdentifier(for: path) else { continue }
+                cell.setFeaturedArtworkInk(model.dailyRowInk)
+                if model.dailyRowInk == nil { configureSongCell(cell, id: position) }
+            }
+        }
+        let globalAppearanceChanged = schemeChanged || backgroundChanged || environmentChanged || (inkChanged && songsChanged)
         let albumTitleChanged = model.rowStyle == .trackNumber && previousTitle != model.title
         let albumPlaybackChanged = model.rowStyle == .trackNumber && playbackVisualsChanged
         guard songsChanged || structureChanged || globalAppearanceChanged || albumTitleChanged || footerContentChanged
@@ -684,16 +710,18 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
 
     private func configureSongCell(_ cell: PlaylistTrackCell, id: PlaylistTrackPosition) {
         guard let song = song(for: id), let model else { return }
-        let secondary = secondaryColor()
+        let secondary = model.dailyRowInk.map { currentPalette.shifted($0.artist) } ?? secondaryColor()
+        let icons = model.dailyRowInk.map { currentPalette.shifted($0.icons) } ?? secondary
+        cell.setFeaturedArtworkInk(model.dailyRowInk)
         let isCurrent = observedSongID == id.songID
         cell.palette = currentPalette
         cell.configure(
             song: song,
             cornerRadius: model.rowCornerRadius,
             subtitleColor: secondary,
-            favoriteColor: model.usesLibrarySongAppearance ? .systemYellow : secondary,
-            downloadColor: secondary,
-            moreColor: model.usesLibrarySongAppearance ? .label : secondary,
+            favoriteColor: model.usesLibrarySongAppearance ? .systemYellow : icons,
+            downloadColor: icons,
+            moreColor: model.usesLibrarySongAppearance ? .label : icons,
             isCurrent: isCurrent,
             isPlayingActive: isCurrent && observedActive,
             analyzer: environment.songRowPlayback?.playbackSpectrum,
@@ -869,7 +897,32 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         (cell as? PlaylistTrackCell)?.setSpectrumDisplayed(false)
     }
 
+    public override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        layoutFooterContinuation()
+    }
+
+    private func layoutFooterContinuation() {
+        guard let background = footerContinuation.superview else { return }
+        let end = collectionView.convert(CGPoint(x: 0, y: collectionView.contentSize.height), to: background).y
+        let top = max(background.bounds.minY, end.rounded(.down))
+        footerContinuation.frame = CGRect(x: 0, y: top, width: background.bounds.width,
+                                          height: max(0, background.bounds.maxY - top))
+    }
+
+    public override func scrollViewWillEndDragging(_ scrollView: UIScrollView, withVelocity velocity: CGPoint,
+                                                  targetContentOffset: UnsafeMutablePointer<CGPoint>) {
+        guard model?.snapsBackToHeader == true, velocity.y < 0 else { return }
+        let top = -scrollView.adjustedContentInset.top
+        let projectedDistance = targetContentOffset.pointee.y - top
+        // A fast return settles at the artwork. Slow drags still allow reading partway through it.
+        if velocity.y < -2 || (velocity.y < -0.5 && projectedDistance < scrollView.bounds.width) {
+            targetContentOffset.pointee.y = top
+        }
+    }
+
     public override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        layoutFooterContinuation()
         guard let scrollDistance = model?.scrollDistance else { return }
         let next = min(scrollView.contentOffset.y + scrollView.adjustedContentInset.top, 500)
         if abs(scrollDistance.distance - next) > 0.25 {
@@ -929,6 +982,14 @@ private final class AccessibleTrackTitle: UILabel {
 }
 
 private final class PlaylistTrackCell: UICollectionViewListCell {
+    private var dailyRowInk: DailyRowInk?
+
+    func setFeaturedArtworkInk(_ values: DailyRowInk?) {
+        dailyRowInk = values
+        downloadBadge.usesFeaturedArtworkInk = values != nil
+        setNeedsUpdateConfiguration()
+    }
+
     private let favoriteStar = UIImageView()
     private let artworkContainer = UIView()
     private let artworkCover = UIView()
@@ -1220,6 +1281,17 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
     override func updateConfiguration(using state: UICellConfigurationState) {
         super.updateConfiguration(using: state)
         backgroundConfiguration = CollectionTrackUI.translucentCellBackground(for: self, state: state, traitCollection: traitCollection, palette: palette)
+        guard let palette, let dailyRowInk else { return }
+        // These rows are opaque. Resolve the same sRGB plus-lighter operation against their
+        // current fill, including selection and swipe, before UIKit rasterizes the glyphs.
+        let fill = state.isSwiped ? palette.swiped : (state.isSelected ? palette.highlight : palette.background)
+        let row = CollectionPagePalette(background: fill, isDark: true)
+        let ink = row.shifted(dailyRowInk.icons)
+        subtitleLabel.textColor = row.shifted(dailyRowInk.artist)
+        favoriteStar.tintColor = ink
+        moreButton.tintColor = ink
+        downloadBadge.secondaryColor = ink
+
     }
 
     func rebindArtwork(to latest: LibrarySongItem) {
@@ -1400,8 +1472,14 @@ private extension UIAccessibilityContrast {
 }
 
 private final class PlaylistDownloadBadgeView: UIView {
+    var usesFeaturedArtworkInk = false {
+        didSet { if oldValue != usesFeaturedArtworkInk { updateIndicatorColors() } }
+    }
     var secondaryColor: UIColor = UIColor.label.withAlphaComponent(0.26) {
-        didSet { imageView.tintColor = secondaryColor }
+        didSet {
+            imageView.tintColor = secondaryColor
+            if usesFeaturedArtworkInk { updateIndicatorColors() }
+        }
     }
     private let button = UIButton(type: .system)
     private let imageView = UIImageView()
@@ -1479,9 +1557,15 @@ private final class PlaylistDownloadBadgeView: UIView {
         ])
 
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (_: PlaylistDownloadBadgeView, _: UITraitCollection) in
-            self?.trackLayer.strokeColor = UIColor.label.withAlphaComponent(0.3).cgColor
-            self?.progressLayer.strokeColor = UIColor.label.cgColor
+            self?.updateIndicatorColors()
         }
+    }
+
+    private func updateIndicatorColors() {
+        let color = usesFeaturedArtworkInk ? secondaryColor : .label
+        trackLayer.strokeColor = color.withAlphaComponent(0.3).cgColor
+        progressLayer.strokeColor = color.cgColor
+        spinner.color = usesFeaturedArtworkInk ? color : nil
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -1526,7 +1610,7 @@ private final class PlaylistDownloadBadgeView: UIView {
             widthConstraint.constant = usesAccessibilityLayout ? 44 : 28
             imageView.image = UIImage(systemName: "exclamationmark.circle",
                                       withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))
-            imageView.tintColor = .label
+            imageView.tintColor = usesFeaturedArtworkInk ? secondaryColor : .label
             imageView.isHidden = false
             button.isUserInteractionEnabled = true
             button.accessibilityLabel = pageText("下载失败，轻点重试")

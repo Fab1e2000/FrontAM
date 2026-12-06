@@ -21,6 +21,11 @@ public struct PlaylistDetailView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     public let playlistID: String
+    @Environment(\.dailyRecommendationByline) private var dailyByline
+    @Environment(\.openLibraryRoute) private var openRoute
+    @State private var showsInkAdjustment = false
+    private let dailyInk = DailyInkAdjustment.shared
+    @State private var dailyScroll = PlaylistScrollDistance()
     @State private var coverSize: CGSize?
     @State private var detailHasAppeared = false
     @State private var submission = PlaylistSubmission()
@@ -97,6 +102,7 @@ public struct PlaylistDetailView: View {
     }
 
     private var preparedBackdrop: AlbumArtworkBackdrop? {
+        if dailyByline != nil { return HomeMetrics.dailyDetailBackdrop }
         if let preview = matchingPreview, preview.usesPlaceholderCover { return preview.albumBackdrop }
         let artwork = backgroundArtwork
         return loadArtwork.provider.cachedBackdrop(for: artwork)
@@ -131,7 +137,7 @@ public struct PlaylistDetailView: View {
             }
         }
         .task(id: backgroundArtwork) {
-            guard matchingPreview?.usesPlaceholderCover != true else { return }
+            guard dailyByline == nil, matchingPreview?.usesPlaceholderCover != true else { return }
             let artwork = backgroundArtwork
             let result = await CollectionBackdropResolver.resolve(artwork: artwork, loadArtwork: loadArtwork)
             guard !Task.isCancelled else { return }
@@ -170,6 +176,7 @@ public struct PlaylistDetailView: View {
                 if let close = closeLibraryDetail.handler { close() } else { dismiss() }
             }
         }
+        .sheet(isPresented: $showsInkAdjustment) { DailyInkAdjustmentPanel() }
         .sheet(isPresented: $showsAddMusic) {
             PlaylistAddMusicContent(playlistID: playlistID, library: library, songs: availableSongsProvider,
                                     recentlyPlayedSongs: recentlyPlayedSongs)
@@ -229,21 +236,29 @@ public struct PlaylistDetailView: View {
                : hasMore ? pageText("\(library.onlineTrackCounts[playlistID] ?? tracks.count)首歌")
                : pageText("\(tracks.count)首歌，\(totalDuration(of: tracks) / 60)分钟"))
             : nil
+        var artistIDs = Set<String>()
+        let artists = dailyByline == nil ? [] : tracks.flatMap(\.artistReferences).filter { artistIDs.insert($0.id).inserted }
         let summaryFooter = summary.map { text in
-            AnyView(Text(text)
-                .font(.subheadline)
-                .foregroundStyle(resolvedSecondaryColor)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
-                .padding(.top, 14)
-                .padding(.bottom, 30))
+            AnyView(VStack(alignment: .leading, spacing: 0) {
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(dailyByline == nil ? resolvedSecondaryColor : dailyInk.color(.summary))
+                    .blendMode(dailyByline == nil ? .normal : .plusLighter)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 20)
+                    .padding(.top, 14)
+                    .padding(.bottom, 30)
+                if !artists.isEmpty {
+                    DailyFeaturedArtists(artists: artists, owner: playlist.sourceOwnerID, open: openRoute)
+                }
+            })
         }
         var list = NativePlaylistTrackList(
             songs: awaitingDetail ? [] : displayed.tracks,
             title: playlist.title,
             header: AnyView(header(playlist, tracks: tracks)
-                .padding(.horizontal, 20)
-                .padding(.bottom, tracks.isEmpty ? 39 : 24)),
+                .padding(.horizontal, dailyByline == nil ? 20 : 0)
+                .padding(.bottom, dailyByline == nil ? (tracks.isEmpty ? 39 : 24) : 20)),
             banner: errorBanner,
             footer: summaryFooter,
             showsAddMusicRow: query.isEmpty && playlist.canEditTracks,
@@ -260,7 +275,9 @@ public struct PlaylistDetailView: View {
                     }
                 }),
             pendingPlaybackSongID: pendingPlayback?.songID,
-            footerContentID: summary,
+            footerContentID: dailyByline == nil ? summary : summary.map {
+                $0 + "|\(dailyInk.percent(.summary))|" + artists.map { $0.id + $0.name }.joined(separator: "|")
+            },
             onPlaySong: { _, index in requestPlayback(at: index, in: playlist, displayed: displayed) },
             onAddMusic: { showsAddMusic = true },
             onReachedEnd: {
@@ -269,6 +286,10 @@ public struct PlaylistDetailView: View {
                 Task { await library.loadMoreOnlinePlaylist?(playlistID) }
             }
         )
+        list.scrollDistance = dailyByline == nil ? nil : dailyScroll
+        list.dailyRowInk = dailyByline == nil ? nil : dailyInk.row
+        list.snapsBackToHeader = dailyByline != nil
+        list.footerContinuationColor = artists.isEmpty ? nil : UIColor(DailyFeaturedArtists.backgroundColor)
         list.rowPositions = awaitingDetail ? [] : displayed.rowPositions
         list.pendingPlaybackPosition = pendingPlayback.map { .init(songID: $0.songID, occurrence: $0.occurrence) }
         if playlist.canEditTracks && !playlist.isAccountEditable {
@@ -284,26 +305,39 @@ public struct PlaylistDetailView: View {
         return list
         .ignoresSafeArea(.container, edges: .vertical)
         .background(pageBackground)
-        .detailLoadingMask(awaitingDetail: awaitingDetail || (matchingPreview?.usesPlaceholderCover == true && !detailHasAppeared),
+        .detailLoadingMask(awaitingDetail: (dailyByline == nil && awaitingDetail) || (matchingPreview?.usesPlaceholderCover == true && !detailHasAppeared),
                            pageColor: pageBackground)
         .onAppear { detailHasAppeared = true }
         .environment(\.colorScheme, scheme)
         .environment(\.collectionPagePalette, palette)
         .modifier(PlaylistRootChrome(isRoot: chrome?.isRoot == true))
         .libraryRootAccountButton()
-        .modifier(PlaylistDetailSearch(query: $query, enabled: awaitingDetail || !tracks.isEmpty))
+        .modifier(PlaylistDetailSearch(query: $query, enabled: dailyByline == nil && (awaitingDetail || !tracks.isEmpty)))
         .toolbar {
-            if !awaitingDetail {
+            if !awaitingDetail || dailyByline != nil {
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button(pageText("开始协作"), systemImage: "person.fill.badge.plus") {}.disabled(true)
-                    Button(pageText("共享"), systemImage: "square.and.arrow.up") {}.disabled(true)
+                    if let dailyByline {
+                        ShareLink(item: ([playlist.title, dailyByline] + tracks.map { "\($0.title) — \($0.artist)" }).joined(separator: "\n")) {
+                            Label(pageText("共享"), systemImage: "square.and.arrow.up").featuredArtworkInk(dailyInk.color(.controls))
+                        }
+                    } else {
+                        Button(pageText("开始协作"), systemImage: "person.fill.badge.plus") {}.disabled(true)
+                        Button(pageText("共享"), systemImage: "square.and.arrow.up") {}.disabled(true)
+                    }
                 }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                if dailyByline == nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
+                        if dailyByline != nil {
+                            Button("调节加亮效果", systemImage: "slider.horizontal.3") { showsInkAdjustment = true }
+                        }
                         detailMenu(playlist)
                     } label: {
-                        Label(pageText("更多"), systemImage: "ellipsis")
+                        if dailyByline != nil {
+                            Label(pageText("更多"), systemImage: "ellipsis").featuredArtworkInk(dailyInk.color(.controls))
+                        } else {
+                            Label(pageText("更多"), systemImage: "ellipsis")
+                        }
                     }
                     .menuOrder(.fixed)
                     .environment(\.colorScheme, scheme)
@@ -314,33 +348,45 @@ public struct PlaylistDetailView: View {
 
     private func header(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
         VStack(spacing: 0) {
-            LibraryArtworkSurface(content: Group {
-                if matchingPreview?.usesPlaceholderCover == true {
-                    Rectangle().fill(.white.opacity(0.14))
-                        .overlay { Image(systemName: "music.note.list").font(.system(size: 48)).foregroundStyle(.white.opacity(0.8)) }
-                        .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
-                } else if let externalArtwork {
-                    externalArtwork.clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
-                } else {
-                    detailArtwork(playlist)
-                }
-            }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
-                .frame(width: Self.coverSize, height: Self.coverSize)
-                .detailCoverShadow(on: pageBackground, coverSize: externalArtwork == nil ? coverSize : nil)
-                .padding(.top, Self.coverTopInset)
-                .padding(.bottom, 22)
-                .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
-            if chrome?.isRoot != true {
+            if dailyByline != nil {
+                Color.clear.aspectRatio(1.28, contentMode: .fit)
+                    .background {
+                        DailyRecommendationArtwork()
+                            .padding(.top, -120)
+                            .padding(.bottom, -78)
+                    }
+            } else {
+                LibraryArtworkSurface(content: Group {
+                    if matchingPreview?.usesPlaceholderCover == true {
+                        Rectangle().fill(.white.opacity(0.14))
+                            .overlay { Image(systemName: "music.note.list").font(.system(size: 48)).foregroundStyle(.white.opacity(0.8)) }
+                            .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+                    } else if let externalArtwork {
+                        externalArtwork.clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+                    } else {
+                        detailArtwork(playlist)
+                    }
+                }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
+                    .frame(width: Self.coverSize, height: Self.coverSize)
+                    .detailCoverShadow(on: pageBackground, coverSize: externalArtwork == nil ? coverSize : nil)
+                    .padding(.top, Self.coverTopInset)
+                    .padding(.bottom, 22)
+                    .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
+            }
+            if dailyByline != nil || chrome?.isRoot != true {
                 Text(playlist.title).font(.title2.bold()).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
             }
-            Text(playlist.subtitle ?? pageText("我")).font(.title3).padding(.top, 4)
-            if externalActions == nil, let updatedAt = playlist.updatedAt {
+            Text(dailyByline ?? playlist.subtitle ?? pageText("我")).font(.title3).padding(.top, 4)
+            if dailyByline != nil, let date = playlist.subtitle {
+                Text(pageText("\(date) 更新")).font(.caption2.weight(.semibold))
+                    .featuredArtworkInk(dailyInk.color(.updateDate)).padding(.top, 4)
+            } else if externalActions == nil, let updatedAt = playlist.updatedAt {
                 Text("更新于 \(updatedAt, format: .relative(presentation: .named))")
                     .font(.caption2.weight(.semibold))
                     .foregroundStyle(resolvedSecondaryColor)
                     .padding(.top, 4 + 1.0 / 3)
             }
-            if !tracks.isEmpty || library.canCollectPreview(playlist) {
+            if dailyByline != nil || !tracks.isEmpty || library.canCollectPreview(playlist) {
                 let actionsLayout = textSize.isAccessibilitySize
                     ? AnyLayout(VStackLayout(spacing: 14))
                     : AnyLayout(HStackLayout(spacing: 14))
@@ -350,8 +396,7 @@ public struct PlaylistDetailView: View {
                         pendingPlayback = nil
                         collectionActions.play(route, true)
                     } label: {
-                        Label(pageText("随机播放"), systemImage: "shuffle")
-                            .labelStyle(.iconOnly)
+                        Label(pageText("随机播放"), systemImage: "shuffle").labelStyle(.iconOnly)
                     }
                     .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
                     .disabled(tracks.isEmpty)
@@ -375,7 +420,12 @@ public struct PlaylistDetailView: View {
                     }
                     .buttonStyle(PlainButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
                     .disabled(tracks.isEmpty)
-                    if library.canCollectPreview(playlist) {
+                    if dailyByline != nil, let externalActions {
+                        Button(action: externalActions.addSongs) { Image(systemName: "plus") }
+                            .buttonStyle(CollectionCircleButtonStyle())
+                            .accessibilityLabel(pageText("添加到播放列表"))
+                            .disabled(tracks.isEmpty)
+                    } else if library.canCollectPreview(playlist) {
                         Button {
                             externalActions?.collect?()
                         } label: {
@@ -388,7 +438,7 @@ public struct PlaylistDetailView: View {
                     }
                 }
                 .padding(.top, 15)
-                if !library.canCollectPreview(playlist) { CollectionDownloadSummary(route: route) }
+                if dailyByline == nil && !library.canCollectPreview(playlist) { CollectionDownloadSummary(route: route) }
             }
         }
         .frame(maxWidth: .infinity)

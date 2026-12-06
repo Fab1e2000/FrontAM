@@ -1,0 +1,108 @@
+import FrontAMCore
+import SwiftUI
+
+extension EnvironmentValues {
+    /// The personalized byline also identifies the daily recommendation presentation.
+    @Entry public var dailyRecommendationByline: String? = nil
+}
+
+enum FeaturedArtworkInk {
+    static let white: CGFloat = 0.55
+    static let color = Color(.sRGB, white: Double(white), opacity: 1)
+}
+
+extension View {
+    func featuredArtworkInk(_ color: Color = FeaturedArtworkInk.color) -> some View {
+        foregroundStyle(color).blendMode(.plusLighter)
+    }
+}
+
+struct DailyRecommendationArtwork: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.playlistScrollDistance) private var scroll
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        LibraryArtworkSurface(content: DailyRibbonLayer(scroll: scroll, active: scenePhase == .active,
+                                                       reduceMotion: reduceMotion),
+                              cornerRadius: 0, isZoomAlignmentTarget: true)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct DailyRibbonLayer: View {
+    let scroll: PlaylistScrollDistance?
+    let active: Bool
+    let reduceMotion: Bool
+
+    var body: some View {
+        let distance = max(0, scroll?.distance ?? 0)
+        let fade = min(1, max(0, (distance - 150) / 330))
+        HomeRibbonBackdrop(action: .dailySongs, isActive: active && fade < 1)
+            .offset(y: reduceMotion ? 0 : distance * 0.6)
+            .blur(radius: reduceMotion ? 0 : 60 * fade)
+            .opacity(1 - fade)
+            .overlay {
+                LinearGradient(stops: [.init(color: .clear, location: 0.47),
+                                       .init(color: HomeMetrics.dailyDetailBackdrop.color.opacity(0.35), location: 0.72),
+                                       .init(color: HomeMetrics.dailyDetailBackdrop.color, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+            }
+            .background(HomeMetrics.dailyDetailBackdrop.color)
+    }
+}
+
+struct DailyFeaturedArtists: View {
+    static let backgroundColor = Color(.sRGB, red: 172 / 255, green: 30 / 255, blue: 49 / 255)
+
+    let artists: [LibraryArtistReference]
+    let owner: String?
+    let open: OpenLibraryRouteAction
+    @State private var showsAll = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Button { showsAll = true } label: {
+                HStack {
+                    Text(pageText("精选艺人")).font(.headline)
+                    Image(systemName: "chevron.right").font(.footnote.bold()).featuredArtworkInk(DailyInkAdjustment.shared.color(.controls))
+                }
+            }.padding(.horizontal, 20)
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: 12) {
+                    ForEach(artists, id: \.id) { artist in
+                        Button { open(.artist(artist.id)) } label: {
+                            VStack(spacing: 6) {
+                                avatar(artist).frame(width: 104, height: 104)
+                                Text(artist.name).font(.subheadline).lineLimit(2)
+                            }.frame(width: 104)
+                        }
+                    }
+                }
+            }.contentMargins(.horizontal, 20).scrollIndicators(.hidden)
+        }
+        .padding(.vertical, 24)
+        .background(Self.backgroundColor)
+        .buttonStyle(.plain)
+        .sheet(isPresented: $showsAll) {
+            NavigationStack {
+                List(artists, id: \.id) { artist in
+                    Button {
+                        showsAll = false
+                        open(.artist(artist.id))
+                    } label: {
+                        HStack {
+                            avatar(artist).frame(width: 44, height: 44)
+                            Text(artist.name)
+                        }
+                    }
+                }.navigationTitle(pageText("精选艺人"))
+            }
+        }
+    }
+
+    private func avatar(_ artist: LibraryArtistReference) -> some View {
+        ArtistAvatar(source: artist.artwork.map(ArtistAvatarArtwork.portrait) ?? .missing,
+                     identity: .catalog(id: artist.id, ownerID: owner))
+    }
+}
