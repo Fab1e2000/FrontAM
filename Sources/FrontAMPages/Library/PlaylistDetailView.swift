@@ -24,16 +24,11 @@ public struct PlaylistDetailView: View {
     @Environment(\.isHotChartDetail) private var isHotChart
     private var hasFeaturedHeader: Bool { isHotChart || featuredByline != nil }
     @Environment(\.dailyRecommendationByline) private var featuredByline
-    private var usesDailyInk: Bool { hasFeaturedHeader && !isHotChart }
-    private func featuredInk(_ target: DailyInkTarget) -> Color {
-        usesDailyInk ? dailyInk.color(target) : FeaturedArtworkInk.color
-    }
+    private var isDailyRecommendation: Bool { hasFeaturedHeader && !isHotChart }
     private var artistsBackground: Color {
         isHotChart ? Color(.sRGB, red: 157 / 255, green: 38 / 255, blue: 17 / 255) : DailyFeaturedArtists.backgroundColor
     }
     @Environment(\.openLibraryRoute) private var openRoute
-    @State private var showsInkAdjustment = false
-    private let dailyInk = DailyInkAdjustment.shared
     @State private var dailyScroll = PlaylistScrollDistance()
     @State private var coverSize: CGSize?
     @State private var detailHasAppeared = false
@@ -112,7 +107,7 @@ public struct PlaylistDetailView: View {
 
     private var preparedBackdrop: AlbumArtworkBackdrop? {
         if isHotChart { return HomeMetrics.hotChartBackdrop }
-        if usesDailyInk { return HomeMetrics.dailyDetailBackdrop }
+        if isDailyRecommendation { return HomeMetrics.dailyDetailBackdrop }
         if let preview = matchingPreview, preview.usesPlaceholderCover { return preview.albumBackdrop }
         let artwork = backgroundArtwork
         return loadArtwork.provider.cachedBackdrop(for: artwork)
@@ -128,9 +123,6 @@ public struct PlaylistDetailView: View {
         )
     }
 
-    private var resolvedSecondaryColor: Color {
-        palette.detailSecondaryColor
-    }
     private var tracks: [LibrarySongItem] { downloadedTracks ?? library.songs(in: playlistID) }
 
     public var body: some View {
@@ -186,7 +178,6 @@ public struct PlaylistDetailView: View {
                 if let close = closeLibraryDetail.handler { close() } else { dismiss() }
             }
         }
-        .sheet(isPresented: $showsInkAdjustment) { DailyInkAdjustmentPanel() }
         .sheet(isPresented: $showsAddMusic) {
             PlaylistAddMusicContent(playlistID: playlistID, library: library, songs: availableSongsProvider,
                                     recentlyPlayedSongs: recentlyPlayedSongs)
@@ -232,7 +223,7 @@ public struct PlaylistDetailView: View {
         } else {
             errorBanner = library.onlineErrors[playlistID].map { error in
                 AnyView(VStack(alignment: .leading, spacing: 8) {
-                    Text(error).font(.subheadline).foregroundStyle(.secondary)
+                    Text(error).font(.subheadline).foregroundStyle(palette.secondaryColor)
                     Button(pageText("重试")) { Task { await library.loadOnlinePlaylist?(playlistID) } }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -252,14 +243,13 @@ public struct PlaylistDetailView: View {
             AnyView(VStack(alignment: .leading, spacing: 0) {
                 Text(text)
                     .font(.subheadline)
-                    .foregroundStyle(hasFeaturedHeader ? featuredInk(.summary) : resolvedSecondaryColor)
-                    .blendMode(hasFeaturedHeader ? .plusLighter : .normal)
+                    .foregroundStyle(palette.secondaryColor)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 20)
                     .padding(.top, 14)
                     .padding(.bottom, 30)
                 if !artists.isEmpty {
-                    DailyFeaturedArtists(sectionBackground: artistsBackground, controlsInk: featuredInk(.controls), artists: artists, owner: playlist.sourceOwnerID, open: openRoute)
+                    DailyFeaturedArtists(sectionBackground: artistsBackground, artists: artists, owner: playlist.sourceOwnerID, open: openRoute)
                 }
             })
         }
@@ -286,7 +276,7 @@ public struct PlaylistDetailView: View {
                 }),
             pendingPlaybackSongID: pendingPlayback?.songID,
             footerContentID: !hasFeaturedHeader ? summary : summary.map {
-                $0 + "|\(usesDailyInk ? dailyInk.percent(.summary) : 55)|" + artists.map { $0.id + $0.name }.joined(separator: "|")
+                $0 + "|" + artists.map { $0.id + $0.name }.joined(separator: "|")
             },
             onPlaySong: { _, index in requestPlayback(at: index, in: playlist, displayed: displayed) },
             onAddMusic: { showsAddMusic = true },
@@ -297,7 +287,7 @@ public struct PlaylistDetailView: View {
             }
         )
         list.scrollDistance = hasFeaturedHeader ? dailyScroll : nil
-        list.rowInk = usesDailyInk ? dailyInk.row : CollectionRowInk()
+        list.usesDetailInk = true
         list.snapsBackToHeader = hasFeaturedHeader
         list.footerContinuationColor = artists.isEmpty ? nil : UIColor(artistsBackground)
         list.rowPositions = awaitingDetail ? [] : displayed.rowPositions
@@ -328,28 +318,21 @@ public struct PlaylistDetailView: View {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if hasFeaturedHeader {
                         ShareLink(item: ([playlist.title, featuredByline ?? playlist.subtitle ?? "NeoMusic"] + tracks.map { "\($0.title) — \($0.artist)" }).joined(separator: "\n")) {
-                            Label(pageText("共享"), systemImage: "square.and.arrow.up").featuredArtworkInk(featuredInk(.controls))
+                            Label(pageText("共享"), systemImage: "square.and.arrow.up").foregroundStyle(palette.iconColor)
                         }
                     } else {
-                        Button {} label: { Label(pageText("开始协作"), systemImage: "person.fill.badge.plus").foregroundStyle(resolvedSecondaryColor) }
+                        Button {} label: { Label(pageText("开始协作"), systemImage: "person.fill.badge.plus").foregroundStyle(palette.iconColor) }
                             .disabled(true)
-                        Button {} label: { Label(pageText("共享"), systemImage: "square.and.arrow.up").foregroundStyle(resolvedSecondaryColor) }
+                        Button {} label: { Label(pageText("共享"), systemImage: "square.and.arrow.up").foregroundStyle(palette.iconColor) }
                             .disabled(true)
                     }
                 }
                 if !hasFeaturedHeader { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        if usesDailyInk {
-                            Button("调节加亮效果", systemImage: "slider.horizontal.3") { showsInkAdjustment = true }
-                        }
                         detailMenu(playlist)
                     } label: {
-                        if hasFeaturedHeader {
-                            Label(pageText("更多"), systemImage: "ellipsis").featuredArtworkInk(featuredInk(.controls))
-                        } else {
-                            Label(pageText("更多"), systemImage: "ellipsis").foregroundStyle(resolvedSecondaryColor)
-                        }
+                        Label(pageText("更多"), systemImage: "ellipsis").foregroundStyle(palette.iconColor)
                     }
                     .menuOrder(.fixed)
                     .environment(\.colorScheme, scheme)
@@ -396,12 +379,12 @@ public struct PlaylistDetailView: View {
                     : playlist.subtitle.map { DailyRecommendationDate.caption($0) }
                 if let dateCaption {
                     Text(dateCaption).font(.caption2.weight(.semibold))
-                        .featuredArtworkInk(featuredInk(.updateDate)).padding(.top, 4)
+                        .foregroundStyle(palette.secondaryColor).padding(.top, 4)
                 }
             } else if externalActions == nil, let updatedAt = playlist.updatedAt {
                 Text("更新于 \(updatedAt, format: .relative(presentation: .named))")
                     .font(.caption2.weight(.semibold))
-                    .foregroundStyle(resolvedSecondaryColor)
+                    .foregroundStyle(palette.secondaryColor)
                     .padding(.top, 4 + 1.0 / 3)
             }
             if hasFeaturedHeader || !tracks.isEmpty || library.canCollectPreview(playlist) {

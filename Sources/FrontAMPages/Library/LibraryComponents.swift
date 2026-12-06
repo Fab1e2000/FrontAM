@@ -58,6 +58,7 @@ public struct PlayShuffleButtons: View {
 public struct AlbumCard: View {
     public let item: LibraryShelfItem
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.collectionPagePalette) private var palette
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -74,7 +75,7 @@ public struct AlbumCard: View {
                 }
                 .font(.footnote.weight(.medium))
                 if let subtitle = item.subtitle {
-                    Text(subtitle).font(.footnote).foregroundStyle(.secondary)
+                    Text(subtitle).font(.footnote).foregroundStyle(palette?.secondaryColor ?? .secondary)
                         .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                 }
             }

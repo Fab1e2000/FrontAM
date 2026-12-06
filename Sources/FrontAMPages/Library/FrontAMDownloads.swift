@@ -141,7 +141,7 @@ public struct CollectionDownloadSummary: View {
     public var body: some View {
         if let summary = downloads?.collectionState(of: route), let text = summary.failureSummary {
             VStack(spacing: 8) {
-                Text(text).foregroundStyle(palette?.detailSecondaryColor ?? .secondary)
+                Text(text).foregroundStyle(palette?.secondaryColor ?? .secondary)
                     .multilineTextAlignment(.center)
                 if !summary.isActive {
                     Button(pageText("重试未完成的\(summary.totalCount - summary.completedCount)首"), systemImage: "arrow.clockwise") {

@@ -5,6 +5,7 @@ import UIKit
 public struct AlbumSongPosition: View {
     public let song: LibrarySongItem
     public var foreground: Color? = nil
+    public var favoriteColor: Color? = nil
     @Environment(\.songRowPlayback) private var playback
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.songPlaybackIndicatorsActive) private var indicatorsActive
@@ -26,13 +27,15 @@ public struct AlbumSongPosition: View {
             }
         }
         .frame(width: positionWidth)
-        .overlay(alignment: .leading) { FavoriteMark(isFavorite: song.isFavorite, color: foreground ?? .secondary, leadingOffset: -13.5) }
+        .overlay(alignment: .leading) { FavoriteMark(isFavorite: song.isFavorite, color: favoriteColor ?? foreground ?? .secondary, leadingOffset: -13.5) }
     }
 
     public init(song: LibrarySongItem,
-                foreground: Color? = nil) {
+                foreground: Color? = nil,
+                favoriteColor: Color? = nil) {
         self.song = song
         self.foreground = foreground
+        self.favoriteColor = favoriteColor
     }
 }
 

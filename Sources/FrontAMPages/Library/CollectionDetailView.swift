@@ -268,7 +268,7 @@ private struct CollectionDetailContent: View {
                     LibraryMenuContents(sections: toolbarActions.toolbarSections(for: item, route: route), firstSectionIsRow: detail.kind == .album)
                 }
             } label: {
-                Label(pageText("更多"), systemImage: "ellipsis").foregroundStyle(palette.detailSecondaryColor)
+                Label(pageText("更多"), systemImage: "ellipsis").foregroundStyle(palette.iconColor)
             }
             .menuOrder(.fixed)
         }
@@ -298,7 +298,7 @@ private struct CollectionDetailContent: View {
             Text(summary)
         }
         .font(.system(size: albumFooterFontSize))
-        .foregroundStyle(palette.detailSecondaryColor)
+        .foregroundStyle(palette.secondaryColor)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, detail.albumReleaseDateText == nil ? 20 : 17)
@@ -330,7 +330,7 @@ private struct CollectionDetailContent: View {
             banner: nil,
             footer: AnyView(Text(footerText)
                 .font(.subheadline)
-                .foregroundStyle(palette.detailSecondaryColor)
+                .foregroundStyle(palette.secondaryColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
@@ -346,7 +346,7 @@ private struct CollectionDetailContent: View {
             onPlaySong: { _, index in songActions.play(shownSongs, index, detail.title) },
             onReachedEnd: (query.isEmpty && hasMoreSongs) ? onReachedEnd : nil
         )
-        list.rowInk = CollectionRowInk()
+        list.usesDetailInk = true
         return list
         .ignoresSafeArea(.container, edges: .vertical)
         .task(id: CompleteCollectionSearchRequest(active: !query.isEmpty, hasMore: hasMoreSongs)) {
@@ -383,7 +383,7 @@ private struct CollectionDetailContent: View {
                     Image(systemName: "star.fill")
                         .font(.footnote)
                         .baselineOffset(2)
-                        .foregroundStyle(palette.detailSecondaryColor)
+                        .foregroundStyle(palette.iconColor)
                         .accessibilityLabel(pageText("已喜爱"))
                 }
             }
@@ -397,7 +397,7 @@ private struct CollectionDetailContent: View {
             if let caption = detail.caption {
                 Text(caption)
                     .font(.caption2.weight(isFavorites ? .semibold : .bold))
-                    .foregroundStyle(palette.detailSecondaryColor)
+                    .foregroundStyle(palette.secondaryColor)
                     .padding(.top, 5 - 2.0 / 3)
             }
         }

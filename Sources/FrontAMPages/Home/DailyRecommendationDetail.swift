@@ -9,7 +9,7 @@ extension EnvironmentValues {
 }
 
 enum FeaturedArtworkInk {
-    static let white = CollectionRowInk.standardStrength
+    static let white: CGFloat = 0.55
     static let color = Color(.sRGB, white: Double(white), opacity: 1)
 }
 
@@ -88,18 +88,21 @@ struct DailyFeaturedArtists: View {
     static let backgroundColor = Color(.sRGB, red: 172 / 255, green: 30 / 255, blue: 49 / 255)
 
     var sectionBackground = Self.backgroundColor
-    var controlsInk = FeaturedArtworkInk.color
     let artists: [LibraryArtistReference]
     let owner: String?
     let open: OpenLibraryRouteAction
     @State private var showsAll = false
+
+    private var chevronColor: Color {
+        CollectionPagePalette(background: UIColor(sectionBackground), isDark: true).iconColor
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Button { showsAll = true } label: {
                 HStack {
                     Text(pageText("精选艺人")).font(.headline)
-                    Image(systemName: "chevron.right").font(.footnote.bold()).featuredArtworkInk(controlsInk)
+                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(chevronColor)
                 }
             }.padding(.horizontal, 20)
             ScrollView(.horizontal) {

@@ -80,6 +80,13 @@ public struct ArtistDetailView: View {
         let color = fill.resolve(in: EnvironmentValues())
         let scheme = AlbumArtworkBackdrop.colorScheme(linearRed: Double(color.linearRed),
                                                       green: Double(color.linearGreen), blue: Double(color.linearBlue))
+        let fillUIColor = UIColor(
+            red: CGFloat(ArtworkColorSpace.linearToSRGB(color.linearRed)),
+            green: CGFloat(ArtworkColorSpace.linearToSRGB(color.linearGreen)),
+            blue: CGFloat(ArtworkColorSpace.linearToSRGB(color.linearBlue)),
+            alpha: 1
+        )
+        let palette = CollectionPagePalette(background: fillUIColor, isDark: scheme == .dark)
         let barScheme = headerMenuScheme ?? scheme
         let barInk: Color = barScheme == .dark ? .white : .black
         ScrollView {
@@ -113,11 +120,15 @@ public struct ArtistDetailView: View {
                         CollectionCardLink(item: latest) { ArtworkView(artwork: latest.artwork, hidesLoadingPlaceholder: true).frame(width: 96, height: 96) }
                         CollectionCardLink(item: latest) {
                             VStack(alignment: .leading, spacing: 2) {
-                                if let caption = detail.latestCaption { Text(caption).font(.system(size: captionSize)) }
+                                if let caption = detail.latestCaption {
+                                    Text(caption).font(.system(size: captionSize))
+                                        .foregroundStyle(palette.secondaryColor)
+                                }
                                 Text(latest.title).font(.system(size: releaseTitleSize, weight: .semibold))
                                     .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                                 if let subtitle = latest.subtitle {
                                     Text(subtitle).font(.system(size: captionSize))
+                                        .foregroundStyle(palette.secondaryColor)
                                         .lineLimit(textSize.isAccessibilitySize ? nil : 1)
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
@@ -141,7 +152,7 @@ public struct ArtistDetailView: View {
                 }
                 if !detail.songs.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
-                        heading(.songs)
+                        heading(.songs, iconColor: palette.iconColor)
                         VStack(spacing: 0) {
                             ForEach(detail.songs.prefix(5)) { song in
                                 ArtistSongRow(song: song, songs: detail.songs, source: detail.name, dark: true, playSong: playSongRow ?? playSong)
@@ -151,15 +162,15 @@ public struct ArtistDetailView: View {
                 }
                 ForEach(detail.errors.keys.sorted(), id: \.self) { key in
                     VStack(spacing: 8) {
-                        Text(detail.errors[key] ?? "").font(.footnote)
+                        Text(detail.errors[key] ?? "").font(.footnote).foregroundStyle(palette.secondaryColor)
                         if let retry { Button(pageText("重试")) { retry(key) } }
                     }.padding(.horizontal, 20).padding(.top, 16)
                 }
-                shelf(.albums, items: detail.albums)
-                shelf(.singles, items: detail.singles)
+                shelf(.albums, items: detail.albums, iconColor: palette.iconColor)
+                shelf(.singles, items: detail.singles, iconColor: palette.iconColor)
                 if !detail.similar.isEmpty {
                     VStack(alignment: .leading, spacing: 12) {
-                        heading(.similar).padding(.horizontal, 20)
+                        heading(.similar, iconColor: palette.iconColor).padding(.horizontal, 20)
                         ScrollView(.horizontal) {
                             LazyHStack(spacing: 12) {
                                 ForEach(detail.similar) { artist in
@@ -186,6 +197,7 @@ public struct ArtistDetailView: View {
             }
         }
         .ignoresSafeArea(edges: .top).scrollEdgeEffectHidden(true, for: .top).foregroundStyle(.white)
+        .environment(\.collectionPagePalette, palette)
         .libraryTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -241,11 +253,11 @@ public struct ArtistDetailView: View {
             actions.notify(detail.isFavorite ? .unfavorited : .favorited)
         }
     }
-    private func heading(_ section: ArtistSection) -> some View {
+    private func heading(_ section: ArtistSection, iconColor: Color) -> some View {
         LibraryRouteLink(value: .artistSection(identity, section)) {
             HStack(spacing: 6) {
                 Text(section.title).font(.system(size: headingSize, weight: .bold))
-                Image(systemName: "chevron.right").font(.system(size: 16, weight: .semibold))
+                Image(systemName: "chevron.right").font(.system(size: 16, weight: .semibold)).foregroundStyle(iconColor)
             }
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .contentShape(.rect)
@@ -253,10 +265,10 @@ public struct ArtistDetailView: View {
         .padding(.vertical, -8)
         .buttonStyle(.plain)
     }
-    @ViewBuilder private func shelf(_ section: ArtistSection, items: [LibraryShelfItem]) -> some View {
+    @ViewBuilder private func shelf(_ section: ArtistSection, items: [LibraryShelfItem], iconColor: Color) -> some View {
         if !items.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
-                heading(section).padding(.horizontal, 20)
+                heading(section, iconColor: iconColor).padding(.horizontal, 20)
                 ScrollView(.horizontal) { LazyHStack(alignment: .top, spacing: 12) { ForEach(items) { item in CollectionCardLink(item: item) { AlbumCard(item: item) }.frame(width: 160) } }.scrollTargetLayout() }
                     .fixedSize(horizontal: false, vertical: true)
                     .contentMargins(.horizontal, 20).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
@@ -362,21 +374,24 @@ private struct ArtistSongRow: View {
     var showsSeparator = true
     var playSong: ((LibrarySongItem) -> Void)?
     @Environment(\.songMenuActions) private var actions
+    @Environment(\.collectionPagePalette) private var palette
     @ScaledMetric(relativeTo: .body) private var titleSize = 17.0
     @ScaledMetric(relativeTo: .footnote) private var albumSize = 13.0
     var body: some View {
-        let secondaryColor = dark ? Color.white.opacity(0.72) : Color.secondary
+        let subtitleColor = dark ? (palette?.secondaryColor ?? Color.white.opacity(0.72)) : Color.secondary
+        let iconColor = dark ? (palette?.iconColor ?? Color.white.opacity(0.8)) : Color.secondary
+        let separatorColor = dark ? (palette.map { Color(uiColor: $0.separator) } ?? Color.white.opacity(0.2)) : Color.black.opacity(0.18)
         SharedSongRow(
             song: song,
             subtitle: song.album,
             appearance: SongRowAppearance(
                 titleFont: .system(size: titleSize),
                 subtitleFont: .system(size: albumSize),
-                subtitleColor: secondaryColor,
+                subtitleColor: subtitleColor,
                 titleSubtitleSpacing: 1,
-                moreColor: dark ? Color.white.opacity(0.8) : Color.secondary,
-                favoriteMarkColor: secondaryColor,
-                downloadStatusStyle: AnyShapeStyle(secondaryColor),
+                moreColor: iconColor,
+                favoriteMarkColor: iconColor,
+                downloadStatusStyle: AnyShapeStyle(iconColor),
                 minHeight: 0
             )
         ) {
@@ -385,10 +400,11 @@ private struct ArtistSongRow: View {
         } leading: {
             PlaylistSongArtwork(song: song).frame(width: 48, height: 48)
         }
+        .environment(\.detailDownloadInk, dark ? iconColor : nil)
         .padding(.vertical, 4)
         .overlay(alignment: .bottom) {
             if showsSeparator {
-                Rectangle().fill(dark ? Color.white.opacity(0.2) : Color.black.opacity(0.18))
+                Rectangle().fill(separatorColor)
                     .frame(height: 0.33).padding(.leading, 60)
             }
         }
