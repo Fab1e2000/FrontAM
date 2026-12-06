@@ -14,7 +14,7 @@ public enum HomeQuickAction: String, CaseIterable, Identifiable {
         case .hotSongs: pageText("热歌")
         case .heartMode: pageText("心动模式")
         case .privateRadar: pageText("私人雷达")
-        case .privateRoaming: pageText("私人漫游")
+        case .privateRoaming: pageText("漫游")
         case .similarSongs: pageText("相似歌曲")
         }
     }

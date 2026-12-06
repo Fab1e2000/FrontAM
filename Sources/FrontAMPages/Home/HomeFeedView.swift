@@ -135,8 +135,8 @@ public struct HomeQuickActionCard: View {
         let button = Button(action: activate) {
             HomeQuickActionCardLabel(item: item, state: state, sources: artworkSources, sourceID: sourceIdentity)
         }
-        if item.action == .heartMode {
-            button.buttonStyle(HeartModeCardButtonStyle())
+        if item.action.isPlaybackCard {
+            button.buttonStyle(PlaybackCardButtonStyle())
         } else {
             button.buttonStyle(.plain)
         }
@@ -166,19 +166,21 @@ public struct HomeQuickActionCard: View {
 
 }
 
-private struct HeartModeCardButtonStyle: ButtonStyle {
+private struct PlaybackCardButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.contentShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
     }
 }
 
 private extension HomeQuickAction {
+    var isPlaybackCard: Bool { self == .heartMode || self == .privateRoaming }
+
     var usesWholeCardZoom: Bool { self == .dailySongs || self == .hotSongs }
 
     var usesRadarBackdrop: Bool { self == .heartMode || self == .privateRadar }
 
     var hasAnimatedCover: Bool {
-        self == .dailySongs || usesRadarBackdrop || self == .hotSongs
+        usesWholeCardZoom || usesRadarBackdrop || self == .privateRoaming
     }
 }
 
@@ -229,6 +231,8 @@ public struct HomeQuickActionCardLabel: View {
                     Group {
                         if item.action.usesRadarBackdrop {
                             PrivateRadarBackdrop(isActive: coverVisible && scenePhase == .active)
+                        } else if item.action == .privateRoaming {
+                            RoamingFanBackdrop(isActive: coverVisible && scenePhase == .active)
                         } else if animated {
                             HomeRibbonBackdrop(action: item.action, isActive: coverVisible && scenePhase == .active)
                         } else if showsArtwork {
@@ -293,7 +297,7 @@ public struct HomeQuickActionCardContent: View {
     private var featuredEyebrow: String {
         switch state {
         case .idle: item.action.eyebrow
-        case .loading: item.action == .heartMode ? item.action.eyebrow : item.action.loadingMessage
+        case .loading: item.action.isPlaybackCard ? item.action.eyebrow : item.action.loadingMessage
         case .failed: pageText("轻点重试")
         }
     }
