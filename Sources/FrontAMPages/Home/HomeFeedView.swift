@@ -178,7 +178,19 @@ public struct HomeQuickActionCardLabel: View {
 
     @ViewBuilder
     public var body: some View {
-        if item.action.hasAnimatedCover {
+        if item.action == .dailySongs {
+            // SwiftUI owns the button hit region; UIKit owns only the zoom source.
+            Color.clear
+                .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroHeight)
+                .overlay {
+                    LibraryCardArtwork(content: AnyView(label(showsArtwork: true)), sources: sources,
+                                       sourceID: sourceID, cornerRadius: DesignTokens.Radius.heroCard)
+                        .allowsHitTesting(false)
+                }
+                .contentShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
+                .shadow(color: .black.opacity(0.18), radius: 16, x: 0, y: 12)
+                .onScrollVisibilityChange(threshold: 0.01) { coverVisible = $0 }
+        } else if item.action.hasAnimatedCover {
             label(showsArtwork: true)
                 .onScrollVisibilityChange(threshold: 0.01) { coverVisible = $0 }
         } else if let expiration = item.artworkExpiresAt {
@@ -198,7 +210,7 @@ public struct HomeQuickActionCardLabel: View {
                                    eyebrowColor: artworkIsVisible ? .white.opacity(0.75) : .secondary,
                                    secondaryColor: artworkIsVisible ? .white.opacity(0.85) : .secondary)
             .background {
-                LibraryCardArtwork(content: AnyView(
+                let artwork = AnyView(
                     Group {
                         if item.action == .privateRadar {
                             PrivateRadarBackdrop(isActive: coverVisible && scenePhase == .active)
@@ -210,9 +222,13 @@ public struct HomeQuickActionCardLabel: View {
                             Color(.secondarySystemFill).onAppear { hasVisibleArtwork = false }
                         }
                     }.id(sourceID)
-                ), sources: sources, sourceID: sourceID, cornerRadius: DesignTokens.Radius.heroCard)
-                .overlay {
-                    if !artworkIsVisible { Color(.secondarySystemBackground) }
+                )
+                if item.action == .dailySongs {
+                    artwork
+                } else {
+                    LibraryCardArtwork(content: artwork, sources: sources, sourceID: sourceID,
+                                       cornerRadius: DesignTokens.Radius.heroCard)
+                        .overlay { if !artworkIsVisible { Color(.secondarySystemBackground) } }
                 }
             }
             .overlay(alignment: .topTrailing) {
@@ -227,9 +243,11 @@ public struct HomeQuickActionCardLabel: View {
             }
             .clipShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
             .background {
-                RoundedRectangle(cornerRadius: DesignTokens.Radius.heroCard)
-                    .fill(Color(.systemBackground))
-                    .shadow(color: .black.opacity(0.18), radius: 16, x: 0, y: 12)
+                if item.action != .dailySongs {
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.heroCard)
+                        .fill(Color(.systemBackground))
+                        .shadow(color: .black.opacity(0.18), radius: 16, x: 0, y: 12)
+                }
             }
             .contentShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
     }

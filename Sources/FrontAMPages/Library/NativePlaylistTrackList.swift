@@ -323,6 +323,8 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
     private var playbackObservationToken = 0
     private var lastReachedEndCount: Int?
     private let footerContinuation = UIView()
+    private var headerReturn: (time: CFTimeInterval, distance: CGFloat, duration: Double, slope: Double)?
+    private var returnLink: CADisplayLink?
 
     public init() {
         super.init(collectionViewLayout: UICollectionViewCompositionalLayout.list(using: .init(appearance: .plain)))
@@ -533,7 +535,6 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             || self.environment.libraryDownloads !== environment.libraryDownloads
             || self.environment.accessibilityReduceMotion != environment.accessibilityReduceMotion
 
-        collectionView.bounces = !model.snapsBackToHeader
         if let color = model.footerContinuationColor {
             if footerContinuation.superview == nil {
                 let background = UIView()
@@ -914,14 +915,58 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                                                   targetContentOffset: UnsafeMutablePointer<CGPoint>) {
         guard model?.snapsBackToHeader == true, velocity.y < 0 else { return }
         let top = -scrollView.adjustedContentInset.top
+        let distance = scrollView.contentOffset.y - top
+        let bottom = scrollView.contentSize.height - scrollView.bounds.height + scrollView.adjustedContentInset.bottom
+        guard distance > 0, scrollView.contentOffset.y <= bottom else { return }
         let projectedDistance = targetContentOffset.pointee.y - top
-        // A fast return settles at the artwork. Slow drags still allow reading partway through it.
-        if velocity.y < -2 || (velocity.y < -0.5 && projectedDistance < scrollView.bounds.width) {
+        guard velocity.y < -2 || (velocity.y < -0.5 && projectedDistance < scrollView.bounds.width) else { return }
+        guard !environment.accessibilityReduceMotion,
+              let link = scrollView.window?.windowScene?.displayLink(target: self, selector: #selector(advanceHeaderReturn(_:))) else {
             targetContentOffset.pointee.y = top
+            return
         }
+        // The recording shows exponential deceleration. Preserve release velocity and taper the final pixels to rest.
+        let returnSpeed = abs(velocity.y) * 1000
+        let duration = min(2.6, 7 * distance / returnSpeed)
+        targetContentOffset.pointee.y = scrollView.contentOffset.y
+        headerReturn = (CACurrentMediaTime(), distance, duration, returnSpeed * duration / distance)
+        returnLink = link
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+    }
+
+    @objc private func advanceHeaderReturn(_ link: CADisplayLink) {
+        guard let move = headerReturn, !collectionView.isTracking, collectionView.window != nil else {
+            cancelHeaderReturn()
+            return
+        }
+        if collectionView.isDecelerating { collectionView.stopScrollingAndZooming() }
+        let t = min(1, max(0, (link.targetTimestamp - move.time) / move.duration))
+        let taper = 1 - t * t * t * t
+        let remaining = exp(-move.slope * t) * taper * taper
+        collectionView.contentOffset.y = -collectionView.adjustedContentInset.top + move.distance * remaining
+        if t == 1 { cancelHeaderReturn() }
+    }
+
+    private func cancelHeaderReturn() {
+        returnLink?.invalidate()
+        returnLink = nil
+        headerReturn = nil
+    }
+
+    public override func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        cancelHeaderReturn()
+    }
+
+    public override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        cancelHeaderReturn()
     }
 
     public override func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        if model?.snapsBackToHeader == true, scrollView.contentOffset.y < -scrollView.adjustedContentInset.top {
+            scrollView.contentOffset.y = -scrollView.adjustedContentInset.top
+        }
         layoutFooterContinuation()
         guard let scrollDistance = model?.scrollDistance else { return }
         let next = min(scrollView.contentOffset.y + scrollView.adjustedContentInset.top, 500)

@@ -17,6 +17,28 @@ extension View {
     }
 }
 
+enum DailyRecommendationDate {
+    // The recommendation service identifies each edition by its Shanghai calendar day.
+    private static let parser: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(identifier: "Asia/Shanghai")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter
+    }()
+
+    static func caption(_ value: String, now: Date = .now) -> String {
+        guard let date = parser.date(from: value) else { return pageText("\(value) 更新") }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = parser.timeZone
+        let days = calendar.dateComponents([.day], from: date, to: calendar.startOfDay(for: now)).day ?? 0
+        if days == 0 { return pageText("今天更新") }
+        if days == 1 { return pageText("昨天更新") }
+        if days > 1 { return pageText("\(days) 天前更新") }
+        return pageText("\(value) 更新")
+    }
+}
+
 struct DailyRecommendationArtwork: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.playlistScrollDistance) private var scroll

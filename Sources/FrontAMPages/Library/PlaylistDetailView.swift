@@ -378,7 +378,7 @@ public struct PlaylistDetailView: View {
             }
             Text(dailyByline ?? playlist.subtitle ?? pageText("我")).font(.title3).padding(.top, 4)
             if dailyByline != nil, let date = playlist.subtitle {
-                Text(pageText("\(date) 更新")).font(.caption2.weight(.semibold))
+                Text(DailyRecommendationDate.caption(date)).font(.caption2.weight(.semibold))
                     .featuredArtworkInk(dailyInk.color(.updateDate)).padding(.top, 4)
             } else if externalActions == nil, let updatedAt = playlist.updatedAt {
                 Text("更新于 \(updatedAt, format: .relative(presentation: .named))")

@@ -252,3 +252,7 @@
 "歌单已创建，封面未保存。" = "Playlist created. The cover could not be saved. ";
 "歌单已创建，添加歌曲未完成。" = "Playlist created. Adding tracks did not finish. ";
 "未能确认歌单是否已创建。请返回播放列表核对后再新建。" = "The creation request could not be confirmed. Check your playlists before creating another one.";
+
+"今天更新" = "Updated today";
+"昨天更新" = "Updated yesterday";
+"%lld 天前更新" = "Updated %lld days ago";
