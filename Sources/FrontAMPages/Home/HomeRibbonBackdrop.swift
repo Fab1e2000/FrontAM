@@ -5,6 +5,7 @@ struct HomeRibbonBackdrop: View {
     let isActive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     private static let start = Date.now
+    private static let playbackRate = 0.75
 
     var body: some View {
         let model = action == .dailySongs ? RibbonModel.discovery : .energy
@@ -12,7 +13,7 @@ struct HomeRibbonBackdrop: View {
             let elapsed = reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(Self.start))
             Rectangle().fill(.white).colorEffect(ShaderLibrary.bundle(.module).homeRibbons(
                 .boundingRect, .float(model.vertical ? 1 : 0), .floatArray(model.base),
-                .floatArray(model.colors), .floatArray(model.pose(at: elapsed))))
+                .floatArray(model.colors), .floatArray(model.pose(at: elapsed * Self.playbackRate))))
         }
         .accessibilityHidden(true)
     }
