@@ -130,11 +130,15 @@ public struct HomeQuickActionCard: View {
         .accessibilityIdentifier("home.quick-action.\(item.action.rawValue)")
     }
 
-    private var cardButton: some View {
-        Button(action: activate) {
+    @ViewBuilder private var cardButton: some View {
+        let button = Button(action: activate) {
             HomeQuickActionCardLabel(item: item, state: state, sources: artworkSources, sourceID: sourceIdentity)
         }
-        .buttonStyle(.plain)
+        if item.action == .heartMode {
+            button.buttonStyle(HeartModeCardButtonStyle())
+        } else {
+            button.buttonStyle(.plain)
+        }
     }
 
     private func activate() {
@@ -161,9 +165,17 @@ public struct HomeQuickActionCard: View {
 
 }
 
+private struct HeartModeCardButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
+    }
+}
+
 private extension HomeQuickAction {
+    var usesRadarBackdrop: Bool { self == .heartMode || self == .privateRadar }
+
     var hasAnimatedCover: Bool {
-        self == .dailySongs || self == .privateRadar || self == .hotSongs
+        self == .dailySongs || usesRadarBackdrop || self == .hotSongs
     }
 }
 
@@ -212,7 +224,7 @@ public struct HomeQuickActionCardLabel: View {
             .background {
                 let artwork = AnyView(
                     Group {
-                        if item.action == .privateRadar {
+                        if item.action.usesRadarBackdrop {
                             PrivateRadarBackdrop(isActive: coverVisible && scenePhase == .active)
                         } else if animated {
                             HomeRibbonBackdrop(action: item.action, isActive: coverVisible && scenePhase == .active)
@@ -278,7 +290,7 @@ public struct HomeQuickActionCardContent: View {
     private var featuredEyebrow: String {
         switch state {
         case .idle: item.action.eyebrow
-        case .loading: item.action.loadingMessage
+        case .loading: item.action == .heartMode ? item.action.eyebrow : item.action.loadingMessage
         case .failed: pageText("轻点重试")
         }
     }
