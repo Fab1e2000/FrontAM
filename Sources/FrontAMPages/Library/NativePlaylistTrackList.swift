@@ -2,6 +2,21 @@ import FrontAMCore
 import SwiftUI
 import UIKit
 
+struct CollectionRowInk: Equatable {
+    static let standardStrength: CGFloat = 0.55
+    let artist = Self.standardStrength
+    var icons = Self.standardStrength
+}
+
+extension CollectionPagePalette {
+    var detailSecondaryColor: Color { Color(uiColor: shifted(CollectionRowInk.standardStrength)) }
+
+    fileprivate func rowPalette(for state: UICellConfigurationState) -> Self {
+        let fill = state.isSwiped ? swiped : (state.isSelected ? highlight : background)
+        return Self(background: fill, isDark: isDark)
+    }
+}
+
 @MainActor @Observable
 public final class PlaylistScrollDistance {
     public var distance: CGFloat = 0
@@ -23,7 +38,7 @@ public enum CollectionTrackUI {
                                           traitCollection: UITraitCollection,
                                           palette: CollectionPagePalette? = nil) -> UIBackgroundConfiguration {
         var background = cell.defaultBackgroundConfiguration().updated(for: state)
-        let isDark = traitCollection.userInterfaceStyle == .dark
+        let isDark = palette?.isDark ?? (traitCollection.userInterfaceStyle == .dark)
         let overlay: UIColor = isDark ? .white : .black
         if state.isSwiped {
             background.backgroundColor = overlay.withAlphaComponent(0.06)
@@ -219,7 +234,7 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
     public var headerSeparatorInset: CGFloat = 0
     public var lastSongSeparatorLeading: CGFloat = 20
     public var swipeMode: NativePlaylistSwipeMode = .standard(animateFavoriteRemoval: false)
-    var dailyRowInk: DailyRowInk?
+    var rowInk: CollectionRowInk?
     var snapsBackToHeader = false
     var footerContinuationColor: UIColor?
     public var scrollDistance: PlaylistScrollDistance? = nil
@@ -547,7 +562,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             footerContinuation.removeFromSuperview()
             collectionView.backgroundView = nil
         }
-        let inkChanged = self.model?.dailyRowInk != model.dailyRowInk
+        let inkChanged = self.model?.rowInk != model.rowInk
         self.model = model
         self.environment = environment
 
@@ -593,8 +608,8 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             for case let cell as PlaylistTrackCell in collectionView.visibleCells {
                 guard let path = collectionView.indexPath(for: cell),
                       case .song(let position) = source.itemIdentifier(for: path) else { continue }
-                cell.setFeaturedArtworkInk(model.dailyRowInk)
-                if model.dailyRowInk == nil { configureSongCell(cell, id: position) }
+                cell.setRowInk(model.rowInk)
+                if model.rowInk == nil { configureSongCell(cell, id: position) }
             }
         }
         let globalAppearanceChanged = schemeChanged || backgroundChanged || environmentChanged || (inkChanged && songsChanged)
@@ -711,9 +726,9 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
 
     private func configureSongCell(_ cell: PlaylistTrackCell, id: PlaylistTrackPosition) {
         guard let song = song(for: id), let model else { return }
-        let secondary = model.dailyRowInk.map { currentPalette.shifted($0.artist) } ?? secondaryColor()
-        let icons = model.dailyRowInk.map { currentPalette.shifted($0.icons) } ?? secondary
-        cell.setFeaturedArtworkInk(model.dailyRowInk)
+        let secondary = model.rowInk.map { currentPalette.shifted($0.artist) } ?? secondaryColor()
+        let icons = model.rowInk.map { currentPalette.shifted($0.icons) } ?? secondary
+        cell.setRowInk(model.rowInk)
         let isCurrent = observedSongID == id.songID
         cell.palette = currentPalette
         cell.configure(
@@ -743,14 +758,17 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
 
     private func configureTrackNumberCell(_ cell: AlbumSelectionCell, id: PlaylistTrackPosition) {
         guard let song = song(for: id) else { return }
-        let secondary = currentPalette.secondary
         cell.palette = currentPalette
-        cell.more.tintColor = secondary
-        cell.contentConfiguration = UIHostingConfiguration {
-            hosted(NativeAlbumRowContent(song: song, secondary: Color(secondary), play: { [weak self] in
+        cell.configurationUpdateHandler = { [weak self] view, state in
+            guard let self, let albumCell = view as? AlbumSelectionCell, let palette = albumCell.palette else { return }
+            let ink = palette.rowPalette(for: state).shifted(CollectionRowInk.standardStrength)
+            albumCell.more.tintColor = ink
+            let content = self.hosted(NativeAlbumRowContent(song: song, secondary: Color(ink), play: { [weak self] in
                 _ = self?.playSong(id: id)
             }))
-        }.margins(.all, 0).margins(.leading, 20).margins(.trailing, 2)
+            albumCell.contentConfiguration = UIHostingConfiguration { content }
+                .margins(.all, 0).margins(.leading, 20).margins(.trailing, 2)
+        }
         cell.more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
             completion(self?.menu(for: id).children ?? [])
         }])
@@ -1027,11 +1045,11 @@ private final class AccessibleTrackTitle: UILabel {
 }
 
 private final class PlaylistTrackCell: UICollectionViewListCell {
-    private var dailyRowInk: DailyRowInk?
+    private var rowInk: CollectionRowInk?
 
-    func setFeaturedArtworkInk(_ values: DailyRowInk?) {
-        dailyRowInk = values
-        downloadBadge.usesFeaturedArtworkInk = values != nil
+    func setRowInk(_ values: CollectionRowInk?) {
+        rowInk = values
+        downloadBadge.usesDetailInk = values != nil
         setNeedsUpdateConfiguration()
     }
 
@@ -1326,13 +1344,12 @@ private final class PlaylistTrackCell: UICollectionViewListCell {
     override func updateConfiguration(using state: UICellConfigurationState) {
         super.updateConfiguration(using: state)
         backgroundConfiguration = CollectionTrackUI.translucentCellBackground(for: self, state: state, traitCollection: traitCollection, palette: palette)
-        guard let palette, let dailyRowInk else { return }
+        guard let palette, let rowInk else { return }
         // These rows are opaque. Resolve the same sRGB plus-lighter operation against their
         // current fill, including selection and swipe, before UIKit rasterizes the glyphs.
-        let fill = state.isSwiped ? palette.swiped : (state.isSelected ? palette.highlight : palette.background)
-        let row = CollectionPagePalette(background: fill, isDark: true)
-        let ink = row.shifted(dailyRowInk.icons)
-        subtitleLabel.textColor = row.shifted(dailyRowInk.artist)
+        let row = palette.rowPalette(for: state)
+        let ink = row.shifted(rowInk.icons)
+        subtitleLabel.textColor = row.shifted(rowInk.artist)
         favoriteStar.tintColor = ink
         moreButton.tintColor = ink
         downloadBadge.secondaryColor = ink
@@ -1517,13 +1534,13 @@ private extension UIAccessibilityContrast {
 }
 
 private final class PlaylistDownloadBadgeView: UIView {
-    var usesFeaturedArtworkInk = false {
-        didSet { if oldValue != usesFeaturedArtworkInk { updateIndicatorColors() } }
+    var usesDetailInk = false {
+        didSet { if oldValue != usesDetailInk { updateIndicatorColors() } }
     }
     var secondaryColor: UIColor = UIColor.label.withAlphaComponent(0.26) {
         didSet {
             imageView.tintColor = secondaryColor
-            if usesFeaturedArtworkInk { updateIndicatorColors() }
+            if usesDetailInk { updateIndicatorColors() }
         }
     }
     private let button = UIButton(type: .system)
@@ -1607,10 +1624,10 @@ private final class PlaylistDownloadBadgeView: UIView {
     }
 
     private func updateIndicatorColors() {
-        let color = usesFeaturedArtworkInk ? secondaryColor : .label
+        let color = usesDetailInk ? secondaryColor : .label
         trackLayer.strokeColor = color.withAlphaComponent(0.3).cgColor
         progressLayer.strokeColor = color.cgColor
-        spinner.color = usesFeaturedArtworkInk ? color : nil
+        spinner.color = usesDetailInk ? color : nil
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -1655,7 +1672,7 @@ private final class PlaylistDownloadBadgeView: UIView {
             widthConstraint.constant = usesAccessibilityLayout ? 44 : 28
             imageView.image = UIImage(systemName: "exclamationmark.circle",
                                       withConfiguration: UIImage.SymbolConfiguration(pointSize: 14))
-            imageView.tintColor = usesFeaturedArtworkInk ? secondaryColor : .label
+            imageView.tintColor = usesDetailInk ? secondaryColor : .label
             imageView.isHidden = false
             button.isUserInteractionEnabled = true
             button.accessibilityLabel = pageText("下载失败，轻点重试")
@@ -1752,6 +1769,8 @@ private struct NativeAlbumRowContent: View {
                 .accessibilityAction { play() }
                 .accessibilityValue(song.isFavorite ? pageText("已喜爱") : "")
             SongDownloadStatus(song: song, secondaryStyle: AnyShapeStyle(secondary))
+                .foregroundStyle(secondary)
+                .environment(\.detailDownloadInk, secondary)
         }
         .frame(minHeight: 52 + 1.0 / 3)
     }

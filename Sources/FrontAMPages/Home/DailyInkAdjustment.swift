@@ -15,11 +15,6 @@ enum DailyInkTarget: String, CaseIterable {
     var initial: Int { 55 }
 }
 
-struct DailyRowInk: Equatable {
-    let artist = FeaturedArtworkInk.white
-    let icons: CGFloat
-}
-
 @MainActor @Observable
 final class DailyInkAdjustment {
     static let shared = DailyInkAdjustment()
@@ -40,8 +35,8 @@ final class DailyInkAdjustment {
         Color(.sRGB, white: strength(target), opacity: 1)
     }
 
-    var row: DailyRowInk {
-        DailyRowInk(icons: strength(.rowIcons))
+    var row: CollectionRowInk {
+        CollectionRowInk(icons: strength(.rowIcons))
     }
 
     func set(_ target: DailyInkTarget, to value: Int) {

@@ -238,11 +238,6 @@ private struct CollectionDetailContent: View {
         )
     }
 
-    private var captionColor: Color {
-        if detail.kind == .album { return Color(uiColor: palette.shifted(0.56)) }
-        return palette.secondaryColor
-    }
-
     var body: some View {
         Group {
             if detail.kind == .album { nativeAlbumList } else { legacyList }
@@ -266,12 +261,14 @@ private struct CollectionDetailContent: View {
 
     @ToolbarContentBuilder private var detailToolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
-            Menu(pageText("更多"), systemImage: "ellipsis") {
+            Menu {
                 if let route = detail.route {
                     let item = LibraryShelfItem(id: detail.title, title: detail.title, artwork: detail.artwork, route: route,
                         isFavorite: detail.isFavorite, isPinned: detail.isPinned)
                     LibraryMenuContents(sections: toolbarActions.toolbarSections(for: item, route: route), firstSectionIsRow: detail.kind == .album)
                 }
+            } label: {
+                Label(pageText("更多"), systemImage: "ellipsis").foregroundStyle(palette.detailSecondaryColor)
             }
             .menuOrder(.fixed)
         }
@@ -301,7 +298,7 @@ private struct CollectionDetailContent: View {
             Text(summary)
         }
         .font(.system(size: albumFooterFontSize))
-        .foregroundStyle(palette.secondaryColor)
+        .foregroundStyle(palette.detailSecondaryColor)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, detail.albumReleaseDateText == nil ? 20 : 17)
@@ -321,7 +318,7 @@ private struct CollectionDetailContent: View {
         let footerText = (query.isEmpty && hasMoreSongs)
             ? pageText("\(totalSongCount ?? shownSongs.count)首歌")
             : summary(for: shownSongs)
-        return NativePlaylistTrackList(
+        var list = NativePlaylistTrackList(
             songs: shownSongs,
             title: detail.title,
             header: AnyView(VStack(spacing: 0) {
@@ -333,7 +330,7 @@ private struct CollectionDetailContent: View {
             banner: nil,
             footer: AnyView(Text(footerText)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(palette.detailSecondaryColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
@@ -349,6 +346,8 @@ private struct CollectionDetailContent: View {
             onPlaySong: { _, index in songActions.play(shownSongs, index, detail.title) },
             onReachedEnd: (query.isEmpty && hasMoreSongs) ? onReachedEnd : nil
         )
+        list.rowInk = CollectionRowInk()
+        return list
         .ignoresSafeArea(.container, edges: .vertical)
         .task(id: CompleteCollectionSearchRequest(active: !query.isEmpty, hasMore: hasMoreSongs)) {
             if !query.isEmpty && hasMoreSongs { await onPrepareCompleteCollection?() }
@@ -384,7 +383,7 @@ private struct CollectionDetailContent: View {
                     Image(systemName: "star.fill")
                         .font(.footnote)
                         .baselineOffset(2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(palette.detailSecondaryColor)
                         .accessibilityLabel(pageText("已喜爱"))
                 }
             }
@@ -398,7 +397,7 @@ private struct CollectionDetailContent: View {
             if let caption = detail.caption {
                 Text(caption)
                     .font(.caption2.weight(isFavorites ? .semibold : .bold))
-                    .foregroundStyle(isFavorites ? AnyShapeStyle(.secondary) : AnyShapeStyle(captionColor))
+                    .foregroundStyle(palette.detailSecondaryColor)
                     .padding(.top, 5 - 2.0 / 3)
             }
         }
@@ -527,10 +526,10 @@ private struct CollectionActions: View {
                     } else if case .album(let id) = detail.route, actions.usesManagedCollectionActions(id), !detail.isFavorite {
                         albumCollectionButton
                     } else {
-                        if let route = detail.route { CollectionDownloadButton(route: route, songs: detail.songs) }
+                        if let route = detail.route { CollectionDownloadButton(route: route, songs: detail.songs).foregroundStyle(.primary) }
                     }
                 case .playlist:
-                    if let route = detail.route { CollectionDownloadButton(route: route, songs: detail.songs) }
+                    if let route = detail.route { CollectionDownloadButton(route: route, songs: detail.songs).foregroundStyle(.primary) }
                 }
             }
             if let route = detail.route { CollectionDownloadSummary(route: route) }

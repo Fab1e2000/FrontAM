@@ -135,12 +135,13 @@ public struct CollectionDownloadButton: View {
 
 public struct CollectionDownloadSummary: View {
     public let route: LibraryRoute
+    @Environment(\.collectionPagePalette) private var palette
     @Environment(\.libraryDownloads) private var downloads
     @Environment(\.collectionMenuActions) private var actions
     public var body: some View {
         if let summary = downloads?.collectionState(of: route), let text = summary.failureSummary {
             VStack(spacing: 8) {
-                Text(text).foregroundStyle(.secondary)
+                Text(text).foregroundStyle(palette?.detailSecondaryColor ?? .secondary)
                     .multilineTextAlignment(.center)
                 if !summary.isActive {
                     Button(pageText("重试未完成的\(summary.totalCount - summary.completedCount)首"), systemImage: "arrow.clockwise") {
@@ -155,7 +156,12 @@ public struct CollectionDownloadSummary: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var detailDownloadInk: Color? = nil
+}
+
 public struct SongDownloadIndicator: View {
+    @Environment(\.detailDownloadInk) private var detailInk
     public let state: FrontAMDownloadState?
     public var secondaryStyle = AnyShapeStyle(Color.primary.opacity(0.26))
 
@@ -169,7 +175,7 @@ public struct SongDownloadIndicator: View {
             case .downloading(let value):
                 ring(progress: value)
             case .finishing:
-                ProgressView().controlSize(.mini).accessibilityLabel(pageText("正在处理"))
+                ProgressView().tint(detailInk).controlSize(.mini).accessibilityLabel(pageText("正在处理"))
             case .downloaded:
                 Image(systemName: "arrow.down.circle.fill")
                     .font(.system(size: 13, weight: .semibold))
@@ -190,10 +196,10 @@ public struct SongDownloadIndicator: View {
 
     private func ring(progress: Double) -> some View {
         ZStack {
-            Circle().stroke(Color.primary.opacity(0.3), lineWidth: 1.7)
+            Circle().stroke((detailInk ?? .primary).opacity(0.3), lineWidth: 1.7)
             Circle()
                 .trim(from: 0, to: progress)
-                .stroke(Color.primary, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
+                .stroke(detailInk ?? .primary, style: StrokeStyle(lineWidth: 1.7, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
         .frame(width: 12, height: 12)

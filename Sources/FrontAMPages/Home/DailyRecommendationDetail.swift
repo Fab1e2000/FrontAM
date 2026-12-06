@@ -7,7 +7,7 @@ extension EnvironmentValues {
 }
 
 enum FeaturedArtworkInk {
-    static let white: CGFloat = 0.55
+    static let white = CollectionRowInk.standardStrength
     static let color = Color(.sRGB, white: Double(white), opacity: 1)
 }
 

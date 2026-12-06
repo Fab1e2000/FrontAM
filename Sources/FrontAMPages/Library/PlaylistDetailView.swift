@@ -119,7 +119,7 @@ public struct PlaylistDetailView: View {
     }
 
     private var resolvedSecondaryColor: Color {
-        palette.secondaryColor
+        palette.detailSecondaryColor
     }
     private var tracks: [LibrarySongItem] { downloadedTracks ?? library.songs(in: playlistID) }
 
@@ -287,7 +287,7 @@ public struct PlaylistDetailView: View {
             }
         )
         list.scrollDistance = dailyByline == nil ? nil : dailyScroll
-        list.dailyRowInk = dailyByline == nil ? nil : dailyInk.row
+        list.rowInk = dailyByline == nil ? CollectionRowInk() : dailyInk.row
         list.snapsBackToHeader = dailyByline != nil
         list.footerContinuationColor = artists.isEmpty ? nil : UIColor(DailyFeaturedArtists.backgroundColor)
         list.rowPositions = awaitingDetail ? [] : displayed.rowPositions
@@ -321,8 +321,10 @@ public struct PlaylistDetailView: View {
                             Label(pageText("共享"), systemImage: "square.and.arrow.up").featuredArtworkInk(dailyInk.color(.controls))
                         }
                     } else {
-                        Button(pageText("开始协作"), systemImage: "person.fill.badge.plus") {}.disabled(true)
-                        Button(pageText("共享"), systemImage: "square.and.arrow.up") {}.disabled(true)
+                        Button {} label: { Label(pageText("开始协作"), systemImage: "person.fill.badge.plus").foregroundStyle(resolvedSecondaryColor) }
+                            .disabled(true)
+                        Button {} label: { Label(pageText("共享"), systemImage: "square.and.arrow.up").foregroundStyle(resolvedSecondaryColor) }
+                            .disabled(true)
                     }
                 }
                 if dailyByline == nil { ToolbarSpacer(.fixed, placement: .topBarTrailing) }
@@ -336,7 +338,7 @@ public struct PlaylistDetailView: View {
                         if dailyByline != nil {
                             Label(pageText("更多"), systemImage: "ellipsis").featuredArtworkInk(dailyInk.color(.controls))
                         } else {
-                            Label(pageText("更多"), systemImage: "ellipsis")
+                            Label(pageText("更多"), systemImage: "ellipsis").foregroundStyle(resolvedSecondaryColor)
                         }
                     }
                     .menuOrder(.fixed)
@@ -434,7 +436,7 @@ public struct PlaylistDetailView: View {
                         .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareSuccess() })
                         .accessibilityLabel(pageText("收藏歌单"))
                     } else {
-                        CollectionDownloadButton(route: route, songs: tracks)
+                        CollectionDownloadButton(route: route, songs: tracks).foregroundStyle(.primary)
                     }
                 }
                 .padding(.top, 15)
