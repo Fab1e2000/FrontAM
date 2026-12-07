@@ -11,6 +11,7 @@ struct NowPlayingQueuePage: View {
 
     let header: NowPlayingQueueSongHeader
     var showsSongHeader = true
+    var landscapeHeaderHeight: CGFloat = 0
     let onImportLyrics: (() -> Void)?
     let onScroll: (CGFloat) -> Void
     var headerOffset: QueueHeaderOffset?
@@ -29,7 +30,7 @@ struct NowPlayingQueuePage: View {
             songHeader: header,
             showsSongHeader: showsSongHeader,
             onImportLyrics: onImportLyrics,
-            headerHeight: layout.hasSeparateControls ? 0 : Self.songHeaderHeight,
+            headerHeight: layout.hasSeparateControls ? landscapeHeaderHeight : Self.songHeaderHeight,
             horizontalInset: layout.hasSeparateControls ? 0 : 32,
             onPlay: { player.playFromQueue(at: $0) },
             onMove: { player.moveUpcomingQueueItems(fromOffsets: $0, toOffset: $1) },

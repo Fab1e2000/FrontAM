@@ -1009,19 +1009,14 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     .frame(height: NowPlayingQueueList.modeControlsHeight)
                 let heading = VStack(alignment: .leading, spacing: 0) {
                     Text("继续播放")
-                        .font(latest.headerHeight == 0 ? .title2.bold() : .headline.bold())
+                        .font(.headline.bold())
                         .nowPlayingPrimary()
                         .accessibilityAddTraits(.isHeader)
                     NowPlayingVibrantLabel(text: latest.subtitle, fontSize: 13)
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    if latest.headerHeight == 0 {
-                        heading
-                        modes
-                    } else {
-                        modes
-                        heading
-                    }
+                    modes
+                    heading
                 }
                 .environment(latest.player)
                 .frame(maxWidth: .infinity, alignment: .leading)

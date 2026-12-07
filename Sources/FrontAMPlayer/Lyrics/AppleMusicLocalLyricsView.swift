@@ -195,7 +195,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 return false
             }
             let location = touch.location(in: owner)
-            if !owner.browsing, owner.isInHiddenControlsZone(location) {
+            if owner.isInHiddenControlsZone(location) {
                 return true
             }
             guard let indexPath = owner.indexPathForRow(at: location) else { return true }
@@ -246,8 +246,11 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     private func isInHiddenControlsZone(_ locationInTable: CGPoint) -> Bool {
         guard let input, visualHeight > 0, input.bottomOverlayHeight > 0 else { return false }
         let viewportY = locationInTable.y - contentOffset.y - Self.viewportOverscan
-        let shownBottom = max(visualHeight - input.bottomOverlayHeight, 1)
-        return viewportY >= shownBottom && viewportY <= visualHeight
+        // The landscape lyric viewport begins below the song header at 28% of the screen.
+        let revealTop = input.hasSeparateControls ? visualHeight * NowPlayingColumns.lyricsMidpointFraction
+            : max(visualHeight - input.bottomOverlayHeight, 1)
+        guard input.hasSeparateControls || !browsing else { return false }
+        return viewportY >= revealTop && viewportY <= visualHeight
     }
 
     @objc private func handleBackgroundTap() {
@@ -562,7 +565,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         )
         cell.appearance.onTap = { [weak self, weak cell] in
             guard let self, let cell, let indexPath = self.indexPath(for: cell) else { return }
-            if let input = self.input, input.isInterfaceHidden, !self.browsing,
+            if let input = self.input, input.isInterfaceHidden,
                self.isInHiddenControlsZone(CGPoint(x: cell.bounds.midX, y: cell.center.y)) {
                 input.onInterfaceInteraction?()
                 return
@@ -815,9 +818,9 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         let lineHeight = LyricsFontMetrics.boldLineHeight(size: input.fontSize)
         let height = rowHeight ?? activeRowHeight(for: activeID) ?? lineHeight
         if input.hasSeparateControls {
-            let centeredTop = max(0, (shownVisible - height) / 2)
-            let readableTop = min(centeredTop, LyricsViewportFade.topFadeHeight)
-            return input.topOverlayHeight + max(readableTop, shownVisible * 0.4 - height / 2)
+            // Keep the active text block centered on the player as controls fade.
+            let center = effectiveHeight * NowPlayingColumns.lyricsMidpointFraction
+            return input.topOverlayHeight + max(0, center - height / 2)
         }
         let preferredOffset = effectiveHeight * (motion.selectedLineTopRelativePercent / 100) - lineHeight / 2
         return input.topOverlayHeight + min(max(preferredOffset, shownVisible * 0.08),
@@ -1751,7 +1754,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
 
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let hit = super.hitTest(point, with: event) else { return nil }
-        if let input, input.isActive, input.isInterfaceHidden, !browsing,
+        if let input, input.isActive, input.isInterfaceHidden,
            isInHiddenControlsZone(point) {
             return self
         }

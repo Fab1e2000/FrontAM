@@ -79,15 +79,17 @@ struct ReferenceNowPlayingLayout {
 }
 
 struct NowPlayingColumns {
+    static let lyricsTopFraction: CGFloat = 0.28
+    static let lyricsMidpointFraction = (0.5 - lyricsTopFraction) / (1 - lyricsTopFraction)
     let inset: CGFloat = 8
-    let spacing: CGFloat = 30
+    let spacing: CGFloat = 40
     let contentWidth: CGFloat
     let controlsWidth: CGFloat
 
     init?(size: CGSize) {
         guard size.width > size.height else { return nil }
-        let available = max(0, size.width - 2 * inset)
-        contentWidth = max(0, min(size.height - 38, available * 0.46))
+        let available = max(0, size.width - inset)
+        contentWidth = max(0, min(size.height * 0.85, available * 0.435))
         controlsWidth = max(0, available - spacing - contentWidth)
     }
 }

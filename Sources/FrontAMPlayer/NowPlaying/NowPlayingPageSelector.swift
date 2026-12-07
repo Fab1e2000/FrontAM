@@ -18,7 +18,7 @@ struct NowPlayingPageSelector: View {
                 pageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
                     .disabled(!hasLyrics && page != .lyrics)
                     .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
-                    .position(x: layout.x(87), y: 25)
+                    .position(x: layout.hasSeparateControls ? 22 : layout.x(87), y: 25)
                 ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity) {
                     showsAudioOutputName = $0
                 }
@@ -26,7 +26,7 @@ struct NowPlayingPageSelector: View {
                     .position(x: proxy.size.width / 2, y: 25)
                 pageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"),
                            badgeSystemImage: page == .queue ? nil : player.queueModeBadgeSystemImage)
-                    .position(x: layout.x(315), y: 25)
+                    .position(x: layout.hasSeparateControls ? proxy.size.width - 22 : layout.x(315), y: 25)
             }
         }
         .frame(height: 50)
