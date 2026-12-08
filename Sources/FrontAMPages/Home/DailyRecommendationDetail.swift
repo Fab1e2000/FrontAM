@@ -84,7 +84,7 @@ private struct FeaturedRibbonLayer: View {
 }
 
 struct DailyFeaturedArtists: View {
-    static let backgroundColor = Color(.sRGB, red: 172 / 255, green: 30 / 255, blue: 49 / 255)
+    static let backgroundColor = Color(.sRGB, red: 171 / 255, green: 12 / 255, blue: 62 / 255)
 
     var sectionBackground = Self.backgroundColor
     let artists: [LibraryArtistReference]
