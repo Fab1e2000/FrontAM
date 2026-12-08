@@ -86,8 +86,8 @@ struct ImmersiveNowPlayingLayoutTests {
         }
     }
 
-    @Test("Landscape separate-controls layout stays untouched when immersive mode is enabled")
-    func landscapeRemainsUntouched() {
+    @Test("Landscape separate-controls layout stays untouched by portrait immersive resolver")
+    func landscapeRemainsUntouchedByPortraitResolver() {
         let landscape = ReferenceNowPlayingLayout(columnWidth: 320, height: 402)
         let resolved = NowPlayingImmersiveArtworkLayout.resolve(
             immersiveEnabled: true,
@@ -105,5 +105,79 @@ struct ImmersiveNowPlayingLayoutTests {
         #expect(resolved.bottomFadeStrength == 0)
         #expect(resolved.playbackScale == NowPlayingArtworkPage.pausedArtworkScale)
         #expect(resolved.showsShadow == true)
+    }
+
+    @Test("Non-immersive landscape preserves floating rounded artwork and paused shrink")
+    func nonImmersiveLandscapePreservesStandardBehavior() throws {
+        let columns = try #require(NowPlayingColumns(size: CGSize(width: 750, height: 381)))
+        let playing = NowPlayingLandscapeArtworkLayout.resolve(
+            immersiveEnabled: false,
+            isPlaying: true,
+            columns: columns,
+            viewportHeight: 402,
+            leadingSafeArea: 62
+        )
+        #expect(playing.frame.minX == columns.inset)
+        #expect(playing.frame.width == columns.contentWidth)
+        #expect(playing.frame.height == columns.contentWidth)
+        #expect(abs(playing.frame.midY - 201) < 0.01)
+        #expect(playing.cornerRadius == 12)
+        #expect(playing.horizontalFade == .none)
+        #expect(playing.playbackScale == 1)
+        #expect(playing.showsShadow == true)
+        #expect(playing.fillsFrame == false)
+
+        let paused = NowPlayingLandscapeArtworkLayout.resolve(
+            immersiveEnabled: false,
+            isPlaying: false,
+            columns: columns,
+            viewportHeight: 402,
+            leadingSafeArea: 62
+        )
+        #expect(paused.playbackScale == 0.95)
+    }
+
+    @Test("Immersive landscape preserves 1:1 full height, centers visually, fades both sides, and keeps paused scale at 1")
+    func immersiveLandscapeModernPhone() throws {
+        let columns = try #require(NowPlayingColumns(size: CGSize(width: 750, height: 381)))
+        let controlsMinX = columns.inset + columns.contentWidth + columns.spacing
+        let visualCenterX = columns.inset + columns.contentWidth / 2
+        let resolved = NowPlayingLandscapeArtworkLayout.resolve(
+            immersiveEnabled: true,
+            isPlaying: false,
+            columns: columns,
+            viewportHeight: 402,
+            leadingSafeArea: 62
+        )
+        #expect(resolved.frame.minY == 0)
+        #expect(resolved.frame.height == 402)
+        #expect(resolved.frame.width == 402)
+        #expect(resolved.frame.minX >= -62)
+        #expect(resolved.frame.maxX <= controlsMinX + 0.01)
+        #expect(abs(resolved.frame.midX - visualCenterX) < 1)
+        #expect(resolved.cornerRadius == 0)
+        #expect(resolved.horizontalFade.leadingFraction > 0)
+        #expect(resolved.horizontalFade.trailingFraction > 0)
+        #expect(resolved.playbackScale == 1)
+        #expect(resolved.showsShadow == false)
+        #expect(resolved.fillsFrame == true)
+    }
+
+    @Test("Immersive landscape caps width before controls and omits leading fade when flush to bezel")
+    func immersiveLandscapeNarrowBezelPhone() throws {
+        let columns = try #require(NowPlayingColumns(size: CGSize(width: 667, height: 375)))
+        let controlsMinX = columns.inset + columns.contentWidth + columns.spacing
+        let resolved = NowPlayingLandscapeArtworkLayout.resolve(
+            immersiveEnabled: true,
+            isPlaying: true,
+            columns: columns,
+            viewportHeight: 375,
+            leadingSafeArea: 0
+        )
+        #expect(resolved.frame.minX == 0)
+        #expect(resolved.frame.maxX == controlsMinX)
+        #expect(resolved.frame.height == 375)
+        #expect(resolved.horizontalFade.leadingFraction == 0)
+        #expect(resolved.horizontalFade.trailingFraction > 0)
     }
 }

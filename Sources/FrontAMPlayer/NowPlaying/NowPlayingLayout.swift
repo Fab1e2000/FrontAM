@@ -119,6 +119,74 @@ struct NowPlayingImmersiveArtworkLayout: Equatable, Sendable {
     }
 }
 
+struct NowPlayingLandscapeArtworkLayout: Equatable, Sendable {
+    struct HorizontalFade: Equatable, Sendable {
+        let leadingFraction: Double
+        let trailingFraction: Double
+
+        static let none = Self(leadingFraction: 0, trailingFraction: 0)
+
+        var isActive: Bool { leadingFraction > 0 || trailingFraction > 0 }
+    }
+
+    let frame: CGRect
+    let cornerRadius: CGFloat
+    let horizontalFade: HorizontalFade
+    let playbackScale: CGFloat
+    let showsShadow: Bool
+    let fillsFrame: Bool
+
+    static func resolve(
+        immersiveEnabled: Bool,
+        isPlaying: Bool,
+        columns: NowPlayingColumns,
+        viewportHeight: CGFloat,
+        leadingSafeArea: CGFloat = 0,
+        topSafeArea: CGFloat = 0
+    ) -> Self {
+        let standardFrame = CGRect(
+            x: columns.inset,
+            y: (viewportHeight - columns.contentWidth) / 2,
+            width: columns.contentWidth,
+            height: columns.contentWidth
+        )
+        guard immersiveEnabled else {
+            return Self(
+                frame: standardFrame,
+                cornerRadius: 12,
+                horizontalFade: .none,
+                playbackScale: isPlaying ? 1 : 0.95,
+                showsShadow: true,
+                fillsFrame: false
+            )
+        }
+
+        let safeLeading = max(0, leadingSafeArea)
+        let safeTop = max(0, topSafeArea)
+        let fullHeight = max(0, viewportHeight + safeTop)
+        let screenLeftX = -safeLeading
+        let controlsMinX = columns.inset + columns.contentWidth + columns.spacing
+        let availableWidth = max(0, controlsMinX - screenLeftX)
+        let width = min(fullHeight, availableWidth)
+        let visualCenterX = columns.inset + columns.contentWidth / 2
+        let rawMinX = visualCenterX - width / 2
+        let minX = min(max(screenLeftX, rawMinX), controlsMinX - width)
+        let fadesLeading = minX > screenLeftX + 0.5 || safeLeading > 0
+        let fade = HorizontalFade(
+            leadingFraction: fadesLeading ? 0.17 : 0,
+            trailingFraction: 0.24
+        )
+        return Self(
+            frame: CGRect(x: minX, y: -safeTop, width: width, height: fullHeight),
+            cornerRadius: 0,
+            horizontalFade: fade,
+            playbackScale: 1,
+            showsShadow: false,
+            fillsFrame: true
+        )
+    }
+}
+
 struct NowPlayingColumns {
     static let lyricsTopFraction: CGFloat = 0.28
     static let lyricsMidpointFraction = (0.5 - lyricsTopFraction) / (1 - lyricsTopFraction)
