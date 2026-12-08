@@ -210,6 +210,9 @@ extension EnvironmentValues {
         get { self[CollectionPagePaletteKey.self] }
         set { self[CollectionPagePaletteKey.self] = newValue }
     }
+
+    /// Enables the Apple Music-style full-bleed immersive cover header on regular Album and Playlist detail pages.
+    @Entry public var immersiveCollectionDetailEnabled = false
 }
 
 public struct CollectionCircleButtonStyle: ButtonStyle {

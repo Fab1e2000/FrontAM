@@ -228,6 +228,7 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
     public var swipeMode: NativePlaylistSwipeMode = .standard(animateFavoriteRemoval: false)
     var usesDetailInk = false
     var snapsBackToHeader = false
+    var allowsHeaderOverflow = false
     var footerContinuationColor: UIColor?
     public var scrollDistance: PlaylistScrollDistance? = nil
     public var pendingPlaybackSongID: String? = nil
@@ -482,10 +483,9 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                             host: UIHostingController<AnyView>) -> UICollectionViewListCell {
         let cell = collection.dequeueReusableCell(withReuseIdentifier: identifier, for: path) as! UICollectionViewListCell
         cell.backgroundConfiguration = .clear()
-        if model?.rowStyle != .trackNumber {
-            cell.clipsToBounds = false
-            cell.contentView.clipsToBounds = false
-        }
+        let allowsOverflow = model?.rowStyle != .trackNumber || model?.allowsHeaderOverflow == true
+        cell.clipsToBounds = !allowsOverflow
+        cell.contentView.clipsToBounds = !allowsOverflow
         if host.view.superview !== cell.contentView {
             cell.contentView.addSubview(host.view)
             NSLayoutConstraint.activate([
@@ -507,6 +507,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             .environment(\.songPlaybackIndicatorsActive, model?.rowStyle == .trackNumber ? environment.songPlaybackIndicatorsActive : true)
             .environment(\.collectionPagePalette, model?.rowStyle == .trackNumber ? environment.collectionPagePalette : nil)
             .environment(\.playlistScrollDistance, model?.scrollDistance)
+            .environment(\.immersiveCollectionDetailEnabled, environment.immersiveCollectionDetailEnabled)
             .environment(\.colorScheme, model?.scheme ?? environment.colorScheme)
             .environment(\.locale, environment.locale)
             .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
@@ -529,6 +530,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let previousTitle = self.model?.title
         let sectionsChanged = self.model?.indexedSections != model.indexedSections
         let rowStyleChanged = self.model?.rowStyle != model.rowStyle
+        let allowsHeaderOverflowChanged = (self.model?.allowsHeaderOverflow ?? false) != model.allowsHeaderOverflow
         let previousLastID = rowPositions.last
         let previousPendingSongID = self.model?.pendingPlaybackSongID
         let previousPendingPosition = self.model?.pendingPlaybackPosition
@@ -541,6 +543,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             || self.environment.songRowPlayback !== environment.songRowPlayback
             || self.environment.libraryDownloads !== environment.libraryDownloads
             || self.environment.accessibilityReduceMotion != environment.accessibilityReduceMotion
+            || self.environment.immersiveCollectionDetailEnabled != environment.immersiveCollectionDetailEnabled
 
         if let color = model.footerContinuationColor {
             if footerContinuation.superview == nil {
@@ -577,7 +580,14 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
 
         if schemeChanged { overrideUserInterfaceStyle = model.scheme == .dark ? .dark : .light }
         if backgroundChanged { collectionView.backgroundColor = model.pageColor }
-        if rowStyleChanged { collectionView.clipsToBounds = model.rowStyle == .trackNumber }
+        let allowsOverflow = model.rowStyle != .trackNumber || model.allowsHeaderOverflow
+        if rowStyleChanged || allowsHeaderOverflowChanged {
+            collectionView.clipsToBounds = !allowsOverflow
+            if let headerCell = collectionView.cellForItem(at: IndexPath(item: 0, section: 0)) {
+                headerCell.clipsToBounds = !allowsOverflow
+                headerCell.contentView.clipsToBounds = !allowsOverflow
+            }
+        }
         headerHost.rootView = model.header.map { AnyView(hosted($0)) } ?? AnyView(EmptyView())
         bannerHost.rootView = model.banner.map { AnyView(hosted($0)) } ?? AnyView(EmptyView())
 

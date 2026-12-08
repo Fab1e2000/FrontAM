@@ -9,6 +9,7 @@ struct ArtworkImage: View {
     var aspectRatio: CGFloat = 1
     var decodeSize: CGSize? = nil
     var contentMode: ContentMode = .fill
+    var fillsFrame = false
     @Environment(\.displayScale) private var displayScale
     @Environment(PlayerServices.self) private var services: PlayerServices?
     @State private var displayedImage: UIImage?
@@ -44,7 +45,7 @@ struct ArtworkImage: View {
                 }
             }
         }
-        .aspectRatio(aspectRatio, contentMode: .fit)
+        .modifier(ArtworkAspectRatioModifier(aspectRatio: aspectRatio, enabled: !fillsFrame))
         .clipShape(.rect(cornerRadius: cornerRadius))
         .accessibilityHidden(true)
     }
@@ -100,7 +101,9 @@ struct ArtworkImage: View {
 
     @ViewBuilder private func content(image: UIImage?) -> some View {
         if let image {
-            if contentMode == .fill && aspectRatio == 1 {
+            if fillsFrame {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else if contentMode == .fill && aspectRatio == 1 {
                 // A square slot shows the whole cover at its own ratio, with the corners on the cover.
                 Image(uiImage: image).resizable().scaledToFit().clipShape(.rect(cornerRadius: cornerRadius))
             } else {
@@ -112,5 +115,19 @@ struct ArtworkImage: View {
                 Image(systemName: "music.note").font(.title2).foregroundStyle(DizzyPalette.artworkPlaceholderSymbol)
             }
         } else { DizzyPalette.artworkPlaceholder }
+    }
+}
+
+private struct ArtworkAspectRatioModifier: ViewModifier {
+    let aspectRatio: CGFloat
+    let enabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if enabled {
+            content.aspectRatio(aspectRatio, contentMode: .fit)
+        } else {
+            content
+        }
     }
 }

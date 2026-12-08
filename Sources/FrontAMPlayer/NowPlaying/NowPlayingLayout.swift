@@ -78,6 +78,47 @@ struct ReferenceNowPlayingLayout {
     func x(_ screenX: CGFloat) -> CGFloat { width(screenX) - 32 }
 }
 
+struct NowPlayingImmersiveArtworkLayout: Equatable, Sendable {
+    let frame: CGRect
+    let cornerRadius: CGFloat
+    let bottomFadeStrength: Double
+    let playbackScale: CGFloat
+    let showsShadow: Bool
+
+    static func resolve(
+        immersiveEnabled: Bool,
+        hasSeparateControls: Bool,
+        page: NowPlayingPage,
+        isPlaying: Bool,
+        layout: ReferenceNowPlayingLayout,
+        screenTop: CGFloat,
+        horizontalPadding: CGFloat,
+        controlsOverflow: CGFloat,
+        standardFrame: CGRect
+    ) -> Self {
+        let usesImmersiveArtwork = immersiveEnabled && !hasSeparateControls && page == .artwork
+        if usesImmersiveArtwork {
+            let bottomY = layout.pageY(557) - controlsOverflow
+            let width = layout.contentSize.width
+            let height = max(width, bottomY - screenTop)
+            return Self(
+                frame: CGRect(x: -horizontalPadding, y: screenTop, width: width, height: height),
+                cornerRadius: 0,
+                bottomFadeStrength: 1,
+                playbackScale: 1,
+                showsShadow: false
+            )
+        }
+        return Self(
+            frame: standardFrame,
+            cornerRadius: 12,
+            bottomFadeStrength: 0,
+            playbackScale: page == .artwork && !isPlaying ? NowPlayingArtworkPage.pausedArtworkScale : 1,
+            showsShadow: page == .artwork
+        )
+    }
+}
+
 struct NowPlayingColumns {
     static let lyricsTopFraction: CGFloat = 0.28
     static let lyricsMidpointFraction = (0.5 - lyricsTopFraction) / (1 - lyricsTopFraction)

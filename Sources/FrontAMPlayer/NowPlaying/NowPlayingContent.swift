@@ -1,4 +1,5 @@
 // Direct source port from MeloX (GPL-3.0), b8bc60f.
+import FrontAMCore
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -366,6 +367,21 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         for song: PlayerTrack, wide: Bool, lyricsBottomExtension: CGFloat, screenTop: CGFloat
     ) -> some View {
         ZStack(alignment: .top) {
+            residentQueuePage(for: song, wide: wide)
+
+            residentAppleMusicLyricsPage(for: song, wide: wide, bottomExtension: lyricsBottomExtension)
+
+            QueueLinkedArtwork(
+                song: song,
+                page: page,
+                pageChange: pageChange,
+                offset: queueHeaderOffset,
+                artworkPageFrame: artworkPageFrame,
+                screenTop: screenTop,
+                reducesMotion: accessibilityReduceMotion,
+                artworkTransition: artworkTransition
+            )
+
             if !wide {
                 transientArtworkPageContent(for: song)
                     .frame(
@@ -377,10 +393,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     .padding(.horizontal, -portraitHorizontalPadding)
             }
 
-            residentQueuePage(for: song, wide: wide)
-
-            residentAppleMusicLyricsPage(for: song, wide: wide, bottomExtension: lyricsBottomExtension)
-
             if !wide {
                 sharedSongHeader(for: song)
             }
@@ -388,18 +400,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .background {
             NowPlayingArtworkFrameMeasurement(onFrameChange: recordArtworkPageFrame)
                 .environment(\.playerVisualsActive, visualsActive && page == .artwork)
-        }
-        .overlay {
-            QueueLinkedArtwork(
-                song: song,
-                page: page,
-                pageChange: pageChange,
-                offset: queueHeaderOffset,
-                artworkPageFrame: artworkPageFrame,
-                screenTop: screenTop,
-                reducesMotion: accessibilityReduceMotion,
-                artworkTransition: artworkTransition
-            )
         }
         .coordinateSpace(
             name: NowPlayingPortraitCoordinateSpace.name
@@ -815,6 +815,8 @@ private struct PlaybackLinkedBackdrop: View {
 
 struct QueueLinkedArtwork<ArtworkTransition: ViewModifier>: View {
     @Environment(\.nowPlayingLayout) private var layout
+    @Environment(\.nowPlayingControlsOverflow) private var controlsOverflow
+    @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
     @Environment(PlayerState.self) private var player
     let song: PlayerTrack
     let page: NowPlayingPage
@@ -829,10 +831,8 @@ struct QueueLinkedArtwork<ArtworkTransition: ViewModifier>: View {
         pageChange?.stationaryArtworkPage ?? page
     }
     private var expanded: Bool { player.isPlaying }
-    private var playbackScale: CGFloat {
-        geometryPage == .artwork && !expanded ? NowPlayingArtworkPage.pausedArtworkScale : 1
-    }
-    private var frame: CGRect {
+    private var usesImmersiveLayout: Bool { immersiveEnabled && !layout.hasSeparateControls }
+    private var standardFrame: CGRect {
         if layout.hasSeparateControls || geometryPage == .artwork {
             return artworkPageFrame
         }
@@ -844,26 +844,53 @@ struct QueueLinkedArtwork<ArtworkTransition: ViewModifier>: View {
             height: NowPlayingSongHeader.referenceHeight
         )
     }
+    private var resolvedLayout: NowPlayingImmersiveArtworkLayout {
+        NowPlayingImmersiveArtworkLayout.resolve(
+            immersiveEnabled: immersiveEnabled,
+            hasSeparateControls: layout.hasSeparateControls,
+            page: geometryPage,
+            isPlaying: expanded,
+            layout: layout,
+            screenTop: screenTop,
+            horizontalPadding: 32,
+            controlsOverflow: controlsOverflow,
+            standardFrame: standardFrame
+        )
+    }
+    private var frame: CGRect { resolvedLayout.frame }
+    private var artworkDecodeSize: CGSize? {
+        if usesImmersiveLayout {
+            let maxSide = max(frame.width, frame.height, artworkPageFrame.width)
+            return maxSide > 0 ? CGSize(width: maxSide, height: maxSide) : nil
+        }
+        return artworkPageFrame.width > 0 ? artworkPageFrame.size : nil
+    }
 
     var body: some View {
+        let resolved = resolvedLayout
         GeometryReader { geometry in
-            if frame.width > 0 {
+            if resolved.frame.width > 0 {
                 NowPlayingPortraitArtwork(
                     song: song,
                     isArtworkPage: geometryPage == .artwork,
-                    decodeSize: artworkPageFrame.width > 0 ? artworkPageFrame.size : nil
+                    decodeSize: artworkDecodeSize,
+                    cornerRadius: resolved.cornerRadius,
+                    fillsFrame: usesImmersiveLayout,
+                    showsShadow: resolved.showsShadow,
+                    bottomFadeStrength: resolved.bottomFadeStrength,
+                    appliesBottomFadeMask: usesImmersiveLayout
                 )
                     .transaction(disableStationaryGeometryAnimation) {
-                        $0.frame(width: frame.width, height: frame.height)
+                        $0.frame(width: resolved.frame.width, height: resolved.frame.height)
                     }
-                    .scaleEffect(playbackScale)
+                    .scaleEffect(resolved.playbackScale)
                     .animation(reducesMotion ? nil : .interpolatingSpring(
                         mass: 1, stiffness: expanded ? 180 : 153, damping: expanded ? 16.4 : 22.8
                     ), value: expanded)
                     .modifier(artworkTransition)
                     .environment(\.playerArtworkTransitionTargetVisible, hasPopupArtworkTarget(in: geometry.size))
                     .transaction(disableStationaryGeometryAnimation) {
-                        $0.position(x: frame.midX + CGFloat(32), y: frame.midY)
+                        $0.position(x: resolved.frame.midX + CGFloat(32), y: resolved.frame.midY)
                     }
                     .scaleEffect(layout.hasSeparateControls && page != .artwork ? 0.9 : 1)
                     .opacity(layout.hasSeparateControls && page != .artwork ? 0 : 1)

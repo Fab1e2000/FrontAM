@@ -1,4 +1,5 @@
 // Source: NeoDizzy Features/Player/PlayerPopup.swift; see THIRD_PARTY_NOTICES.md.
+import FrontAMCore
 import FrontAMPlayer
 import LNPopupUI
 import SwiftUI
@@ -37,6 +38,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.immersiveCollectionDetailEnabled) private var immersiveCollectionDetailEnabled
     @Environment(PlayerState.self) private var player
     @State private var artwork: UIImage?
     @State private var artworkTrackID: String?
@@ -72,6 +74,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
                         expandedContent(isPresented) { isPresented = false }
                     }
                         .environment(\.playerVolumeHUDRefreshID, volumeHUDRefreshID)
+                        .environment(\.immersiveCollectionDetailEnabled, immersiveCollectionDetailEnabled)
                 }
             }
             .popupBarStyle(.floatingCompact)

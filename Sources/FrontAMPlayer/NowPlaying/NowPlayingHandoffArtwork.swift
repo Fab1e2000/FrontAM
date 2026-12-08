@@ -42,13 +42,16 @@ struct HandoffCover: ViewModifier {
     let handoff: PlayerVisualHandoff?
     let currentURL: URL?
     let decodeSize: CGSize?
+    var cornerRadius: CGFloat = 12
+    var fillsFrame = false
 
     func body(content: Content) -> some View {
         content.overlay {
             if let handoff, handoff.outgoingTrack.coverURL != currentURL {
                 HandoffOutgoingLayer(handoff: handoff) {
                     ArtworkImage(url: handoff.outgoingTrack.coverURL, contentID: handoff.outgoingTrack.id,
-                                 artworkLoadID: handoff.outgoingTrack.artworkLoadID, cornerRadius: 12, decodeSize: decodeSize)
+                                 artworkLoadID: handoff.outgoingTrack.artworkLoadID, cornerRadius: cornerRadius,
+                                 decodeSize: decodeSize, fillsFrame: fillsFrame)
                 }
             }
         }

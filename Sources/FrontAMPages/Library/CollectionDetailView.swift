@@ -215,16 +215,19 @@ private struct CollectionDetailContent: View {
     @Environment(\.closeLibraryDetail) private var closeLibraryDetail
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
     @ScaledMetric(relativeTo: .subheadline) private var albumFooterFontSize: CGFloat = 15
     @State private var query = ""
     @State private var isConfirmingAlbumDeletion = false
-    @State private var favoritesScrollDistance = PlaylistScrollDistance()
+    @State private var headerScrollDistance = PlaylistScrollDistance()
     @State private var searchProjection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
 
     private var isFavorites: Bool {
         if case .favorites = detail.artwork { return true }
         return false
     }
+
+    private var usesImmersiveHeader: Bool { immersiveEnabled && !isFavorites }
 
     private var displayedArtwork: Artwork {
         if case .missing = detail.artwork, let matchingPreview { return matchingPreview.artwork }
@@ -245,7 +248,10 @@ private struct CollectionDetailContent: View {
         .environment(\.collectionPagePalette, palette)
         .libraryTitleDisplayMode(.inline)
         .modifier(FavoritesTitleHidden(isHidden: isFavorites))
-        .librarySearchable(text: $query, prompt: pageText("搜索"), enabled: detail.kind != .album)
+        .librarySearchable(text: $query, prompt: pageText("搜索"), enabled: detail.kind != .album && !usesImmersiveHeader)
+        .onChange(of: usesImmersiveHeader) { _, immersive in
+            if immersive { query = "" }
+        }
         .toolbar { if !awaitingDetail && !detail.isOfflineArtistAlbum { detailToolbar } }
         .libraryRootAccountButton()
         .nativeAlert(message: detail.route?.deletionMessage, isPresented: $isConfirmingAlbumDeletion,
@@ -276,7 +282,7 @@ private struct CollectionDetailContent: View {
 
     private var nativeAlbumList: some View {
         let summary = self.summary
-        return NativePlaylistTrackList(songs: detail.songs, title: detail.title,
+        var list = NativePlaylistTrackList(songs: detail.songs, title: detail.title,
             header: AnyView(VStack(spacing: 0) {
                 header
                 CollectionActions(detail: detail, albumBackground: albumBackdrop?.color)
@@ -285,8 +291,12 @@ private struct CollectionDetailContent: View {
             banner: nil, footer: AnyView(albumFooter(summary: summary)),
             showsAddMusicRow: false, pageColor: UIColor(pageBackground), scheme: colorScheme,
             rowStyle: .trackNumber, headerSeparatorInset: 20,
+            scrollDistance: usesImmersiveHeader ? headerScrollDistance : nil,
             footerContentID: "\(detail.albumReleaseDateText ?? "")\n\(summary)",
             onPlaySong: { _, index in songActions.play(detail.songs, index, detail.title) })
+        list.allowsHeaderOverflow = usesImmersiveHeader
+        list.snapsBackToHeader = usesImmersiveHeader
+        return list
             .ignoresSafeArea(.container, edges: .vertical)
     }
 
@@ -342,11 +352,12 @@ private struct CollectionDetailContent: View {
             headerSeparatorInset: 20,
             lastSongSeparatorLeading: 20,
             swipeMode: .standard(animateFavoriteRemoval: detail.route == .playlist("favorites")),
-            scrollDistance: isFavorites ? favoritesScrollDistance : nil,
+            scrollDistance: (isFavorites || usesImmersiveHeader) ? headerScrollDistance : nil,
             onPlaySong: { _, index in songActions.play(shownSongs, index, detail.title) },
             onReachedEnd: (query.isEmpty && hasMoreSongs) ? onReachedEnd : nil
         )
         list.usesDetailInk = true
+        list.snapsBackToHeader = usesImmersiveHeader
         return list
         .ignoresSafeArea(.container, edges: .vertical)
         .task(id: CompleteCollectionSearchRequest(active: !query.isEmpty, hasMore: hasMoreSongs)) {
@@ -372,37 +383,56 @@ private struct CollectionDetailContent: View {
 
     private var header: some View {
         VStack(spacing: 0) {
-            headerArtwork
-                .frame(width: textSize.isAccessibilitySize && !isFavorites ? 180 : 266,
-                       height: textSize.isAccessibilitySize && !isFavorites ? 180 : 266)
-                .padding(.top, 13)
-                .padding(.bottom, isFavorites ? 36 : 23)
-            HStack(alignment: .firstTextBaseline, spacing: 3) {
-                Text(detail.title).font(.title2.weight(.bold))
-                if detail.isFavorite && !isFavorites {
-                    Image(systemName: "star.fill")
-                        .font(.footnote)
-                        .baselineOffset(2)
-                        .foregroundStyle(palette.iconColor)
-                        .accessibilityLabel(pageText("已喜爱"))
+            if usesImmersiveHeader {
+                ImmersiveCollectionHeaderArtwork(
+                    pageBackground: pageBackground,
+                    isZoomAlignmentTarget: detail.kind == .album
+                ) {
+                    ArtworkView(
+                        artwork: displayedArtwork,
+                        contentID: matchingPreview?.contentID ?? detail.route.map { String(describing: $0) },
+                        previewArtwork: matchingPreview?.artwork,
+                        cornerRadius: 0,
+                        showsBorder: false,
+                        fillsSlot: true
+                    )
+                    .environment(\.nativeArtworkSurfaceEnabled, false)
+                }
+            } else {
+                headerArtwork
+                    .frame(width: textSize.isAccessibilitySize && !isFavorites ? 180 : 266,
+                           height: textSize.isAccessibilitySize && !isFavorites ? 180 : 266)
+                    .padding(.top, 13)
+                    .padding(.bottom, isFavorites ? 36 : 23)
+            }
+            VStack(spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 3) {
+                    Text(detail.title).font(.title2.weight(.bold))
+                    if detail.isFavorite && !isFavorites {
+                        Image(systemName: "star.fill")
+                            .font(.footnote)
+                            .baselineOffset(2)
+                            .foregroundStyle(palette.iconColor)
+                            .accessibilityLabel(pageText("已喜爱"))
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                if let subtitle = detail.subtitle {
+                    headerSubtitle(subtitle)
+                        .padding(.top, 4)
+                }
+                if let caption = detail.caption {
+                    Text(caption)
+                        .font(.caption2.weight(isFavorites ? .semibold : .bold))
+                        .foregroundStyle(palette.secondaryColor)
+                        .padding(.top, 5 - 2.0 / 3)
                 }
             }
-            .multilineTextAlignment(.center)
-            .accessibilityElement(children: .combine)
-            .accessibilityAddTraits(.isHeader)
-            if let subtitle = detail.subtitle {
-                headerSubtitle(subtitle)
-                    .padding(.top, 4)
-            }
-            if let caption = detail.caption {
-                Text(caption)
-                    .font(.caption2.weight(isFavorites ? .semibold : .bold))
-                    .foregroundStyle(palette.secondaryColor)
-                    .padding(.top, 5 - 2.0 / 3)
-            }
+            .padding(.horizontal, 20)
         }
         .lineLimit(textSize.isAccessibilitySize ? nil : 2)
-        .padding(.horizontal, 20)
     }
 
     @ViewBuilder private func headerSubtitle(_ subtitle: String) -> some View {
