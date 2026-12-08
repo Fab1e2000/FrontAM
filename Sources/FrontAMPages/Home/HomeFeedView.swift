@@ -177,6 +177,8 @@ private extension HomeQuickAction {
 
     var usesWholeCardZoom: Bool { self == .dailySongs || self == .hotSongs }
 
+    var usesFeaturedTitleLayout: Bool { self == .dailySongs || self == .hotSongs }
+
     var usesRadarBackdrop: Bool { self == .heartMode || self == .privateRadar }
 
     var hasAnimatedCover: Bool {
@@ -290,9 +292,9 @@ public struct HomeQuickActionCardContent: View {
     public let secondaryColor: Color
     @Environment(\.dynamicTypeSize) private var textSize
 
-    @ScaledMetric(relativeTo: .largeTitle) private var dailyTitleSize: CGFloat = 40
+    @ScaledMetric(relativeTo: .largeTitle) private var featuredTitleSize: CGFloat = 40
 
-    @ScaledMetric(relativeTo: .footnote) private var dailyCreditLineSpacing: CGFloat = 4
+    @ScaledMetric(relativeTo: .footnote) private var featuredCreditLineSpacing: CGFloat = 4
 
     private var featuredEyebrow: String {
         switch state {
@@ -303,9 +305,9 @@ public struct HomeQuickActionCardContent: View {
     }
 
     public var body: some View {
-        if item.action == .dailySongs {
+        if item.action.usesFeaturedTitleLayout {
             Text(item.action.title)
-                .font(.system(size: dailyTitleSize, weight: .semibold))
+                .font(.system(size: featuredTitleSize, weight: .semibold))
                 .foregroundStyle(textColor)
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
@@ -320,7 +322,7 @@ public struct HomeQuickActionCardContent: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: Alignment(horizontal: .leading, vertical: .lastTextBaseline)) {
                             featuredCaption(state == .idle ? item.subtitle : featuredEyebrow)
-                                .lineSpacing(dailyCreditLineSpacing)
+                                .lineSpacing(featuredCreditLineSpacing)
                                 .lineLimit(textSize.isAccessibilitySize ? 2 : 3)
                                 .multilineTextAlignment(.leading)
                                 .fixedSize(horizontal: false, vertical: true)
