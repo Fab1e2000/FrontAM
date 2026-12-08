@@ -1,21 +1,6 @@
 import FrontAMCore
 import SwiftUI
 
-package struct ImmersiveHeaderScrollMetrics: Equatable, Sendable {
-    package let blurRadius: CGFloat
-    package let opacity: Double
-    package let parallaxOffset: CGFloat
-
-    package init(scrollDistance: CGFloat, reduceMotion: Bool) {
-        let upward = max(0, scrollDistance)
-        let blurProgress = min(1, max(0, (upward - 15) / 285))
-        let fade = min(1, max(0, (upward - 55) / 275))
-        self.blurRadius = reduceMotion ? 0 : 48 * blurProgress
-        self.opacity = Double(1 - fade)
-        self.parallaxOffset = reduceMotion ? 0 : upward * 0.42
-    }
-}
-
 struct ImmersiveCollectionHeaderArtwork<Content: View>: View {
     let pageBackground: Color
     var isZoomAlignmentTarget = true

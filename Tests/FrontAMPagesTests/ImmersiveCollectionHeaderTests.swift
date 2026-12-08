@@ -19,18 +19,22 @@ struct ImmersiveCollectionHeaderTests {
         #expect(metrics.parallaxOffset == 0)
     }
 
-    @Test("Scroll metrics progressively blur, fade, and parallax on upward scroll")
+    @Test("Scroll metrics hold crisp before threshold, then blur, fade, and parallax identically across immersive headers")
     func midAndFullScrollMetrics() {
-        let mid = ImmersiveHeaderScrollMetrics(scrollDistance: 150, reduceMotion: false)
-        #expect(mid.blurRadius > 0)
-        #expect(mid.blurRadius < 48)
-        #expect(mid.opacity > 0)
-        #expect(mid.opacity < 1)
-        #expect(mid.parallaxOffset > 0)
+        let beforeFade = ImmersiveHeaderScrollMetrics(scrollDistance: 120, reduceMotion: false)
+        #expect(beforeFade.blurRadius == 0)
+        #expect(beforeFade.opacity == 1)
+        #expect(abs(beforeFade.parallaxOffset - 72) < 0.001)
 
-        let far = ImmersiveHeaderScrollMetrics(scrollDistance: 350, reduceMotion: false)
-        #expect(far.blurRadius == 48)
+        let mid = ImmersiveHeaderScrollMetrics(scrollDistance: 315, reduceMotion: false)
+        #expect(abs(mid.blurRadius - 30) < 0.001)
+        #expect(abs(mid.opacity - 0.5) < 0.001)
+        #expect(abs(mid.parallaxOffset - 189) < 0.001)
+
+        let far = ImmersiveHeaderScrollMetrics(scrollDistance: 480, reduceMotion: false)
+        #expect(far.blurRadius == 60)
         #expect(far.opacity == 0)
+        #expect(abs(far.parallaxOffset - 288) < 0.001)
     }
 
     @Test("Negative scroll distance clamps to rest without overscroll artifacts")
@@ -43,10 +47,10 @@ struct ImmersiveCollectionHeaderTests {
 
     @Test("Reduce motion disables blur and parallax while keeping opacity fade")
     func reduceMotionMetrics() {
-        let mid = ImmersiveHeaderScrollMetrics(scrollDistance: 150, reduceMotion: true)
+        let mid = ImmersiveHeaderScrollMetrics(scrollDistance: 315, reduceMotion: true)
         #expect(mid.blurRadius == 0)
         #expect(mid.parallaxOffset == 0)
-        #expect(mid.opacity > 0 && mid.opacity < 1)
+        #expect(abs(mid.opacity - 0.5) < 0.001)
 
         let negative = ImmersiveHeaderScrollMetrics(scrollDistance: -100, reduceMotion: true)
         #expect(negative.parallaxOffset == 0)

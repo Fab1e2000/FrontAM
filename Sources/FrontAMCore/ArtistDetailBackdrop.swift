@@ -33,8 +33,7 @@ public struct ArtistDetailBackdrop: View {
             let cached = request.url.flatMap { Self.cache.object(forKey: $0 as NSURL) }
             let ready = cached?.request == request ? cached : nil
             let y = geometry.frame(in: .scrollView).minY
-            let upward = max(0, -y)
-            let imageProgress = min(1, max(0, (upward - 150) / 330))
+            let metrics = ImmersiveHeaderScrollMetrics(scrollDistance: -y, reduceMotion: reducesMotion)
             let extent: CGFloat = 520
             let maskSize = CGSize(width: geometry.size.width * displayScale, height: extent * displayScale)
             let pull = max(0, y)
@@ -51,7 +50,7 @@ public struct ArtistDetailBackdrop: View {
             }
             .frame(width: geometry.size.width, height: extent, alignment: .top)
             .compositingGroup()
-            .blur(radius: reducesMotion ? 0 : 60 * imageProgress)
+            .blur(radius: metrics.blurRadius)
             .mask {
                 if let fadeMask {
                     Image(uiImage: fadeMask).resizable()
@@ -71,14 +70,14 @@ public struct ArtistDetailBackdrop: View {
                             let fade = min(max((point.y - ArtworkBackdropFade.start) / (ArtworkBackdropFade.end - ArtworkBackdropFade.start), 0), 1)
                             let mask = 1 - fade * fade * (3 - 2 * fade)
                             Color.clear.preference(key: ArtistToolbarScheme.self,
-                                value: samples.scheme(at: point, opacity: mask * (1 - imageProgress), over: pageFill))
+                                value: samples.scheme(at: point, opacity: mask * CGFloat(metrics.opacity), over: pageFill))
                         }
                     }
                 }
             }
             .scaleEffect(reducesMotion ? 1 : magnification, anchor: .top)
-            .offset(y: reducesMotion ? 0 : upward * 0.6 - pull)
-            .opacity(1 - imageProgress)
+            .offset(y: metrics.parallaxOffset - (reducesMotion ? 0 : pull))
+            .opacity(metrics.opacity)
             .task(id: maskSize) {
                 let mask = await Self.preparer.fadeMask(pixelSize: maskSize)
                 guard !Task.isCancelled else { return }

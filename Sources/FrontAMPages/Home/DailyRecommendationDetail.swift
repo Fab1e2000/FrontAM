@@ -68,12 +68,11 @@ private struct FeaturedRibbonLayer: View {
     let reduceMotion: Bool
 
     var body: some View {
-        let distance = max(0, scroll?.distance ?? 0)
-        let fade = min(1, max(0, (distance - 150) / 330))
-        HomeRibbonBackdrop(action: action, isActive: active && fade < 1)
-            .offset(y: reduceMotion ? 0 : distance * 0.6)
-            .blur(radius: reduceMotion ? 0 : 60 * fade)
-            .opacity(1 - fade)
+        let metrics = ImmersiveHeaderScrollMetrics(scrollDistance: scroll?.distance ?? 0, reduceMotion: reduceMotion)
+        HomeRibbonBackdrop(action: action, isActive: active && metrics.opacity > 0)
+            .offset(y: metrics.parallaxOffset)
+            .blur(radius: metrics.blurRadius)
+            .opacity(metrics.opacity)
             .overlay {
                 LinearGradient(stops: [.init(color: .clear, location: 0.47),
                                        .init(color: backdrop.color.opacity(0.35), location: 0.72),
