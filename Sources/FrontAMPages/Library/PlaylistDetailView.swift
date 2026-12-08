@@ -484,6 +484,7 @@ public struct PlaylistDetailView: View {
                     contentID: preview?.contentID ?? "\(playlist.sourceOwnerID ?? "local"):\(playlistID)",
                     previewArtwork: preview?.artwork,
                     cornerRadius: 0,
+                    hidesLoadingPlaceholder: true,
                     showsBorder: false,
                     fillsSlot: true
                 )

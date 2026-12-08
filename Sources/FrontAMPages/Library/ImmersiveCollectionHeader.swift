@@ -34,7 +34,9 @@ struct ImmersiveCollectionHeaderArtwork<Content: View>: View {
                         content: content()
                     ),
                     cornerRadius: 0,
-                    isZoomAlignmentTarget: isZoomAlignmentTarget
+                    isZoomAlignmentTarget: isZoomAlignmentTarget,
+                    alignsZoomToFilledSquare: true,
+                    hostedBackgroundColor: UIColor(pageBackground)
                 )
                 .padding(.top, -140)
                 .padding(.bottom, -86)
@@ -64,19 +66,21 @@ private struct ImmersiveCollectionArtworkLayer<Content: View>: View {
                         .opacity(metrics.opacity)
                 }
             }
+            .clipped()
             .overlay {
                 LinearGradient(
                     stops: [
                         .init(color: .clear, location: 0.45),
                         .init(color: pageBackground.opacity(0.18), location: 0.60),
-                        .init(color: pageBackground.opacity(0.56), location: 0.75),
-                        .init(color: pageBackground.opacity(0.88), location: 0.87),
-                        .init(color: pageBackground, location: 0.96),
+                        .init(color: pageBackground.opacity(0.56), location: 0.74),
+                        .init(color: pageBackground.opacity(0.88), location: 0.85),
+                        .init(color: pageBackground, location: 0.93),
                         .init(color: pageBackground, location: 1.0)
                     ],
                     startPoint: .top,
                     endPoint: .bottom
                 )
+                .padding(.bottom, -2)
             }
             .background(pageBackground)
     }

@@ -393,6 +393,7 @@ private struct CollectionDetailContent: View {
                         contentID: matchingPreview?.contentID ?? detail.route.map { String(describing: $0) },
                         previewArtwork: matchingPreview?.artwork,
                         cornerRadius: 0,
+                        hidesLoadingPlaceholder: true,
                         showsBorder: false,
                         fillsSlot: true
                     )

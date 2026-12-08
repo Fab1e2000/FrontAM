@@ -9,6 +9,7 @@ public struct LibraryArtworkSurface<Content: View>: UIViewRepresentable {
     public let content: Content
     public let cornerRadius: CGFloat
     public var isZoomAlignmentTarget = false
+    public var alignsZoomToFilledSquare = false
     public var isUserInteractionEnabled = true
     public var hostedBackgroundColor: UIColor? = .clear
 
@@ -18,12 +19,15 @@ public struct LibraryArtworkSurface<Content: View>: UIViewRepresentable {
         view.layer.cornerRadius = cornerRadius
         view.clipsToBounds = true
         view.isZoomAlignmentTarget = isZoomAlignmentTarget
+        view.alignsZoomToFilledSquare = alignsZoomToFilledSquare
         view.isUserInteractionEnabled = isUserInteractionEnabled
+        if let hostedBackgroundColor { view.backgroundColor = hostedBackgroundColor }
         let configuration = UIHostingConfiguration {
             content.libraryHostedAppearance(context.environment)
                 .environment(\.nativeArtworkSurfaceEnabled, false)
         }.margins(.all, 0)
-        if let hosted = view.subviews.first as? any UIContentView {
+        if let hosted = view.subviews.first as? (UIView & UIContentView) {
+            if let hostedBackgroundColor { hosted.backgroundColor = hostedBackgroundColor }
             hosted.configuration = configuration
         } else {
             let hosted = configuration.makeContentView()
@@ -46,16 +50,19 @@ public struct LibraryArtworkSurface<Content: View>: UIViewRepresentable {
 
     public init(content: Content,
                 cornerRadius: CGFloat, isZoomAlignmentTarget: Bool = false,
+                alignsZoomToFilledSquare: Bool = false,
                 isUserInteractionEnabled: Bool = true, hostedBackgroundColor: UIColor? = .clear) {
         self.content = content
         self.cornerRadius = cornerRadius
         self.isZoomAlignmentTarget = isZoomAlignmentTarget
+        self.alignsZoomToFilledSquare = alignsZoomToFilledSquare
         self.isUserInteractionEnabled = isUserInteractionEnabled
         self.hostedBackgroundColor = hostedBackgroundColor
     }
 }
 public final class LibraryArtworkSurfaceView: UIView {
     public var isZoomAlignmentTarget = false
+    public var alignsZoomToFilledSquare = false
 }
 
 extension UIView {
@@ -74,7 +81,12 @@ extension UIView {
             if view.clipsToBounds { visible = visible.intersection(view.convert(view.bounds, to: self)) }
             ancestor = view.superview
         }
-        return visible.isEmpty || visible.isNull ? nil : rect
+        guard !visible.isEmpty, !visible.isNull else { return nil }
+        if cover.alignsZoomToFilledSquare {
+            let side = max(rect.width, rect.height)
+            return CGRect(x: rect.midX - side / 2, y: rect.midY - side / 2, width: side, height: side)
+        }
+        return rect
     }
     public func libraryArtworkSource() -> UIView? {
         if self is LibraryArtworkSurfaceView { return self }

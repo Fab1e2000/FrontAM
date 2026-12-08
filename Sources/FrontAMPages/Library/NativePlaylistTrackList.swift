@@ -698,11 +698,11 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             && !collectionView.isDragging
             && !collectionView.isDecelerating
             && !environment.accessibilityReduceMotion
-        let wasAtTop = model.rowStyle == .artwork && !model.usesLibrarySongAppearance && !isNewAppearance
+        let wasAtTop = (model.rowStyle == .artwork || model.allowsHeaderOverflow) && !model.usesLibrarySongAppearance && !isNewAppearance
             && !collectionView.isDragging
             && !collectionView.isDecelerating
             && collectionView.contentOffset.y <= -collectionView.adjustedContentInset.top + 1
-        let animateAlbumChanges = model.rowStyle == .trackNumber && !isNewAppearance && snapshotChanged
+        let animateAlbumChanges = model.rowStyle == .trackNumber && !isNewAppearance && !previousIndices.isEmpty && snapshotChanged
             && !collectionView.isDragging && !collectionView.isDecelerating && !environment.accessibilityReduceMotion
         source.apply(snapshot, animatingDifferences: model.rowStyle == .trackNumber ? animateAlbumChanges : isSmallShrink)
         if wasAtTop {

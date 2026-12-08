@@ -1,3 +1,4 @@
+import FrontAMCore
 import SwiftUI
 import UIKit
 
@@ -85,6 +86,7 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
             guard let self, let page else { return }
             page.rootView = AnyView(decoratePage(content, environment, self, page, preview)
                 .environment(\.libraryNavigationChrome, chrome)
+                .environment(\.immersiveCollectionDetailEnabled, environment.immersiveCollectionDetailEnabled)
                 .environment(\.libraryZoomNamespace, nil))
         }
         page.updateEnvironment?(environment)
