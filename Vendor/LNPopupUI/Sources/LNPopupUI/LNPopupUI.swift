@@ -607,6 +607,12 @@ public extension View {
 	func popupContentBackgroundColor(_ color: UIColor?) -> some View {
 		preference(key: LNPopupContentBackgroundColorPreferenceKey.self, value: %%color)
 	}
+	
+	/// Sets the preferred status bar style while the popup is open without altering the host window color scheme.
+	/// - Parameter style: The status bar style to use, or `nil` to inherit the default.
+	func popupStatusBarStyle(_ style: UIStatusBarStyle?) -> some View {
+		preference(key: LNPopupStatusBarStylePreferenceKey.self, value: %%style)
+	}
 }
 
 // MARK: Deprecations

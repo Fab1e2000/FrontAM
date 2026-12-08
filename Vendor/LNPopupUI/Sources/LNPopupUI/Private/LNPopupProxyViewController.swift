@@ -120,6 +120,12 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 		readyForHandling = true
 	}
 	
+	override var childForStatusBarStyle: UIViewController? {
+		guard isViewLoaded else { return super.childForStatusBarStyle }
+		let current = target
+		return current === self ? super.childForStatusBarStyle : current
+	}
+	
 	override func addChild(_ childController: UIViewController) {
 		super.addChild(childController)
 		

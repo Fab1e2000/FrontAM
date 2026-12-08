@@ -57,6 +57,14 @@ public class LNPopupContentHostingController<PopupContent: View> : UIHostingCont
 	var userContentBackgroundColor: UIColor? = nil
 	
 	internal
+	var userStatusBarStyle: UIStatusBarStyle? = nil
+	
+	public override
+	var preferredStatusBarStyle: UIStatusBarStyle {
+		userStatusBarStyle ?? super.preferredStatusBarStyle
+	}
+	
+	internal
 	var popupItemData: LNPopupItemData? = nil
 	
 	public

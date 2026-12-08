@@ -95,6 +95,10 @@ internal struct LNPopupContentBackgroundColorPreferenceKey: LNPopupNullablePrefe
 	typealias Value = LNPopupPreferenceValue<UIColor>?
 }
 
+internal struct LNPopupStatusBarStylePreferenceKey: LNPopupNullablePreferenceKey {
+	typealias Value = LNPopupPreferenceValue<UIStatusBarStyle>?
+}
+
 internal protocol LNPopupNullablePreferenceKey : PreferenceKey {
 	static var defaultValue: Value? {
 		get

@@ -123,6 +123,13 @@ extension LNPopupContentHostingController {
 			
 			self?.userContentBackgroundColor = colorWrapper.value
 			self?.updateContentBackgroundColor()
+		}.onPreferenceChange(LNPopupStatusBarStylePreferenceKey.self) { [weak self] styleWrapper in
+			guard let styleWrapper, self?.userStatusBarStyle != styleWrapper.value else {
+				return
+			}
+			
+			self?.userStatusBarStyle = styleWrapper.value
+			self?.setNeedsStatusBarAppearanceUpdate()
 		})
 	}
 	

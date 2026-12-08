@@ -177,6 +177,7 @@ private struct PlayerPopupContent<ExpandedContent: View>: View {
                 Color.clear
             }
         }
+        .popupStatusBarStyle(.lightContent)
         .environment(\.playerTrackSwipeGestureRole, interactionDelegate.trackSwipeRole(for:))
         .popupItem {
             PopupItem(id: track?.id, image: barImage,
