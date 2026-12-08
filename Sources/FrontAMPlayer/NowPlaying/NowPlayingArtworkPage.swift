@@ -220,7 +220,9 @@ struct NowPlayingArtworkFrameMeasurement: View {
     @Environment(PlayerState.self) private var player: PlayerState?
     @Environment(\.nowPlayingLayout) private var layout
     @Environment(\.nowPlayingControlsOverflow) private var controlsOverflow
+    @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
     @ScaledMetric(relativeTo: .title3) private var informationFontSize: CGFloat = 20
+    var screenTop: CGFloat? = nil
     let onFrameChange: (CGRect) -> Void
 
     var body: some View {
@@ -228,6 +230,17 @@ struct NowPlayingArtworkFrameMeasurement: View {
             let artworkSize = layout.hasSeparateControls ? min(proxy.size.width, proxy.size.height)
                 : NowPlayingArtworkPage.artworkSide(layout: layout, textScale: informationFontSize / 20,
                                                    controlsOverflow: controlsOverflow)
+            let prefetchSide: CGFloat = if immersiveEnabled, !layout.hasSeparateControls, let screenTop {
+                NowPlayingImmersiveArtworkLayout.fullBleedDecodeSize(
+                    layout: layout,
+                    screenTop: screenTop,
+                    horizontalPadding: 32,
+                    controlsOverflow: controlsOverflow,
+                    fallbackSide: artworkSize
+                )?.width ?? artworkSize
+            } else {
+                artworkSize
+            }
             let prefetchURLs = visualsActive ? (player?.adjacentArtworkURLs ?? []) : []
             Color.clear
                 .frame(width: artworkSize, height: artworkSize)
@@ -236,9 +249,9 @@ struct NowPlayingArtworkFrameMeasurement: View {
                 } action: { onFrameChange($0) }
                 .position(x: proxy.size.width / 2,
                           y: layout.hasSeparateControls ? proxy.size.height / 2 : layout.pageY(95) + artworkSize / 2)
-                .task(id: ArtworkPrefetchKey(urls: prefetchURLs, size: artworkSize, scale: displayScale)) {
+                .task(id: ArtworkPrefetchKey(urls: prefetchURLs, size: prefetchSide, scale: displayScale)) {
                     guard !prefetchURLs.isEmpty, let provider = services?.artwork else { return }
-                    let pixels = Int(artworkSize * displayScale)
+                    let pixels = Int(prefetchSide * displayScale)
                     guard pixels > 0 else { return }
                     let requests = prefetchURLs.map {
                         PlayerArtworkRequest(url: $0, pixelWidth: pixels, pixelHeight: pixels)

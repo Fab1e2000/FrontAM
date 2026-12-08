@@ -26,6 +26,7 @@ struct ImmersiveNowPlayingLayoutTests {
         #expect(playing.bottomFadeStrength == 0)
         #expect(playing.playbackScale == 1)
         #expect(playing.showsShadow == true)
+        #expect(playing.usesPopupTransitionTarget == true)
 
         let paused = NowPlayingImmersiveArtworkLayout.resolve(
             immersiveEnabled: false,
@@ -62,6 +63,16 @@ struct ImmersiveNowPlayingLayoutTests {
         #expect(paused.bottomFadeStrength == 1)
         #expect(paused.playbackScale == 1)
         #expect(paused.showsShadow == false)
+        #expect(paused.usesPopupTransitionTarget == false)
+
+        let decodeSize = NowPlayingImmersiveArtworkLayout.fullBleedDecodeSize(
+            layout: portraitLayout,
+            screenTop: -84,
+            horizontalPadding: 32,
+            controlsOverflow: 0,
+            fallbackSide: 338
+        )
+        #expect(decodeSize == CGSize(width: paused.frame.height, height: paused.frame.height))
     }
 
     @Test("Immersive portrait transitions to rounded unmasked thumbnail for lyrics and queue")
@@ -83,6 +94,7 @@ struct ImmersiveNowPlayingLayoutTests {
             #expect(resolved.bottomFadeStrength == 0)
             #expect(resolved.playbackScale == 1)
             #expect(resolved.showsShadow == false)
+            #expect(resolved.usesPopupTransitionTarget == true)
         }
     }
 
@@ -126,6 +138,7 @@ struct ImmersiveNowPlayingLayoutTests {
         #expect(playing.playbackScale == 1)
         #expect(playing.showsShadow == true)
         #expect(playing.fillsFrame == false)
+        #expect(playing.usesPopupTransitionTarget == true)
 
         let paused = NowPlayingLandscapeArtworkLayout.resolve(
             immersiveEnabled: false,
@@ -161,6 +174,7 @@ struct ImmersiveNowPlayingLayoutTests {
         #expect(resolved.playbackScale == 1)
         #expect(resolved.showsShadow == false)
         #expect(resolved.fillsFrame == true)
+        #expect(resolved.usesPopupTransitionTarget == false)
     }
 
     @Test("Immersive landscape caps width before controls and omits leading fade when flush to bezel")

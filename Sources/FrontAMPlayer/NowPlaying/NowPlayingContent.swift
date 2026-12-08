@@ -228,6 +228,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         .scaleEffect(artworkLayout.playbackScale)
                         .animation(animatesPageChanges ? .spring(duration: 0.42, bounce: 0.18) : nil, value: player.isPlaying)
                         .modifier(artworkTransition)
+                        .environment(\.playerArtworkTransitionTargetVisible, artworkLayout.usesPopupTransitionTarget)
                         .position(x: artworkLayout.frame.midX, y: artworkLayout.frame.midY)
                     }
 
@@ -414,6 +415,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 artworkPageFrame: artworkPageFrame,
                 screenTop: screenTop,
                 reducesMotion: accessibilityReduceMotion,
+                animatesPageChanges: animatesPageChanges,
                 artworkTransition: artworkTransition
             )
 
@@ -433,7 +435,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             }
         }
         .background {
-            NowPlayingArtworkFrameMeasurement(onFrameChange: recordArtworkPageFrame)
+            NowPlayingArtworkFrameMeasurement(screenTop: screenTop, onFrameChange: recordArtworkPageFrame)
                 .environment(\.playerVisualsActive, visualsActive && page == .artwork)
         }
         .coordinateSpace(
@@ -860,6 +862,7 @@ struct QueueLinkedArtwork<ArtworkTransition: ViewModifier>: View {
     let artworkPageFrame: CGRect
     let screenTop: CGFloat
     let reducesMotion: Bool
+    let animatesPageChanges: Bool
 
     let artworkTransition: ArtworkTransition
     private var geometryPage: NowPlayingPage {
@@ -894,26 +897,130 @@ struct QueueLinkedArtwork<ArtworkTransition: ViewModifier>: View {
     }
     private var frame: CGRect { resolvedLayout.frame }
     private var artworkDecodeSize: CGSize? {
-        if usesImmersiveLayout {
-            let maxSide = max(frame.width, frame.height, artworkPageFrame.width)
-            return maxSide > 0 ? CGSize(width: maxSide, height: maxSide) : nil
-        }
-        return artworkPageFrame.width > 0 ? artworkPageFrame.size : nil
+        artworkPageFrame.width > 0 ? artworkPageFrame.size : nil
+    }
+    private var showsCompactHeader: Bool {
+        page != .artwork && (page != .queue || !offset.isArtworkOffscreen)
+    }
+    private var compactHeaderOffset: CGFloat {
+        page == .queue ? offset.rawPoints : 0
+    }
+    private var compactSpatialAnimation: Animation? {
+        guard animatesPageChanges else { return nil }
+        return pageChange?.source == .artwork
+            ? NowPlayingPageTransition.motion.titleCollapse.animation
+            : NowPlayingPageTransition.animation
+    }
+    private var compactOpacityAnimation: Animation? {
+        guard animatesPageChanges else { return nil }
+        if pageChange?.stationaryArtworkPage != nil { return NowPlayingPageChange.stationaryFade }
+        if let pageChange, NowPlayingPageTransition.isDirectLyricsQueueTransition(
+            from: pageChange.source, to: pageChange.destination
+        ) { return nil }
+        if page == .queue, pageChange == nil { return nil }
+        return showsCompactHeader
+            ? .easeInOut(duration: 0.125).delay(0.234)
+            : .easeInOut(duration: 0.12)
     }
 
     var body: some View {
+        if usesImmersiveLayout {
+            immersivePortraitBody
+        } else {
+            standardBody
+        }
+    }
+
+    private var immersivePortraitBody: some View {
+        let fullBleed = NowPlayingImmersiveArtworkLayout.fullBleedFrame(
+            layout: layout,
+            screenTop: screenTop,
+            horizontalPadding: 32,
+            controlsOverflow: controlsOverflow
+        )
+        let fullBleedDecodeSize = NowPlayingImmersiveArtworkLayout.fullBleedDecodeSize(
+            layout: layout,
+            screenTop: screenTop,
+            horizontalPadding: 32,
+            controlsOverflow: controlsOverflow,
+            fallbackSide: artworkPageFrame.width
+        )
+        let isArtworkVisible = page == .artwork
+        let fullBleedSpatialAnimation: Animation? = animatesPageChanges
+            ? (isArtworkVisible ? NowPlayingPageTransition.animation : NowPlayingPageTransition.motion.artworkCollapse.animation)
+            : nil
+        let fullBleedOpacityAnimation: Animation? = animatesPageChanges
+            ? (isArtworkVisible ? .easeInOut(duration: 0.28).delay(0.05) : .easeOut(duration: 0.22))
+            : nil
+
+        return ZStack(alignment: .topLeading) {
+            GeometryReader { _ in
+                if fullBleed.width > 0, fullBleed.height > 0 {
+                    NowPlayingPortraitArtwork(
+                        song: song,
+                        isArtworkPage: true,
+                        decodeSize: fullBleedDecodeSize,
+                        cornerRadius: 0,
+                        fillsFrame: true,
+                        showsShadow: false,
+                        bottomFadeStrength: 1,
+                        appliesBottomFadeMask: true
+                    )
+                    .frame(width: fullBleed.width, height: fullBleed.height)
+                    .scaleEffect(isArtworkVisible || reducesMotion ? 1 : 1.035, anchor: .top)
+                    .animation(fullBleedSpatialAnimation, value: isArtworkVisible)
+                    .opacity(isArtworkVisible ? 1 : 0)
+                    .animation(fullBleedOpacityAnimation, value: isArtworkVisible)
+                    .position(x: fullBleed.midX + CGFloat(32), y: fullBleed.midY)
+                    .accessibilityHidden(!isArtworkVisible)
+                }
+            }
+            .padding(.horizontal, -CGFloat(32))
+
+            NowPlayingPortraitArtwork(
+                song: song,
+                isArtworkPage: false,
+                decodeSize: CGSize(
+                    width: NowPlayingSongHeader.referenceHeight,
+                    height: NowPlayingSongHeader.referenceHeight
+                ),
+                cornerRadius: 12,
+                fillsFrame: false,
+                showsShadow: false
+            )
+            .frame(width: NowPlayingSongHeader.referenceHeight, height: NowPlayingSongHeader.referenceHeight)
+            .modifier(artworkTransition)
+            .environment(\.playerArtworkTransitionTargetVisible, showsCompactHeader && pageChange == nil)
+            .offset(y: NowPlayingSongHeader.sharedTopInset)
+            .offset(y: compactHeaderOffset)
+            .offset(y: page == .artwork && !reducesMotion ? NowPlayingPageTransition.motion.songHeaderTravel : 0)
+            .animation(compactSpatialAnimation, value: page == .artwork)
+            .opacity(showsCompactHeader ? 1 : 0)
+            .animation(compactOpacityAnimation, value: showsCompactHeader)
+            .accessibilityHidden(!showsCompactHeader)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .modifier(QueueArtworkScrollMask(page: page, pageChange: pageChange, offset: offset))
+            .transaction { transaction in
+                if pageChange?.source == .queue && pageChange?.stationaryArtworkPage == .lyrics {
+                    transaction.animation = nil
+                    transaction.disablesAnimations = true
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    private var standardBody: some View {
         let resolved = resolvedLayout
-        GeometryReader { geometry in
+        return GeometryReader { geometry in
             if resolved.frame.width > 0 {
                 NowPlayingPortraitArtwork(
                     song: song,
                     isArtworkPage: geometryPage == .artwork,
                     decodeSize: artworkDecodeSize,
                     cornerRadius: resolved.cornerRadius,
-                    fillsFrame: usesImmersiveLayout,
-                    showsShadow: resolved.showsShadow,
-                    bottomFadeStrength: resolved.bottomFadeStrength,
-                    appliesBottomFadeMask: usesImmersiveLayout
+                    fillsFrame: false,
+                    showsShadow: resolved.showsShadow
                 )
                     .transaction(disableStationaryGeometryAnimation) {
                         $0.frame(width: resolved.frame.width, height: resolved.frame.height)
@@ -957,7 +1064,8 @@ struct QueueLinkedArtwork<ArtworkTransition: ViewModifier>: View {
     }
 
     private func hasPopupArtworkTarget(in viewport: CGSize) -> Bool {
-        guard pageChange == nil, viewport.width > 0, viewport.height > 0 else { return false }
+        guard pageChange == nil, viewport.width > 0, viewport.height > 0,
+              resolvedLayout.usesPopupTransitionTarget else { return false }
         if layout.hasSeparateControls { return page == .artwork }
         if page == .queue {
             return offset.hasVisibleArtwork

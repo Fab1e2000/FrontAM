@@ -77,68 +77,44 @@ private struct ImmersiveHorizontalFadeMask: ViewModifier {
     @ViewBuilder
     func body(content: Content) -> some View {
         if fade.isActive {
-            content.mask {
-                LinearGradient(
-                    stops: Self.stops(for: fade),
-                    startPoint: .leading,
-                    endPoint: .trailing
+            let leading = Float(min(max(fade.leadingFraction, 0), 0.45))
+            let trailing = Float(min(max(fade.trailingFraction, 0), 0.45))
+            content.visualEffect { effect, proxy in
+                effect.colorEffect(
+                    PlayerResources.shaders.immersiveHorizontalFade(
+                        .float(Float(proxy.size.width)),
+                        .float(leading),
+                        .float(trailing)
+                    ),
+                    isEnabled: proxy.size.width > 0.5
                 )
             }
         } else {
             content
         }
     }
-
-    private static func stops(for fade: NowPlayingLandscapeArtworkLayout.HorizontalFade) -> [Gradient.Stop] {
-        let leading = min(max(fade.leadingFraction, 0), 0.45)
-        let trailing = min(max(fade.trailingFraction, 0), 0.45)
-        var result: [Gradient.Stop] = []
-        if leading > 0 {
-            result.append(contentsOf: [
-                .init(color: .black.opacity(0), location: 0),
-                .init(color: .black.opacity(0.10), location: leading * 0.15625),
-                .init(color: .black.opacity(0.42), location: leading * 0.375),
-                .init(color: .black.opacity(0.84), location: leading * 0.6875),
-                .init(color: .black, location: leading)
-            ])
-        } else {
-            result.append(.init(color: .black, location: 0))
-        }
-        if trailing > 0 {
-            let start = 1 - trailing
-            result.append(contentsOf: [
-                .init(color: .black, location: start),
-                .init(color: .black.opacity(0.84), location: start + trailing * 0.3125),
-                .init(color: .black.opacity(0.42), location: start + trailing * 0.625),
-                .init(color: .black.opacity(0.10), location: start + trailing * 0.84375),
-                .init(color: .black.opacity(0), location: 1)
-            ])
-        } else {
-            result.append(.init(color: .black, location: 1))
-        }
-        return result
-    }
 }
 
-private struct ImmersiveBottomFadeMask: ViewModifier {
-    let strength: Double
+nonisolated private struct ImmersiveBottomFadeMask: ViewModifier, Animatable {
+    var strength: Double
     let enabled: Bool
+
+    var animatableData: Double {
+        get { strength }
+        set { strength = newValue }
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
         if enabled {
-            content.mask {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0.0),
-                        .init(color: .black, location: 0.68),
-                        .init(color: .black.opacity(1 - 0.16 * strength), location: 0.78),
-                        .init(color: .black.opacity(1 - 0.58 * strength), location: 0.88),
-                        .init(color: .black.opacity(1 - 0.90 * strength), location: 0.95),
-                        .init(color: .black.opacity(1 - strength), location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
+            let clamped = Float(min(max(strength, 0), 1))
+            content.visualEffect { effect, proxy in
+                effect.colorEffect(
+                    PlayerResources.shaders.immersiveBottomFade(
+                        .float(Float(proxy.size.height)),
+                        .float(clamped)
+                    ),
+                    isEnabled: clamped > 0.0005 && proxy.size.height > 0.5
                 )
             }
         } else {

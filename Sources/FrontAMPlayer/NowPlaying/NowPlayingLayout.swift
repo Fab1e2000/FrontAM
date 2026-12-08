@@ -84,6 +84,36 @@ struct NowPlayingImmersiveArtworkLayout: Equatable, Sendable {
     let bottomFadeStrength: Double
     let playbackScale: CGFloat
     let showsShadow: Bool
+    let usesPopupTransitionTarget: Bool
+
+    static func fullBleedFrame(
+        layout: ReferenceNowPlayingLayout,
+        screenTop: CGFloat,
+        horizontalPadding: CGFloat,
+        controlsOverflow: CGFloat
+    ) -> CGRect {
+        let bottomY = layout.pageY(557) - controlsOverflow
+        let width = layout.contentSize.width
+        let height = max(width, bottomY - screenTop)
+        return CGRect(x: -horizontalPadding, y: screenTop, width: width, height: height)
+    }
+
+    static func fullBleedDecodeSize(
+        layout: ReferenceNowPlayingLayout,
+        screenTop: CGFloat,
+        horizontalPadding: CGFloat,
+        controlsOverflow: CGFloat,
+        fallbackSide: CGFloat = 0
+    ) -> CGSize? {
+        let frame = fullBleedFrame(
+            layout: layout,
+            screenTop: screenTop,
+            horizontalPadding: horizontalPadding,
+            controlsOverflow: controlsOverflow
+        )
+        let maxSide = max(frame.width, frame.height, fallbackSide)
+        return maxSide > 0 ? CGSize(width: maxSide, height: maxSide) : nil
+    }
 
     static func resolve(
         immersiveEnabled: Bool,
@@ -98,15 +128,18 @@ struct NowPlayingImmersiveArtworkLayout: Equatable, Sendable {
     ) -> Self {
         let usesImmersiveArtwork = immersiveEnabled && !hasSeparateControls && page == .artwork
         if usesImmersiveArtwork {
-            let bottomY = layout.pageY(557) - controlsOverflow
-            let width = layout.contentSize.width
-            let height = max(width, bottomY - screenTop)
             return Self(
-                frame: CGRect(x: -horizontalPadding, y: screenTop, width: width, height: height),
+                frame: fullBleedFrame(
+                    layout: layout,
+                    screenTop: screenTop,
+                    horizontalPadding: horizontalPadding,
+                    controlsOverflow: controlsOverflow
+                ),
                 cornerRadius: 0,
                 bottomFadeStrength: 1,
                 playbackScale: 1,
-                showsShadow: false
+                showsShadow: false,
+                usesPopupTransitionTarget: false
             )
         }
         return Self(
@@ -114,7 +147,8 @@ struct NowPlayingImmersiveArtworkLayout: Equatable, Sendable {
             cornerRadius: 12,
             bottomFadeStrength: 0,
             playbackScale: page == .artwork && !isPlaying ? NowPlayingArtworkPage.pausedArtworkScale : 1,
-            showsShadow: page == .artwork
+            showsShadow: page == .artwork,
+            usesPopupTransitionTarget: true
         )
     }
 }
@@ -135,6 +169,7 @@ struct NowPlayingLandscapeArtworkLayout: Equatable, Sendable {
     let playbackScale: CGFloat
     let showsShadow: Bool
     let fillsFrame: Bool
+    let usesPopupTransitionTarget: Bool
 
     static func resolve(
         immersiveEnabled: Bool,
@@ -157,7 +192,8 @@ struct NowPlayingLandscapeArtworkLayout: Equatable, Sendable {
                 horizontalFade: .none,
                 playbackScale: isPlaying ? 1 : 0.95,
                 showsShadow: true,
-                fillsFrame: false
+                fillsFrame: false,
+                usesPopupTransitionTarget: true
             )
         }
 
@@ -182,7 +218,8 @@ struct NowPlayingLandscapeArtworkLayout: Equatable, Sendable {
             horizontalFade: fade,
             playbackScale: 1,
             showsShadow: false,
-            fillsFrame: true
+            fillsFrame: true,
+            usesPopupTransitionTarget: false
         )
     }
 }
