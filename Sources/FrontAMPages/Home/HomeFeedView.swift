@@ -4,8 +4,8 @@ import SwiftUI
 import UIKit
 
 public enum HomeMetrics {
-    public static let hotChartBackdrop = AlbumArtworkBackdrop(red: 138 / 255, green: 16 / 255, blue: 83 / 255)
-    public static let dailyDetailBackdrop = AlbumArtworkBackdrop(red: 189 / 255, green: 15 / 255, blue: 68 / 255)
+    public static let hotChartBackdrop = AlbumArtworkBackdrop(red: 124 / 255, green: 84 / 255, blue: 235 / 255)
+    public static let dailyDetailBackdrop = AlbumArtworkBackdrop(red: 223 / 255, green: 79 / 255, blue: 130 / 255)
     public static let margin: CGFloat = DesignTokens.Spacing.pageMargin
     public static let cardSpacing: CGFloat = 12
     public static let sectionSpacing: CGFloat = 32

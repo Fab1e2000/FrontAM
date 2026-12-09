@@ -30,7 +30,7 @@ public struct PlaylistDetailView: View {
     private var isDailyRecommendation: Bool { featuredByline != nil && !isHotChart && featuredStyle == nil }
     private var artistsBackground: Color {
         if let featuredStyle { return featuredStyle.artistsBackground }
-        return isHotChart ? Color(.sRGB, red: 157 / 255, green: 38 / 255, blue: 17 / 255) : DailyFeaturedArtists.backgroundColor
+        return isHotChart ? Color(.sRGB, red: 107 / 255, green: 67 / 255, blue: 218 / 255) : DailyFeaturedArtists.backgroundColor
     }
     @Environment(\.openLibraryRoute) private var openRoute
     @State private var dailyScroll = PlaylistScrollDistance()

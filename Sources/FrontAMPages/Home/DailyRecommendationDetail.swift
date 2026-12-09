@@ -116,7 +116,8 @@ struct FeaturedPlaylistArtwork: View {
     var body: some View {
         LibraryArtworkSurface(content: FeaturedRibbonLayer(action: action, backdrop: backdrop, scroll: scroll, active: scenePhase == .active,
                                                        reduceMotion: reduceMotion),
-                              cornerRadius: 0, isZoomAlignmentTarget: true)
+                              cornerRadius: 0, isZoomAlignmentTarget: true,
+                              hostedBackgroundColor: backdrop.uiColor)
             .accessibilityHidden(true)
     }
 }
@@ -145,7 +146,7 @@ private struct FeaturedRibbonLayer: View {
 }
 
 struct DailyFeaturedArtists: View {
-    static let backgroundColor = Color(.sRGB, red: 171 / 255, green: 12 / 255, blue: 62 / 255)
+    static let backgroundColor = Color(.sRGB, red: 204 / 255, green: 61 / 255, blue: 114 / 255)
 
     var sectionBackground = Self.backgroundColor
     let artists: [LibraryArtistReference]
