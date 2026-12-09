@@ -22,13 +22,15 @@ public struct PlaylistDetailView: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     public let playlistID: String
     @Environment(\.isHotChartDetail) private var isHotChart
-    private var hasFeaturedHeader: Bool { isHotChart || featuredByline != nil }
+    @Environment(\.featuredPlaylistDetailStyle) private var featuredStyle
+    private var hasFeaturedHeader: Bool { isHotChart || featuredByline != nil || featuredStyle != nil }
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
     private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader }
     @Environment(\.dailyRecommendationByline) private var featuredByline
-    private var isDailyRecommendation: Bool { hasFeaturedHeader && !isHotChart }
+    private var isDailyRecommendation: Bool { featuredByline != nil && !isHotChart && featuredStyle == nil }
     private var artistsBackground: Color {
-        isHotChart ? Color(.sRGB, red: 157 / 255, green: 38 / 255, blue: 17 / 255) : DailyFeaturedArtists.backgroundColor
+        if let featuredStyle { return featuredStyle.artistsBackground }
+        return isHotChart ? Color(.sRGB, red: 157 / 255, green: 38 / 255, blue: 17 / 255) : DailyFeaturedArtists.backgroundColor
     }
     @Environment(\.openLibraryRoute) private var openRoute
     @State private var dailyScroll = PlaylistScrollDistance()
@@ -108,6 +110,7 @@ public struct PlaylistDetailView: View {
     }
 
     private var preparedBackdrop: AlbumArtworkBackdrop? {
+        if let featuredStyle { return featuredStyle.backdrop }
         if isHotChart { return HomeMetrics.hotChartBackdrop }
         if isDailyRecommendation { return HomeMetrics.dailyDetailBackdrop }
         if let preview = matchingPreview, preview.usesPlaceholderCover { return preview.albumBackdrop }
@@ -322,7 +325,7 @@ public struct PlaylistDetailView: View {
             if !awaitingDetail || hasFeaturedHeader {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if hasFeaturedHeader {
-                        ShareLink(item: ([playlist.title, featuredByline ?? playlist.subtitle ?? "NeoMusic"] + tracks.map { "\($0.title) — \($0.artist)" }).joined(separator: "\n")) {
+                        ShareLink(item: ([playlist.title, featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? "NeoMusic"] + tracks.map { "\($0.title) — \($0.artist)" }).joined(separator: "\n")) {
                             Label(pageText("共享"), systemImage: "square.and.arrow.up").foregroundStyle(palette.iconColor)
                         }
                     } else {
@@ -348,7 +351,26 @@ public struct PlaylistDetailView: View {
 
     private func header(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
         VStack(spacing: 0) {
-            if hasFeaturedHeader {
+            if let featuredStyle {
+                if let side = featuredStyle.heroSquareSize {
+                    FeaturedSquareHeroArtwork(
+                        side: side,
+                        pageBackground: featuredStyle.backdrop.color,
+                        content: featuredStyle.headerArtwork
+                    )
+                    .padding(.top, -8)
+                    .padding(.bottom, 6)
+                    .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
+                } else {
+                    ImmersiveCollectionHeaderArtwork(
+                        pageBackground: featuredStyle.backdrop.color,
+                        isZoomAlignmentTarget: true
+                    ) {
+                        featuredStyle.headerArtwork
+                    }
+                    .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
+                }
+            } else if hasFeaturedHeader {
                 Color.clear.aspectRatio(1.28, contentMode: .fit)
                     .background {
                         FeaturedPlaylistArtwork(action: isHotChart ? .hotSongs : .dailySongs,
@@ -386,8 +408,27 @@ public struct PlaylistDetailView: View {
                 if hasFeaturedHeader || chrome?.isRoot != true {
                     Text(isHotChart ? HomeQuickAction.hotSongs.title : playlist.title).font(.title2.bold()).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                 }
-                Text(featuredByline ?? playlist.subtitle ?? (isHotChart ? "NeoMusic" : pageText("我"))).font(.title3).padding(.top, 4)
-                if hasFeaturedHeader {
+                Text(featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? (isHotChart ? "NeoMusic" : pageText("我"))).font(.title3).padding(.top, 4)
+                if let featuredStyle {
+                    if let caption = featuredStyle.updateCaption {
+                        Text(caption)
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(palette.secondaryColor)
+                            .padding(.top, 4)
+                    } else if let updatedAt = playlist.updatedAt {
+                        if featuredStyle.usesRelativeUpdateDate {
+                            Text("更新于 \(updatedAt, format: .relative(presentation: .named))")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(palette.secondaryColor)
+                                .padding(.top, 4 + 1.0 / 3)
+                        } else {
+                            Text(DailyRecommendationDate.caption(updatedAt))
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(palette.secondaryColor)
+                                .padding(.top, 4)
+                        }
+                    }
+                } else if hasFeaturedHeader {
                     let dateCaption = isHotChart
                         ? playlist.updatedAt.map { DailyRecommendationDate.caption($0) }
                         : playlist.subtitle.map { DailyRecommendationDate.caption($0) }
@@ -435,7 +476,7 @@ public struct PlaylistDetailView: View {
                         }
                         .buttonStyle(PlainButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
                         .disabled(tracks.isEmpty)
-                        if hasFeaturedHeader, let externalActions {
+                        if hasFeaturedHeader, featuredStyle?.allowsCollectAndDownload != true, let externalActions {
                             Button(action: externalActions.addSongs) { Image(systemName: "plus") }
                                 .buttonStyle(CollectionCircleButtonStyle())
                                 .accessibilityLabel(pageText("添加到播放列表"))
@@ -453,10 +494,12 @@ public struct PlaylistDetailView: View {
                         }
                     }
                     .padding(.top, 15)
-                    if !hasFeaturedHeader && !library.canCollectPreview(playlist) { CollectionDownloadSummary(route: route) }
+                    if (!hasFeaturedHeader || featuredStyle?.allowsCollectAndDownload == true) && !library.canCollectPreview(playlist) {
+                        CollectionDownloadSummary(route: route)
+                    }
                 }
             }
-            .padding(.horizontal, usesImmersiveHeader ? 20 : 0)
+            .padding(.horizontal, (hasFeaturedHeader || usesImmersiveHeader) ? 20 : 0)
         }
         .frame(maxWidth: .infinity)
     }

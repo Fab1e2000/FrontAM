@@ -13,11 +13,20 @@ public struct LibraryArtworkSurface<Content: View>: UIViewRepresentable {
     public var isUserInteractionEnabled = true
     public var hostedBackgroundColor: UIColor? = .clear
 
-    public func makeUIView(context: Context) -> LibraryArtworkSurfaceView { LibraryArtworkSurfaceView() }
+    public func makeUIView(context: Context) -> LibraryArtworkSurfaceView {
+        let view = LibraryArtworkSurfaceView()
+        view.preservesSuperviewLayoutMargins = false
+        view.insetsLayoutMarginsFromSafeArea = false
+        view.directionalLayoutMargins = .zero
+        return view
+    }
 
     public func updateUIView(_ view: LibraryArtworkSurfaceView, context: Context) {
         view.layer.cornerRadius = cornerRadius
         view.clipsToBounds = true
+        view.preservesSuperviewLayoutMargins = false
+        view.insetsLayoutMarginsFromSafeArea = false
+        view.directionalLayoutMargins = .zero
         view.isZoomAlignmentTarget = isZoomAlignmentTarget
         view.alignsZoomToFilledSquare = alignsZoomToFilledSquare
         view.isUserInteractionEnabled = isUserInteractionEnabled
@@ -28,10 +37,16 @@ public struct LibraryArtworkSurface<Content: View>: UIViewRepresentable {
         }.margins(.all, 0)
         if let hosted = view.subviews.first as? (UIView & UIContentView) {
             if let hostedBackgroundColor { hosted.backgroundColor = hostedBackgroundColor }
+            hosted.preservesSuperviewLayoutMargins = false
+            hosted.insetsLayoutMarginsFromSafeArea = false
+            hosted.directionalLayoutMargins = .zero
             hosted.configuration = configuration
         } else {
             let hosted = configuration.makeContentView()
             if let hostedBackgroundColor { hosted.backgroundColor = hostedBackgroundColor }
+            hosted.preservesSuperviewLayoutMargins = false
+            hosted.insetsLayoutMarginsFromSafeArea = false
+            hosted.directionalLayoutMargins = .zero
             hosted.translatesAutoresizingMaskIntoConstraints = false
             view.addSubview(hosted)
             NSLayoutConstraint.activate([

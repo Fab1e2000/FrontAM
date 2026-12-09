@@ -1,11 +1,45 @@
 import FrontAMCore
 import SwiftUI
 
+public struct FeaturedPlaylistDetailStyle {
+    public let byline: String
+    public let updateCaption: String?
+    public let backdrop: AlbumArtworkBackdrop
+    public let artistsBackground: Color
+    public let headerArtwork: AnyView
+    public let heroSquareSize: CGFloat?
+    public let usesRelativeUpdateDate: Bool
+    public let allowsCollectAndDownload: Bool
+
+    public init(
+        byline: String,
+        updateCaption: String? = nil,
+        backdrop: AlbumArtworkBackdrop,
+        artistsBackground: Color,
+        headerArtwork: AnyView,
+        heroSquareSize: CGFloat? = nil,
+        usesRelativeUpdateDate: Bool = true,
+        allowsCollectAndDownload: Bool = true
+    ) {
+        self.byline = byline
+        self.updateCaption = updateCaption
+        self.backdrop = backdrop
+        self.artistsBackground = artistsBackground
+        self.headerArtwork = headerArtwork
+        self.heroSquareSize = heroSquareSize
+        self.usesRelativeUpdateDate = usesRelativeUpdateDate
+        self.allowsCollectAndDownload = allowsCollectAndDownload
+    }
+}
+
 extension EnvironmentValues {
     @Entry public var isHotChartDetail = false
 
     /// Personalized signature shared by the featured playlist pages.
     @Entry public var dailyRecommendationByline: String? = nil
+
+    /// Custom full-bleed editorial style for specialized playlists such as radar mixes.
+    @Entry public var featuredPlaylistDetailStyle: FeaturedPlaylistDetailStyle? = nil
 }
 
 enum FeaturedArtworkInk {
@@ -42,6 +76,33 @@ enum DailyRecommendationDate {
         if days == 1 { return pageText("昨天更新") }
         if days > 1 { return pageText("\(days) 天前更新") }
         return pageText("\(parser.string(from: date)) 更新")
+    }
+}
+
+struct FeaturedSquareHeroArtwork: View {
+    let side: CGFloat
+    let pageBackground: Color
+    let content: AnyView
+    @Environment(\.playlistScrollDistance) private var scroll
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let metrics = ImmersiveHeaderScrollMetrics(
+            scrollDistance: scroll?.distance ?? 0,
+            reduceMotion: reduceMotion
+        )
+        LibraryArtworkSurface(
+            content: content.environment(\.nativeArtworkSurfaceEnabled, false),
+            cornerRadius: 0,
+            isZoomAlignmentTarget: true,
+            alignsZoomToFilledSquare: false,
+            hostedBackgroundColor: UIColor(pageBackground)
+        )
+        .frame(width: side, height: side)
+        .offset(y: metrics.parallaxOffset)
+        .blur(radius: metrics.blurRadius)
+        .opacity(metrics.opacity)
+        .accessibilityHidden(true)
     }
 }
 
@@ -90,10 +151,11 @@ struct DailyFeaturedArtists: View {
     let artists: [LibraryArtistReference]
     let owner: String?
     let open: OpenLibraryRouteAction
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showsAll = false
 
     private var chevronColor: Color {
-        CollectionPagePalette(background: UIColor(sectionBackground), isDark: true).iconColor
+        CollectionPagePalette(background: UIColor(sectionBackground), isDark: colorScheme == .dark).iconColor
     }
 
     var body: some View {
