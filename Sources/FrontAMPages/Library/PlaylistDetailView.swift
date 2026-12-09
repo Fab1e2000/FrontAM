@@ -109,15 +109,26 @@ public struct PlaylistDetailView: View {
         return library.isAwaitingInitialOnlineDetail(for: playlist)
     }
 
+    private var hasExtractableArtwork: Bool {
+        switch backgroundArtwork {
+        case .file, .deferred, .image: true
+        case .favorites, .playlist, .folder, .missing: false
+        }
+    }
+
     private var preparedBackdrop: AlbumArtworkBackdrop? {
         if let featuredStyle { return featuredStyle.backdrop }
         if isHotChart { return HomeMetrics.hotChartBackdrop }
         if isDailyRecommendation { return HomeMetrics.dailyDetailBackdrop }
         if let preview = matchingPreview, preview.usesPlaceholderCover { return preview.albumBackdrop }
         let artwork = backgroundArtwork
-        return loadArtwork.provider.cachedBackdrop(for: artwork)
+        if let resolved = loadArtwork.provider.cachedBackdrop(for: artwork)
             ?? (backdrop?.artwork == artwork ? backdrop?.color : nil)
-            ?? (matchingPreview?.artwork == artwork ? matchingPreview?.albumBackdrop : nil)
+            ?? (matchingPreview?.artwork == artwork ? matchingPreview?.albumBackdrop : nil) {
+            return resolved
+        }
+        guard hasExtractableArtwork else { return nil }
+        return backdrop?.color ?? matchingPreview?.albumBackdrop
     }
     private var pageBackground: Color { preparedBackdrop?.color ?? Color(.systemBackground) }
 
@@ -148,9 +159,15 @@ public struct PlaylistDetailView: View {
             let artwork = backgroundArtwork
             let result = await CollectionBackdropResolver.resolve(artwork: artwork, loadArtwork: loadArtwork)
             guard !Task.isCancelled else { return }
-            backdrop = result.map { (artwork, $0) }
+            if let result {
+                backdrop = (artwork, result)
+            } else if !hasExtractableArtwork {
+                backdrop = nil
+            }
         }
-        .onChange(of: preparedBackdrop, initial: true) { _, value in chrome?.setBackdrop(color: value?.uiColor, colorScheme: value?.colorScheme) }
+        .onChange(of: preparedBackdrop, initial: true) { _, value in
+            chrome?.setBackdrop(color: value?.uiColor, colorScheme: value?.colorScheme, animated: detailHasAppeared && !reducesMotion)
+        }
         .task(id: playlistID) {
             guard !isDownloadedScope, loadsOnlineDetailOnAppearance, playlist?.isReadOnly == true, loadedOnlinePlaylistID != playlistID else { return }
             loadedOnlinePlaylistID = playlistID
@@ -174,7 +191,10 @@ public struct PlaylistDetailView: View {
         }
         .onChange(of: query) { _, _ in pendingPlayback = nil }
         .onChange(of: sort) { _, _ in pendingPlayback = nil }
-        .onChange(of: playlistID) { _, _ in pendingPlayback = nil }
+        .onChange(of: playlistID) { _, _ in
+            pendingPlayback = nil
+            backdrop = nil
+        }
         .onDisappear { pendingPlayback = nil }
         .playlistSubmission(submission, colorScheme: preparedBackdrop?.colorScheme)
         .playlistDeletionConfirmation(library)
@@ -309,7 +329,7 @@ public struct PlaylistDetailView: View {
         }
         return list
         .ignoresSafeArea(.container, edges: .vertical)
-        .background(pageBackground)
+        .background(pageBackground.animation(detailHasAppeared && !reducesMotion ? .easeInOut(duration: 0.24) : nil, value: preparedBackdrop))
         .detailLoadingMask(awaitingDetail: (!hasFeaturedHeader && awaitingDetail) || (matchingPreview?.usesPlaceholderCover == true && !detailHasAppeared),
                            pageColor: pageBackground)
         .onAppear { detailHasAppeared = true }
@@ -504,6 +524,10 @@ public struct PlaylistDetailView: View {
         .frame(maxWidth: .infinity)
     }
 
+    private func artworkContentID(for playlist: LibraryPlaylistItem) -> String {
+        matchingPreview?.contentID ?? "\(playlist.sourceOwnerID ?? "local"):\(route)"
+    }
+
     @ViewBuilder private func immersivePlaylistArtwork(_ playlist: LibraryPlaylistItem) -> some View {
         if matchingPreview?.usesPlaceholderCover == true {
             Rectangle().fill(.white.opacity(0.14))
@@ -511,9 +535,9 @@ public struct PlaylistDetailView: View {
         } else if let externalArtwork {
             externalArtwork
         } else {
-            let preview = matchingPreview.flatMap { $0.artwork == backgroundArtwork ? $0 : nil }
             let visibleArtwork = backgroundArtwork
-            if case .playlist = visibleArtwork, preview == nil {
+            let fallbackPreview = matchingPreview?.artwork
+            if case .playlist = visibleArtwork, fallbackPreview == nil || fallbackPreview == .playlist {
                 Rectangle()
                     .fill(Color(.systemGray5))
                     .overlay {
@@ -524,8 +548,8 @@ public struct PlaylistDetailView: View {
             } else {
                 ArtworkView(
                     artwork: visibleArtwork,
-                    contentID: preview?.contentID ?? "\(playlist.sourceOwnerID ?? "local"):\(playlistID)",
-                    previewArtwork: preview?.artwork,
+                    contentID: artworkContentID(for: playlist),
+                    previewArtwork: fallbackPreview,
                     cornerRadius: 0,
                     hidesLoadingPlaceholder: true,
                     showsBorder: false,
@@ -537,9 +561,9 @@ public struct PlaylistDetailView: View {
     }
 
     @ViewBuilder private func detailArtwork(_ playlist: LibraryPlaylistItem) -> some View {
-        let preview = matchingPreview.flatMap { $0.artwork == backgroundArtwork ? $0 : nil }
         let visibleArtwork = backgroundArtwork
-        if case .playlist = visibleArtwork, preview == nil {
+        let fallbackPreview = matchingPreview?.artwork
+        if case .playlist = visibleArtwork, fallbackPreview == nil || fallbackPreview == .playlist {
             RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover)
                 .fill(Color(.systemGray5))
                 .overlay {
@@ -551,8 +575,8 @@ public struct PlaylistDetailView: View {
                 .accessibilityHidden(true)
         } else {
             ArtworkView(artwork: visibleArtwork,
-                        contentID: preview?.contentID ?? "\(playlist.sourceOwnerID ?? "local"):\(playlistID)",
-                        previewArtwork: preview?.artwork, cornerRadius: DesignTokens.Radius.detailCover,
+                        contentID: artworkContentID(for: playlist),
+                        previewArtwork: fallbackPreview, cornerRadius: DesignTokens.Radius.detailCover,
                         onCoverSize: { coverSize = $0 })
         }
     }

@@ -78,8 +78,15 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
               navigation.topViewController === controller else { return }
         onColorSchemeChange(self)
     }
-    public func setBackdrop(color: UIColor?, colorScheme: ColorScheme?) {
-        controller?.view.backgroundColor = color ?? .systemBackground
+    public func setBackdrop(color: UIColor?, colorScheme: ColorScheme?, animated: Bool = false) {
+        let targetColor = color ?? .systemBackground
+        if animated, let view = controller?.view, view.window != nil, view.backgroundColor != targetColor {
+            UIView.animate(withDuration: 0.24, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                view.backgroundColor = targetColor
+            }
+        } else {
+            controller?.view.backgroundColor = targetColor
+        }
         setColorScheme(colorScheme)
     }
     public func attach(_ controller: UIViewController) {

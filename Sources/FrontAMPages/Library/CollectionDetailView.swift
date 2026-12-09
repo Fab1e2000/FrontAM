@@ -122,8 +122,8 @@ public struct CollectionDetailView: View {
     private var albumBackdrop: AlbumArtworkBackdrop? {
         guard detail?.kind == .album else { return nil }
         if let color = detail?.albumBackdrop ?? matchingPreview?.albumBackdrop { return color }
-        guard let preparedPreview, preparedPreview.0 == pendingPreview else { return nil }
-        return preparedPreview.1
+        if let artwork = detail?.artwork, let cached = artworkLoader.provider.cachedBackdrop(for: artwork) { return cached }
+        return preparedPreview?.1
     }
 
     private func pageBackground(for backdrop: AlbumArtworkBackdrop?) -> Color {

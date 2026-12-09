@@ -579,7 +579,15 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let ids = rowPositions
 
         if schemeChanged { overrideUserInterfaceStyle = model.scheme == .dark ? .dark : .light }
-        if backgroundChanged { collectionView.backgroundColor = model.pageColor }
+        if backgroundChanged {
+            if previousColor != nil, collectionView.window != nil, !environment.accessibilityReduceMotion {
+                UIView.animate(withDuration: 0.24, delay: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
+                    self.collectionView.backgroundColor = model.pageColor
+                }
+            } else {
+                collectionView.backgroundColor = model.pageColor
+            }
+        }
         let allowsOverflow = model.rowStyle != .trackNumber || model.allowsHeaderOverflow
         if rowStyleChanged || allowsHeaderOverflowChanged {
             collectionView.clipsToBounds = !allowsOverflow
