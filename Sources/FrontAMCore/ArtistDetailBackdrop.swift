@@ -6,7 +6,7 @@ public struct ArtistDetailBackdrop: View {
     public let artwork: Artwork?
     public let theme: ArtistBackdropColor?
     private var menuCenter: CGPoint?
-    private var pageFill: Color = .black
+    private var pageFill: () -> Color = { .black }
     public let onBackgroundReady: (ArtistBackdropColor?) -> Void
     @State private var shown: (artwork: Artwork?, backdrop: PreparedArtistBackdrop)?
     @State private var fadeMask: UIImage?
@@ -41,7 +41,11 @@ public struct ArtistDetailBackdrop: View {
 
             let displayed = ready ?? (shown?.backdrop.request == request && shown?.artwork == artwork ? shown?.backdrop : nil)
             ZStack(alignment: .top) {
-                if let displayed {
+                // Once the header has fully faded, drop the blurred layer instead of
+                // compositing an invisible 60pt blur on every scroll frame.
+                if metrics.opacity <= 0.001 {
+                    Color.clear
+                } else if let displayed {
                     Image(uiImage: displayed.image).resizable()
                 } else if let theme {
                     LinearGradient(colors: [theme.dimmed(by: 1.4), theme.dimmed(by: 1)],
@@ -70,7 +74,7 @@ public struct ArtistDetailBackdrop: View {
                             let fade = min(max((point.y - ArtworkBackdropFade.start) / (ArtworkBackdropFade.end - ArtworkBackdropFade.start), 0), 1)
                             let mask = 1 - fade * fade * (3 - 2 * fade)
                             Color.clear.preference(key: ArtistToolbarScheme.self,
-                                value: samples.scheme(at: point, opacity: mask * CGFloat(metrics.opacity), over: pageFill))
+                                value: samples.scheme(at: point, opacity: mask * CGFloat(metrics.opacity), over: pageFill()))
                         }
                     }
                 }
@@ -124,7 +128,8 @@ public struct ArtistDetailBackdrop: View {
         }
     }
 
-    package func menuBackground(at center: CGPoint?, over fill: Color) -> Self {
+    /// `fill` is read lazily so scroll-driven page dimming only re-evaluates the toolbar sampling.
+    package func menuBackground(at center: CGPoint?, over fill: @escaping () -> Color) -> Self {
         var view = self
         view.menuCenter = center
         view.pageFill = fill

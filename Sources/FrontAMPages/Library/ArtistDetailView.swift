@@ -70,14 +70,19 @@ public struct ArtistDetailView: View {
     @Environment(\.libraryNavigationChrome) private var chrome
     @State private var biography = false
     @State private var shareSource = ArtistShareSource()
-    @State private var shade: CGFloat = 96
+    /// Scroll-driven dimming lives in an observable box so only the page fill and backdrop
+    /// re-render while scrolling; the rest of the page body stays untouched.
+    @State private var shade = ArtistScrollShade()
     @State private var menuCenter: CGPoint?
     @State private var headerMenuScheme: ColorScheme?
     @State private var artworkBackground: (artwork: Artwork?, color: ArtistBackdropColor?)?
     private var identity: String { detail.id.isEmpty ? detail.name : detail.id }
     public var body: some View {
-        let fill = pageBackground.fill(shade: shade)
-        let color = fill.resolve(in: EnvironmentValues())
+        let background = pageBackground
+        let shade = shade
+        // Dimming only darkens an already dark page, so the color scheme and text palette are
+        // derived from the undimmed fill and stay stable for the whole scroll.
+        let color = background.fill(shade: ArtistScrollShade.top).resolve(in: EnvironmentValues())
         let scheme = AlbumArtworkBackdrop.colorScheme(linearRed: Double(color.linearRed),
                                                       green: Double(color.linearGreen), blue: Double(color.linearBlue))
         let fillUIColor = UIColor(
@@ -189,11 +194,11 @@ public struct ArtistDetailView: View {
                 }
             }.padding(.bottom, 24).background {
                 let artwork = detail.artwork
-                ArtistDetailBackdrop(artwork: artwork, theme: pageBackground.color) { color in
+                ArtistDetailBackdrop(artwork: artwork, theme: background.color) { color in
                     guard detail.artwork == artwork else { return }
                     artworkBackground = (artwork, color)
                 }
-                .menuBackground(at: menuCenter, over: fill)
+                .menuBackground(at: menuCenter) { background.fill(shade: shade.value) }
             }
         }
         .ignoresSafeArea(edges: .top).scrollEdgeEffectHidden(true, for: .top).foregroundStyle(.white)
@@ -230,8 +235,8 @@ public struct ArtistDetailView: View {
         .onScrollGeometryChange(for: Int.self) {
             let raw = max(44, 96 - max(0, $0.contentOffset.y + $0.contentInsets.top - 192) * 0.047)
             return Int((raw * 2).rounded())
-        } action: { _, quantized in shade = CGFloat(quantized) / 2 }
-        .background { fill.ignoresSafeArea() }
+        } action: { _, quantized in shade.value = CGFloat(quantized) / 2 }
+        .background { ArtistPageFill(background: background, shade: shade).ignoresSafeArea() }
         .background { if detail.shareURL != nil { ArtistShareAnchor(source: shareSource) } }
         .sheet(isPresented: $biography) {
             NavigationStack { ScrollView { Text(detail.biography).frame(maxWidth: .infinity, alignment: .leading).padding(20) }.navigationTitle(detail.name).toolbar { ToolbarItem(placement: .confirmationAction) { Button(pageText("完成")) { biography = false } } } }.presentationDetents([.large])
@@ -289,6 +294,19 @@ public struct ArtistDetailView: View {
         self.collectRelease = collectRelease
         self.retry = retry
     }
+}
+
+@MainActor @Observable
+private final class ArtistScrollShade {
+    static let top: CGFloat = 96
+    var value: CGFloat = top
+}
+
+private struct ArtistPageFill: View {
+    let background: ArtistPageBackground
+    let shade: ArtistScrollShade
+
+    var body: some View { background.fill(shade: shade.value) }
 }
 
 public enum ArtistPageBackground {
