@@ -5,6 +5,7 @@ import UIKit
 
 public enum HomeMetrics {
     public static let hotChartBackdrop = AlbumArtworkBackdrop(red: 124 / 255, green: 84 / 255, blue: 235 / 255)
+    public static let styleDailyBackdrop = AlbumArtworkBackdrop(red: 124 / 255, green: 84 / 255, blue: 235 / 255)
     public static let dailyDetailBackdrop = AlbumArtworkBackdrop(red: 223 / 255, green: 79 / 255, blue: 130 / 255)
     public static let margin: CGFloat = DesignTokens.Spacing.pageMargin
     public static let cardSpacing: CGFloat = 12
@@ -175,9 +176,9 @@ private struct PlaybackCardButtonStyle: ButtonStyle {
 private extension HomeQuickAction {
     var isPlaybackCard: Bool { self == .heartMode || self == .privateRoaming }
 
-    var usesWholeCardZoom: Bool { self == .dailySongs }
+    var usesWholeCardZoom: Bool { self == .dailySongs || self == .styleDailySongs }
 
-    var usesFeaturedTitleLayout: Bool { self == .dailySongs }
+    var usesFeaturedTitleLayout: Bool { self == .dailySongs || self == .styleDailySongs }
 
     var usesRadarBackdrop: Bool { self == .heartMode || self == .privateRadar }
 

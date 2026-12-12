@@ -72,7 +72,7 @@ private struct HomeSilkPreset: Equatable {
         veil: rgb(250, 139, 176)       // #FA8BB0
     )
 
-    // 热歌 · S3 流风斜绸 · 鸢尾丁香纱
+    // 风格推荐 · S3 流风斜绸 · 鸢尾丁香纱
     static let hot = HomeSilkPreset(
         mode: 2,
         phaseOffset: 4.3,

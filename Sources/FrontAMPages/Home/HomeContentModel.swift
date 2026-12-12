@@ -5,12 +5,13 @@ import Observation
 public enum HomeContentStyle: Equatable { case artwork, favorites, daily }
 
 public enum HomeQuickAction: String, CaseIterable, Identifiable {
-    case dailySongs, hotSongs, heartMode, privateRadar, privateRoaming, similarSongs
+    case dailySongs, styleDailySongs, hotSongs, heartMode, privateRadar, privateRoaming, similarSongs
 
     public var id: String { rawValue }
     public var title: String {
         switch self {
         case .dailySongs: pageText("每日推荐")
+        case .styleDailySongs: pageText("风格推荐")
         case .hotSongs: pageText("热歌")
         case .heartMode: pageText("心动模式")
         case .privateRadar: pageText("私人雷达")
@@ -21,6 +22,7 @@ public enum HomeQuickAction: String, CaseIterable, Identifiable {
     public var eyebrow: String {
         switch self {
         case .dailySongs: pageText("为你推荐")
+        case .styleDailySongs: pageText("曲风定制")
         case .hotSongs: pageText("榜单精选")
         case .heartMode: pageText("从喜欢出发")
         case .privateRadar: pageText("你的音乐雷达")
@@ -30,7 +32,7 @@ public enum HomeQuickAction: String, CaseIterable, Identifiable {
     }
     public var opensDetail: Bool {
         switch self {
-        case .dailySongs, .hotSongs, .privateRadar: true
+        case .dailySongs, .styleDailySongs, .hotSongs, .privateRadar: true
         case .heartMode, .privateRoaming, .similarSongs: false
         }
     }

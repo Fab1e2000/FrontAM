@@ -10,6 +10,8 @@ public struct FeaturedPlaylistDetailStyle {
     public let heroSquareSize: CGFloat?
     public let usesRelativeUpdateDate: Bool
     public let allowsCollectAndDownload: Bool
+    public let featuredRibbonAction: HomeQuickAction?
+    public let headerAccessory: AnyView?
 
     public init(
         byline: String,
@@ -19,7 +21,9 @@ public struct FeaturedPlaylistDetailStyle {
         headerArtwork: AnyView,
         heroSquareSize: CGFloat? = nil,
         usesRelativeUpdateDate: Bool = true,
-        allowsCollectAndDownload: Bool = true
+        allowsCollectAndDownload: Bool = true,
+        featuredRibbonAction: HomeQuickAction? = nil,
+        headerAccessory: AnyView? = nil
     ) {
         self.byline = byline
         self.updateCaption = updateCaption
@@ -29,6 +33,8 @@ public struct FeaturedPlaylistDetailStyle {
         self.heroSquareSize = heroSquareSize
         self.usesRelativeUpdateDate = usesRelativeUpdateDate
         self.allowsCollectAndDownload = allowsCollectAndDownload
+        self.featuredRibbonAction = featuredRibbonAction
+        self.headerAccessory = headerAccessory
     }
 }
 

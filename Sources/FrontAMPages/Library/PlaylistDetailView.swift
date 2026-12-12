@@ -372,7 +372,14 @@ public struct PlaylistDetailView: View {
     private func header(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
         VStack(spacing: 0) {
             if let featuredStyle {
-                if let side = featuredStyle.heroSquareSize {
+                if let ribbonAction = featuredStyle.featuredRibbonAction {
+                    Color.clear.aspectRatio(1.28, contentMode: .fit)
+                        .background {
+                            FeaturedPlaylistArtwork(action: ribbonAction, backdrop: featuredStyle.backdrop)
+                                .padding(.top, -120)
+                                .padding(.bottom, -78)
+                        }
+                } else if let side = featuredStyle.heroSquareSize {
                     FeaturedSquareHeroArtwork(
                         side: side,
                         pageBackground: featuredStyle.backdrop.color,
@@ -447,6 +454,9 @@ public struct PlaylistDetailView: View {
                                 .foregroundStyle(palette.secondaryColor)
                                 .padding(.top, 4)
                         }
+                    }
+                    if let accessory = featuredStyle.headerAccessory {
+                        accessory.padding(.top, 10)
                     }
                 } else if hasFeaturedHeader {
                     let dateCaption = isHotChart
