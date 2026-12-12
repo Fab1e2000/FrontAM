@@ -34,6 +34,7 @@ public struct HomePlaylistArtwork: View {
             if usesGradientBlur, case .image(let image) = artwork {
                 if let inlineBackdrop, inlineBackdrop.source == image {
                     themedCover(inlineBackdrop.image)
+                        .transition(.opacity)
                 } else {
                     image.resizable().scaledToFill()
                         .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroWidth)
@@ -69,6 +70,8 @@ public struct HomePlaylistArtwork: View {
             }
         }
         .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: hasVisibleArtwork)
+        // The blurred continuation fades in over the plain cover instead of replacing it in one frame.
+        .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: inlineBackdrop?.image)
         .frame(width: HomeMetrics.heroWidth, height: usesGradientBlur ? nil : HomeMetrics.heroHeight)
         .frame(minHeight: HomeMetrics.heroHeight, alignment: .top)
         .background { if usesGradientBlur { Color.black } }

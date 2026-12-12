@@ -239,8 +239,21 @@ public struct ArtistDetailView: View {
         .background { ArtistPageFill(background: background, shade: shade).ignoresSafeArea() }
         .background { if detail.shareURL != nil { ArtistShareAnchor(source: shareSource) } }
         .sheet(isPresented: $biography) {
-            NavigationStack { ScrollView { Text(detail.biography).frame(maxWidth: .infinity, alignment: .leading).padding(20) }.navigationTitle(detail.name).toolbar { ToolbarItem(placement: .confirmationAction) { Button(pageText("完成")) { biography = false } } } }.presentationDetents([.large])
-                .preferredColorScheme(scheme)
+            // Continue the artist page's undimmed theme color so the biography reads as part of the page.
+            let sheetFill = background.fill(shade: ArtistScrollShade.top)
+            NavigationStack {
+                ScrollView {
+                    Text(detail.biography).foregroundStyle(.white)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                }
+                .background { sheetFill.ignoresSafeArea() }
+                .navigationTitle(detail.name)
+                .toolbarColorScheme(.dark, for: .navigationBar)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button(pageText("完成")) { biography = false } } }
+            }
+            .presentationDetents([.large])
+            .presentationBackground(sheetFill)
+            .preferredColorScheme(.dark)
         }
     }
     private var pageBackground: ArtistPageBackground {

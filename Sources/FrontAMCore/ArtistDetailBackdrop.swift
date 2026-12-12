@@ -9,7 +9,11 @@ public struct ArtistDetailBackdrop: View {
     private var pageFill: () -> Color = { .black }
     public let onBackgroundReady: (ArtistBackdropColor?) -> Void
     @State private var shown: (artwork: Artwork?, backdrop: PreparedArtistBackdrop)?
-    @State private var fadeMask: UIImage?
+    @State private var fadeMask: (size: CGSize, image: UIImage)? = ArtistDetailBackdrop.lastFadeMask
+    /// The last rendered fade mask, reused synchronously so a new page never draws a frame with the fallback mask.
+    @MainActor private static var lastFadeMask: (size: CGSize, image: UIImage)?
+    /// Theme colors outlive the large backdrop images, so revisits paint the right page color immediately.
+    @MainActor private static var themes: [URL: ArtistBackdropColor] = [:]
     private static let cache: NSCache<NSURL, PreparedArtistBackdrop> = {
         let cache = NSCache<NSURL, PreparedArtistBackdrop>()
         cache.totalCostLimit = 24 * 1_024 * 1_024
@@ -18,7 +22,7 @@ public struct ArtistDetailBackdrop: View {
 
     public static func cachedTheme(for artwork: Artwork?) -> ArtistBackdropColor? {
         guard case .file(let url) = artwork else { return nil }
-        return cache.object(forKey: url as NSURL)?.color
+        return cache.object(forKey: url as NSURL)?.color ?? themes[url]
     }
 
     private static let preparer = ArtistBackdropPreparer()
@@ -40,24 +44,32 @@ public struct ArtistDetailBackdrop: View {
             let magnification = 1 + pull / 500
 
             let displayed = ready ?? (shown?.backdrop.request == request && shown?.artwork == artwork ? shown?.backdrop : nil)
+            let currentMask = fadeMask?.size == maskSize ? fadeMask?.image : nil
             ZStack(alignment: .top) {
                 // Once the header has fully faded, drop the blurred layer instead of
                 // compositing an invisible 60pt blur on every scroll frame.
                 if metrics.opacity <= 0.001 {
                     Color.clear
-                } else if let displayed {
-                    Image(uiImage: displayed.image).resizable()
-                } else if let theme {
-                    LinearGradient(colors: [theme.dimmed(by: 1.4), theme.dimmed(by: 1)],
-                                   startPoint: .top, endPoint: .bottom)
+                } else {
+                    // The theme gradient stays underneath so the photo fades in over it without a dark dip.
+                    if let theme, displayed == nil || currentMask == nil {
+                        LinearGradient(colors: [theme.dimmed(by: 1.4), theme.dimmed(by: 1)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .transition(.opacity.animation(.easeOut(duration: 0.3).delay(0.3)))
+                    }
+                    // Wait for the real fade mask so the photo's lower edge never jumps between two fade curves.
+                    if let displayed, currentMask != nil {
+                        Image(uiImage: displayed.image).resizable()
+                            .transition(.opacity)
+                    }
                 }
             }
             .frame(width: geometry.size.width, height: extent, alignment: .top)
             .compositingGroup()
             .blur(radius: metrics.blurRadius)
             .mask {
-                if let fadeMask {
-                    Image(uiImage: fadeMask).resizable()
+                if let currentMask {
+                    Image(uiImage: currentMask).resizable()
                 } else {
                     LinearGradient(colors: [.black, .clear],
                                    startPoint: .init(x: 0.5, y: ArtworkBackdropFade.start),
@@ -83,9 +95,11 @@ public struct ArtistDetailBackdrop: View {
             .offset(y: metrics.parallaxOffset - (reducesMotion ? 0 : pull))
             .opacity(metrics.opacity)
             .task(id: maskSize) {
-                let mask = await Self.preparer.fadeMask(pixelSize: maskSize)
-                guard !Task.isCancelled else { return }
-                fadeMask = mask
+                guard fadeMask?.size != maskSize else { return }
+                if let last = Self.lastFadeMask, last.size == maskSize { fadeMask = last; return }
+                guard let mask = await Self.preparer.fadeMask(pixelSize: maskSize), !Task.isCancelled else { return }
+                Self.lastFadeMask = (maskSize, mask)
+                fadeMask = (maskSize, mask)
             }
             .task(id: ArtistBackdropInput(artwork: artwork, request: request)) {
                 guard request.width > 0 else { return }
@@ -96,9 +110,17 @@ public struct ArtistDetailBackdrop: View {
                         onBackgroundReady(cached.color)
                         return
                     }
-                    let color = await Self.preparer.theme(at: url)
+                    let known = Self.themes[url]
+                    let color: ArtistBackdropColor?
+                    if let known {
+                        color = known
+                    } else {
+                        color = await Self.preparer.theme(at: url)
+                        if let color { Self.themes[url] = color }
+                    }
                     guard !Task.isCancelled else { return }
-                    onBackgroundReady(color)
+                    // Fade the page color in rather than cutting from black to the theme.
+                    withAnimation(known == nil ? .easeOut(duration: 0.25) : nil) { onBackgroundReady(color) }
                     let pixels = FrontAMArtworkSize.pixelSize(max(request.width, extent) * displayScale)
                     let image = await loadArtwork.provider.loadThumbnail(url, pixels: pixels)
                     await display(image, color: color, request: request)
@@ -106,7 +128,7 @@ public struct ArtistDetailBackdrop: View {
                     let source = ImageRenderer(content: image).uiImage
                     let color = await Self.preparer.theme(in: source)
                     guard !Task.isCancelled else { return }
-                    onBackgroundReady(color)
+                    withAnimation(.easeOut(duration: 0.25)) { onBackgroundReady(color) }
                     await display(source, color: color, request: request)
                 }
             }
@@ -122,7 +144,8 @@ public struct ArtistDetailBackdrop: View {
             if let url = request.url, let cgImage = prepared.image.cgImage {
                 Self.cache.setObject(prepared, forKey: url as NSURL, cost: cgImage.bytesPerRow * cgImage.height)
             }
-            shown = (artwork, prepared)
+            // Cross-fade the photo over the theme gradient instead of popping it in.
+            withAnimation(reducesMotion ? nil : .easeOut(duration: 0.3)) { shown = (artwork, prepared) }
         } else if !Task.isCancelled {
             onBackgroundReady(nil)
         }
