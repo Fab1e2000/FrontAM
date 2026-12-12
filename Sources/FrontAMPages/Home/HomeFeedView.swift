@@ -175,9 +175,9 @@ private struct PlaybackCardButtonStyle: ButtonStyle {
 private extension HomeQuickAction {
     var isPlaybackCard: Bool { self == .heartMode || self == .privateRoaming }
 
-    var usesWholeCardZoom: Bool { self == .dailySongs || self == .hotSongs }
+    var usesWholeCardZoom: Bool { self == .dailySongs }
 
-    var usesFeaturedTitleLayout: Bool { self == .dailySongs || self == .hotSongs }
+    var usesFeaturedTitleLayout: Bool { self == .dailySongs }
 
     var usesRadarBackdrop: Bool { self == .heartMode || self == .privateRadar }
 
@@ -353,7 +353,7 @@ public struct HomeQuickActionCardContent: View {
                     .font(.footnote)
                     .foregroundStyle(eyebrowColor)
                     .lineLimit(textSize.isAccessibilitySize ? nil : 1)
-                Text(item.action.title).font(.subheadline.weight(.semibold)).lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                Text(item.action.title).font(.title2.bold()).lineLimit(textSize.isAccessibilitySize ? nil : 2)
                 switch state {
                 case .idle:
                     if !item.subtitle.isEmpty {
