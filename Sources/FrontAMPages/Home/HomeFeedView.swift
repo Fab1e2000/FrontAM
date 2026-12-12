@@ -481,8 +481,10 @@ private struct HomeContentShelf: View {
                                     HomeSongRecommendationRow(item: item, ownerID: ownerID, prepareNavigation: prepareNavigation) { play(item) }
                                     if item.id != group.last?.id { Divider().padding(.leading, DesignTokens.Spacing.rowDividerInset) }
                                 }
-                            }.containerRelativeFrame(.horizontal, count: 1, spacing: 32)
-                                .padding(.trailing, 12)
+                            }
+                            .containerRelativeFrame(.horizontal) { width, _ in
+                                max(240, width - 28)
+                            }
                         }
                     } else {
                         ForEach(section.items) { item in

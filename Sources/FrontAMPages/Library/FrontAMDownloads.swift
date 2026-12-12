@@ -217,6 +217,16 @@ public struct SongDownloadStatus: View {
     public var secondaryStyle = AnyShapeStyle(Color.primary.opacity(0.26))
     @Environment(\.libraryDownloads) private var downloads
     @Environment(\.dynamicTypeSize) private var textSize
+
+    public init(
+        song: LibrarySongItem,
+        showsImported: Bool = true,
+        secondaryStyle: AnyShapeStyle = AnyShapeStyle(Color.primary.opacity(0.26))
+    ) {
+        self.song = song
+        self.showsImported = showsImported
+        self.secondaryStyle = secondaryStyle
+    }
     public var body: some View {
         let state = downloads?.state(of: song.id)
         Group {

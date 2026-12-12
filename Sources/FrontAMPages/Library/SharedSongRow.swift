@@ -33,6 +33,22 @@ public struct TrackMoreButton: View {
     public var trailingPadding: CGFloat = -7
     public var onRemoveFromPlaylist: (() -> Void)? = nil
 
+    public init(
+        song: LibrarySongItem,
+        color: Color = .primary,
+        font: Font = .body.weight(.semibold),
+        accessibilityLabel: String = pageText("更多"),
+        trailingPadding: CGFloat = -7,
+        onRemoveFromPlaylist: (() -> Void)? = nil
+    ) {
+        self.song = song
+        self.color = color
+        self.font = font
+        self.accessibilityLabel = accessibilityLabel
+        self.trailingPadding = trailingPadding
+        self.onRemoveFromPlaylist = onRemoveFromPlaylist
+    }
+
     public var body: some View {
         Menu { SongMenuContents(song: song, onRemoveFromPlaylist: onRemoveFromPlaylist) } label: {
             Label(accessibilityLabel, systemImage: "ellipsis")
