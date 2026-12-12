@@ -14,9 +14,14 @@ public struct AlbumArtworkBackdrop: Codable, Equatable, Sendable {
         return Self.colorScheme(linearRed: r, green: g, blue: b)
     }
 
+    /// Picks text polarity with APCA (the WCAG 3 contrast candidate): white or black, whichever
+    /// reads with more perceptual contrast. Unlike a fixed lightness cut, this keeps white text on
+    /// saturated mid-tones such as red and magenta. Ties go to white, matching Apple Music.
     package static func colorScheme(linearRed r: Double, green g: Double, blue b: Double) -> ColorScheme {
-        let okL = ArtworkColorSpace.linearToOKLab(r: r, g: g, b: b, cubeRoot: cbrt).l
-        return okL <= 0.65 ? .dark : .light
+        let background = APCA.luminance(linearRed: r, green: g, blue: b)
+        let white = abs(APCA.contrast(text: 1, background: background))
+        let black = abs(APCA.contrast(text: 0, background: background))
+        return white >= black ? .dark : .light
     }
 
     public var linearRGB: (Double, Double, Double) {
