@@ -322,8 +322,8 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
     }
 
     private var source: TrackDataSource!
-    private let headerHost = UIHostingController(rootView: AnyView(EmptyView()))
-    private let bannerHost = UIHostingController(rootView: AnyView(EmptyView()))
+    private let headerHost = HostedSectionController(rootView: AnyView(EmptyView()))
+    private let bannerHost = HostedSectionController(rootView: AnyView(EmptyView()))
     private let prefetchTasks = CollectionArtworkPrefetchTasks()
     private var observedSongID: String?
     private weak var observedAnalyzer: (any FrontAMSpectrumSource)?
@@ -467,20 +467,30 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         observePlayback()
     }
 
-    private func configureHostedController(_ host: UIHostingController<AnyView>) {
+    private func configureHostedController(_ host: HostedSectionController) {
         addChild(host)
         host.safeAreaRegions = []
         host.sizingOptions = .intrinsicContentSize
         host.view.backgroundColor = .clear
         host.view.clipsToBounds = false
         host.view.translatesAutoresizingMaskIntoConstraints = false
+        host.onHeightChange = { [weak host] in
+            var view = host?.view.superview
+            while let current = view {
+                if let cell = current as? UICollectionViewCell {
+                    cell.invalidateIntrinsicContentSize()
+                    break
+                }
+                view = current.superview
+            }
+        }
         host.didMove(toParent: self)
     }
 
     private func hostedCell(in collection: UICollectionView,
                             at path: IndexPath,
                             identifier: String,
-                            host: UIHostingController<AnyView>) -> UICollectionViewListCell {
+                            host: HostedSectionController) -> UICollectionViewListCell {
         let cell = collection.dequeueReusableCell(withReuseIdentifier: identifier, for: path) as! UICollectionViewListCell
         cell.backgroundConfiguration = .clear()
         let allowsOverflow = model?.rowStyle != .trackNumber || model?.allowsHeaderOverflow == true
@@ -721,6 +731,27 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             }
         }
         if environmentChanged || playbackVisualsChanged || isNewAppearance { observePlayback() }
+    }
+
+    private final class HostedSectionController: UIHostingController<AnyView> {
+        var onHeightChange: (() -> Void)?
+        private var pendingInvalidatedHeight: CGFloat?
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            let width = view.bounds.width
+            guard width > 0 else { return }
+            let targetHeight = sizeThatFits(in: CGSize(width: width, height: UIView.layoutFittingExpandedSize.height)).height
+            if abs(targetHeight - view.bounds.height) <= 0.5 {
+                pendingInvalidatedHeight = nil
+                return
+            }
+            if let pending = pendingInvalidatedHeight, abs(pending - targetHeight) <= 0.5 {
+                return
+            }
+            pendingInvalidatedHeight = targetHeight
+            onHeightChange?()
+        }
     }
 
     private var currentPalette: CollectionPagePalette {

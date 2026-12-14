@@ -374,6 +374,7 @@ public struct PlaylistDetailView: View {
             if let featuredStyle {
                 if let ribbonAction = featuredStyle.featuredRibbonAction {
                     Color.clear.aspectRatio(1.28, contentMode: .fit)
+                        .fixedSize(horizontal: false, vertical: true)
                         .background {
                             FeaturedPlaylistArtwork(action: ribbonAction, backdrop: featuredStyle.backdrop)
                                 .padding(.top, -120)
@@ -399,6 +400,7 @@ public struct PlaylistDetailView: View {
                 }
             } else if hasFeaturedHeader {
                 Color.clear.aspectRatio(1.28, contentMode: .fit)
+                    .fixedSize(horizontal: false, vertical: true)
                     .background {
                         FeaturedPlaylistArtwork(action: isHotChart ? .hotSongs : .dailySongs,
                                                 backdrop: isHotChart ? HomeMetrics.hotChartBackdrop : HomeMetrics.dailyDetailBackdrop)

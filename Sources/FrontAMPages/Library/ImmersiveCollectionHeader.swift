@@ -9,7 +9,9 @@ struct ImmersiveCollectionHeaderArtwork<Content: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        Color.clear.aspectRatio(1.28, contentMode: .fit)
+        Color.clear
+            .aspectRatio(1.28, contentMode: .fit)
+            .fixedSize(horizontal: false, vertical: true)
             .background {
                 LibraryArtworkSurface(
                     content: ImmersiveCollectionArtworkLayer(
