@@ -88,22 +88,21 @@ enum HeadphoneModelSymbol {
 }
 
 @MainActor @Observable
-private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentralManagerDelegate, @preconcurrency CBPeripheralDelegate {
+private final class ReferenceAudioOutputRoute {
     private(set) var output = ReferenceAudioOutput(outputs: [])
     private(set) var symbol: String?
     @ObservationIgnored private var routeObserver: NSObjectProtocol?
-    @ObservationIgnored private var central: CBCentralManager?
-    @ObservationIgnored private var peripheral: CBPeripheral?
-    @ObservationIgnored private var timeout: Task<Void, Never>?
+    @ObservationIgnored private var routeRefreshTask: Task<Void, Never>?
+    @ObservationIgnored private var routeRefreshGeneration = 0
     @ObservationIgnored private var routeID = ""
-    @ObservationIgnored private var bluetoothName: String?
-    @ObservationIgnored private var symbols: [UUID: String] = [:]
-    @ObservationIgnored private var candidates: [CBPeripheral] = []
-    @ObservationIgnored private var resolvedSymbols = Set<String>()
-    @ObservationIgnored private var nextIdentificationAttempt = ContinuousClock.now
     @ObservationIgnored private var identifiedRoute = false
-    private let informationService = CBUUID(string: "180A")
-    private let modelCharacteristic = CBUUID(string: "2A24")
+    @ObservationIgnored private lazy var bluetoothReader = BluetoothModelReader { [weak self] routeID, symbol, identified in
+        Task { @MainActor [weak self] in
+            guard let self, self.routeObserver != nil, self.routeID == routeID else { return }
+            self.identifiedRoute = identified
+            self.symbol = symbol
+        }
+    }
 
     func setActive(_ active: Bool) {
         if active {
@@ -117,61 +116,155 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
         } else if let routeObserver {
             NotificationCenter.default.removeObserver(routeObserver)
             self.routeObserver = nil
-            endRead()
-            central = nil
+            routeRefreshTask?.cancel()
+            routeRefreshTask = nil
+            bluetoothReader.stop()
         }
     }
 
     isolated deinit {
         if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
-        timeout?.cancel()
-        if let peripheral { central?.cancelPeripheralConnection(peripheral) }
+        routeRefreshTask?.cancel()
+        bluetoothReader.stop()
+    }
+
+    private struct RouteSnapshot: Sendable {
+        let outputs: [(port: AVAudioSession.Port, name: String)]
+        let routeID: String
+    }
+
+    @concurrent
+    private static func readCurrentRoute() async -> RouteSnapshot {
+        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
+        return RouteSnapshot(
+            outputs: outputs.map { ($0.portType, $0.portName) },
+            routeID: outputs.map(\.uid).joined(separator: "|")
+        )
     }
 
     private func refresh() {
         guard routeObserver != nil else { return }
-        let outputs = AVAudioSession.sharedInstance().currentRoute.outputs
-        output = ReferenceAudioOutput(outputs: outputs.map { ($0.portType, $0.portName) })
-        let newID = outputs.map { $0.uid }.joined(separator: "|")
+        routeRefreshTask?.cancel()
+        routeRefreshGeneration &+= 1
+        let generation = routeRefreshGeneration
+        routeRefreshTask = Task { [weak self] in
+            let snapshot = await Self.readCurrentRoute()
+            guard let self, !Task.isCancelled,
+                  self.routeObserver != nil,
+                  self.routeRefreshGeneration == generation else { return }
+            self.applyRouteSnapshot(snapshot)
+        }
+    }
+
+    private func applyRouteSnapshot(_ snapshot: RouteSnapshot) {
+        guard routeObserver != nil else { return }
+        let outputs = snapshot.outputs
+        output = ReferenceAudioOutput(outputs: outputs)
+        let newID = snapshot.routeID
         let bluetooth = output.isSingleBluetoothOutput
         if newID != routeID {
-            endRead()
             routeID = newID
             identifiedRoute = false
-            nextIdentificationAttempt = .now
-            symbol = bluetooth || outputs.contains(where: { $0.portType == .headphones }) ? "headphones" : nil
+            symbol = bluetooth || outputs.contains(where: { $0.port == .headphones }) ? "headphones" : nil
+            bluetoothReader.resetRoute()
         }
-        bluetoothName = bluetooth ? outputs[0].portName : nil
-        guard bluetoothName != nil, !identifiedRoute else { return }
-        if central == nil {
-            central = CBCentralManager(delegate: self, queue: .main, options: [CBCentralManagerOptionShowPowerAlertKey: false])
-        } else { identify() }
+        let bluetoothName = bluetooth ? outputs[0].name : nil
+        guard let bluetoothName, !identifiedRoute else { return }
+        bluetoothReader.identify(routeID: newID, bluetoothName: bluetoothName)
+    }
+}
+
+private final class BluetoothModelReader: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate, @unchecked Sendable {
+    private let queue = DispatchQueue(label: "FrontAM.BluetoothModelDiscovery", qos: .utility)
+    private let informationService = CBUUID(string: "180A")
+    private let modelCharacteristic = CBUUID(string: "2A24")
+    private let onResult: @Sendable (String, String?, Bool) -> Void
+    private var central: CBCentralManager?
+    private var peripheral: CBPeripheral?
+    private var timeoutWorkItem: DispatchWorkItem?
+    private var activeRouteID = ""
+    private var bluetoothName: String?
+    private var symbols: [UUID: String] = [:]
+    private var candidates: [CBPeripheral] = []
+    private var resolvedSymbols = Set<String>()
+    private var nextIdentificationAttempt = ContinuousClock.now
+    private var identifiedRoute = false
+    private var isActive = false
+
+    init(onResult: @escaping @Sendable (String, String?, Bool) -> Void) {
+        self.onResult = onResult
+        super.init()
+    }
+
+    func resetRoute() {
+        queue.async { [self] in
+            endRead()
+            activeRouteID = ""
+            bluetoothName = nil
+            identifiedRoute = false
+            nextIdentificationAttempt = .now
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            isActive = false
+            endRead()
+            central = nil
+        }
+    }
+
+    func identify(routeID: String, bluetoothName: String) {
+        queue.async { [self] in
+            isActive = true
+            if activeRouteID != routeID {
+                endRead()
+                activeRouteID = routeID
+                identifiedRoute = false
+                nextIdentificationAttempt = .now
+            }
+            self.bluetoothName = bluetoothName
+            guard !identifiedRoute else { return }
+            if central == nil {
+                central = CBCentralManager(delegate: self, queue: queue, options: [CBCentralManagerOptionShowPowerAlertKey: false])
+            } else {
+                startLookupIfReady()
+            }
+        }
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
-        guard central === self.central else { return }
-        if central.state == .poweredOn { identify() }
-        else {
+        guard central === self.central, isActive else { return }
+        if central.state == .poweredOn {
+            startLookupIfReady()
+        } else {
             endRead()
-            if bluetoothName != nil { symbol = "headphones" }
+            if bluetoothName != nil {
+                onResult(activeRouteID, "headphones", false)
+            }
         }
     }
 
-    private func identify() {
-        guard routeObserver != nil, !identifiedRoute, .now >= nextIdentificationAttempt,
+    private func startLookupIfReady() {
+        guard isActive, !identifiedRoute, .now >= nextIdentificationAttempt,
               let central, central.state == .poweredOn, let bluetoothName, peripheral == nil else { return }
         nextIdentificationAttempt = .now.advanced(by: .seconds(30))
         candidates = central.retrieveConnectedPeripherals(withServices: [informationService])
             .filter { $0.name == bluetoothName }
         resolvedSymbols.removeAll()
-        guard !candidates.isEmpty else { symbol = "headphones"; return }
+        guard !candidates.isEmpty else {
+            onResult(activeRouteID, "headphones", false)
+            return
+        }
         readNext()
     }
 
     private func readNext() {
+        guard isActive else { return }
         guard let candidate = candidates.first else {
-            identifiedRoute = resolvedSymbols.count == 1
-            symbol = resolvedSymbols.count == 1 ? resolvedSymbols.first : "headphones"
+            let identified = resolvedSymbols.count == 1
+            identifiedRoute = identified
+            onResult(activeRouteID, identified ? resolvedSymbols.first : "headphones", identified)
             return
         }
         candidates.removeFirst()
@@ -183,10 +276,11 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
         peripheral = candidate
         candidate.delegate = self
         central?.connect(candidate)
-        timeout = Task { [weak self] in
-            do { try await Task.sleep(for: .seconds(10)) } catch { return }
+        let workItem = DispatchWorkItem { [weak self] in
             self?.completeRead(symbol: nil)
         }
+        timeoutWorkItem = workItem
+        queue.asyncAfter(deadline: .now() + .seconds(10), execute: workItem)
     }
 
     private func completeRead(symbol: String?) {
@@ -196,7 +290,7 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
     }
 
     private func isCurrent(_ candidate: CBPeripheral) -> Bool {
-        peripheral === candidate && AVAudioSession.sharedInstance().currentRoute.outputs.map { $0.uid }.joined(separator: "|") == routeID
+        isActive && peripheral === candidate
     }
 
     private func endRead() {
@@ -206,8 +300,8 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
     }
 
     private func releasePeripheral() {
-        timeout?.cancel()
-        timeout = nil
+        timeoutWorkItem?.cancel()
+        timeoutWorkItem = nil
         if let peripheral {
             peripheral.delegate = nil
             central?.cancelPeripheralConnection(peripheral)
@@ -226,13 +320,19 @@ private final class ReferenceAudioOutputRoute: NSObject, @preconcurrency CBCentr
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         guard isCurrent(peripheral) else { return }
-        guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == informationService }) else { completeRead(symbol: nil); return }
+        guard error == nil, let service = peripheral.services?.first(where: { $0.uuid == informationService }) else {
+            completeRead(symbol: nil)
+            return
+        }
         peripheral.discoverCharacteristics([modelCharacteristic], for: service)
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard isCurrent(peripheral) else { return }
-        guard error == nil, let field = service.characteristics?.first(where: { $0.uuid == modelCharacteristic && $0.properties.contains(.read) }) else { completeRead(symbol: nil); return }
+        guard error == nil, let field = service.characteristics?.first(where: { $0.uuid == modelCharacteristic && $0.properties.contains(.read) }) else {
+            completeRead(symbol: nil)
+            return
+        }
         peripheral.readValue(for: field)
     }
 

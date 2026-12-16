@@ -235,15 +235,30 @@ final class AlignedSystemVolumeView: MPVolumeView {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.refreshHUDVisibility()
-                    self?.refreshSystemVolume()
+                    self?.refreshSystemVolumeAsync()
                 }
             }
         }
     }
 
+    @concurrent
+    private static func readSystemVolume() async -> Float {
+        AVAudioSession.sharedInstance().outputVolume
+    }
+
+    private func refreshSystemVolumeAsync() {
+        Task { [weak self] in
+            let volume = await Self.readSystemVolume()
+            self?.applySystemVolume(volume)
+        }
+    }
+
     private func refreshSystemVolume() {
+        applySystemVolume(AVAudioSession.sharedInstance().outputVolume)
+    }
+
+    private func applySystemVolume(_ volume: Float) {
         guard !isDragging, !isCoasting else { return }
-        let volume = AVAudioSession.sharedInstance().outputVolume
         let changed = abs(volume - lastReportedFraction) > 0.0001
         lastReportedFraction = volume
         withAnimation(changed && !UIAccessibility.isReduceMotionEnabled ? .smooth(duration: 0.22) : nil) {

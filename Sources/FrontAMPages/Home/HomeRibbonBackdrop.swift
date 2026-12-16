@@ -262,6 +262,14 @@ private final class HomeSilkMTKView: MTKView, MTKViewDelegate {
     private var targetWidth = 0
     private var targetHeight = 0
     private var hasDrawnFrame = false
+    private var lastDrawnDrawableSize: CGSize = .zero
+    private var needsStaticRedraw = false
+    private var staticDrawScheduled = false
+    private var activeObserver: (any NSObjectProtocol)?
+
+    private var canSubmitDrawNow: Bool {
+        window != nil && UIApplication.shared.applicationState == .active && bounds.width > 1 && bounds.height > 1
+    }
 
     init(preset: HomeSilkPreset, isActive: Bool, isReducedMotion: Bool) {
         self.engine = HomeSilkMetalEngine.shared
@@ -285,6 +293,22 @@ private final class HomeSilkMTKView: MTKView, MTKViewDelegate {
         )
         delegate = self
         isPaused = !isActive
+        activeObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didBecomeActiveNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.needsStaticRedraw || !self.hasDrawnFrame else { return }
+                self.scheduleStaticDrawIfNeeded()
+            }
+        }
+    }
+
+    isolated deinit {
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+        }
     }
 
     @available(*, unavailable)
@@ -307,22 +331,39 @@ private final class HomeSilkMTKView: MTKView, MTKViewDelegate {
         if isPaused != shouldPause {
             isPaused = shouldPause
         }
-        if (needsRedraw || !hasDrawnFrame), bounds.width > 1, bounds.height > 1 {
-            draw()
+        if needsRedraw || !hasDrawnFrame {
+            needsStaticRedraw = true
+            scheduleStaticDrawIfNeeded()
+        } else if !shouldPause && needsStaticRedraw {
+            needsStaticRedraw = false
         }
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if bounds.width > 1, bounds.height > 1, (!hasDrawnFrame || isPaused) {
-            draw()
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        if !hasDrawnFrame || lastDrawnDrawableSize != drawableSize {
+            needsStaticRedraw = true
+            scheduleStaticDrawIfNeeded()
         }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window != nil, bounds.width > 1, bounds.height > 1, !hasDrawnFrame {
-            draw()
+        if window != nil, !hasDrawnFrame || needsStaticRedraw {
+            needsStaticRedraw = true
+            scheduleStaticDrawIfNeeded()
+        }
+    }
+
+    private func scheduleStaticDrawIfNeeded() {
+        guard isPaused, needsStaticRedraw, canSubmitDrawNow, !staticDrawScheduled else { return }
+        staticDrawScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.staticDrawScheduled = false
+            guard self.isPaused, self.needsStaticRedraw, self.canSubmitDrawNow else { return }
+            self.draw()
         }
     }
 
@@ -368,13 +409,17 @@ private final class HomeSilkMTKView: MTKView, MTKViewDelegate {
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {
-        if size.width > 1, size.height > 1, isPaused {
-            draw()
+        guard size.width > 1, size.height > 1 else { return }
+        if !hasDrawnFrame || lastDrawnDrawableSize != size {
+            needsStaticRedraw = true
+            scheduleStaticDrawIfNeeded()
         }
     }
 
     func draw(in view: MTKView) {
         guard
+            window != nil,
+            UIApplication.shared.applicationState != .background,
             let engine,
             drawableSize.width > 1,
             drawableSize.height > 1,
@@ -499,5 +544,7 @@ private final class HomeSilkMTKView: MTKView, MTKViewDelegate {
         cmd.present(drawable)
         cmd.commit()
         hasDrawnFrame = true
+        lastDrawnDrawableSize = drawableSize
+        needsStaticRedraw = false
     }
 }

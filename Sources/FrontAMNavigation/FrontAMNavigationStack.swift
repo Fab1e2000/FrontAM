@@ -52,8 +52,11 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         self.destination = destination
         let pages = navigationController?.viewControllers.compactMap { $0 as? FrontAMNavigationPage<Route> } ?? []
         let topPage = navigationController?.topViewController as? FrontAMNavigationPage<Route>
+        let insideTabBar = navigationController?.tabBarController != nil
+        let stackVisible = !insideTabBar || navigationController?.viewIfLoaded?.window != nil
         for page in pages {
-            if page === topPage || page.chrome.isActive {
+            let isVisible = page.chrome.isActive && (!insideTabBar || page.viewIfLoaded?.window != nil)
+            if isVisible || (page === topPage && stackVisible) {
                 page.applyEnvironmentIfNeeded(environment)
             } else {
                 page.pendingEnvironment = environment
