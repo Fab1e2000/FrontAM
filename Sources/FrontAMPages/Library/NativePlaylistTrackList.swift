@@ -829,7 +829,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         playbackObservationToken &+= 1
         let token = playbackObservationToken
         let playback = environment.songRowPlayback
-        let sceneActive = environment.scenePhase == .active
+        let sceneActive = environment.scenePhase != .background
         let indicatorsActive = environment.songPlaybackIndicatorsActive
         let reduceMotion = environment.accessibilityReduceMotion
         let (hasCurrent, currentID, isPlaying, isLoading, analyzer) = withObservationTracking {

@@ -15,7 +15,7 @@ public struct AlbumSongPosition: View {
     public var body: some View {
         Group {
             if let playback, playback.currentSongID == song.id {
-                SongPlaybackIndicator(analyzer: playback.playbackSpectrum, active: indicatorsActive && playback.isPlaying && !playback.isLoading && scenePhase == .active && !reduceMotion,
+                SongPlaybackIndicator(analyzer: playback.playbackSpectrum, active: indicatorsActive && playback.isPlaying && !playback.isLoading && scenePhase != .background && !reduceMotion,
                                       samples: { [weak playback] in playback?.spectrumLevels() ?? [] })
                     .frame(width: 16, height: 20)
                     .accessibilityLabel(playback.isPlaying ? pageText("正在播放") : pageText("已暂停"))
@@ -76,7 +76,7 @@ private struct SongPlaybackOverlay: ViewModifier {
                         .overlay {
                             SongPlaybackIndicator(
                                 analyzer: playback.playbackSpectrum,
-                                active: indicatorsActive && playback.isPlaying && !playback.isLoading && scenePhase == .active && !reduceMotion,
+                                active: indicatorsActive && playback.isPlaying && !playback.isLoading && scenePhase != .background && !reduceMotion,
                                 samples: { [weak playback] in playback?.spectrumLevels() ?? [] },
                                 color: .white
                             )

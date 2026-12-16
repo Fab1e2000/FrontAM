@@ -120,7 +120,7 @@ struct FeaturedPlaylistArtwork: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        LibraryArtworkSurface(content: FeaturedRibbonLayer(action: action, backdrop: backdrop, scroll: scroll, active: scenePhase == .active,
+        LibraryArtworkSurface(content: FeaturedRibbonLayer(action: action, backdrop: backdrop, scroll: scroll, active: scenePhase != .background,
                                                        reduceMotion: reduceMotion),
                               cornerRadius: 0, isZoomAlignmentTarget: true,
                               hostedBackgroundColor: backdrop.uiColor)

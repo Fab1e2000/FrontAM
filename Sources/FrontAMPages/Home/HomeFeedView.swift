@@ -233,11 +233,11 @@ public struct HomeQuickActionCardLabel: View {
                 let artwork = AnyView(
                     Group {
                         if item.action.usesRadarBackdrop {
-                            PrivateRadarBackdrop(isActive: coverVisible && scenePhase == .active)
+                            PrivateRadarBackdrop(isActive: coverVisible && scenePhase != .background)
                         } else if item.action == .privateRoaming {
-                            RoamingFanBackdrop(isActive: coverVisible && scenePhase == .active)
+                            RoamingFanBackdrop(isActive: coverVisible && scenePhase != .background)
                         } else if animated {
-                            HomeRibbonBackdrop(action: item.action, isActive: coverVisible && scenePhase == .active)
+                            HomeRibbonBackdrop(action: item.action, isActive: coverVisible && scenePhase != .background)
                         } else if showsArtwork {
                             HomeQuickActionArtwork(item: item, onVisibleArtworkChange: { hasVisibleArtwork = $0 })
                         } else {

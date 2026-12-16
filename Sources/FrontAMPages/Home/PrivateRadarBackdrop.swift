@@ -1,18 +1,24 @@
+import FrontAMCore
 import SwiftUI
 
 struct PrivateRadarBackdrop: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isActive: Bool
-    @State private var start = Date.now
+    @State private var clock = PausableAnimationClock()
     private static let playbackRate = 0.58
 
+    private var runs: Bool { isActive && !reduceMotion }
+
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1 / 60, paused: reduceMotion || !isActive)) { tick in
-            let elapsed = reduceMotion ? 0 : max(0, tick.date.timeIntervalSince(start)) * Self.playbackRate
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !runs)) { tick in
+            let elapsed = reduceMotion ? 0 : clock.elapsed(at: tick.date) * Self.playbackRate
             Canvas { context, size in
                 HeartCornerWaveEngine.draw(context, size: size, time: elapsed)
             }
         }
+        .onAppear { clock.setActive(runs) }
+        .onChange(of: runs) { _, active in clock.setActive(active) }
+        .onDisappear { clock.setActive(false) }
         .accessibilityHidden(true)
     }
 }

@@ -316,8 +316,8 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         }
         hasAppliedLyricsInput = true
         if value.reducesMotion && previous?.reducesMotion != true { needsFocus = true }
-        if !wasPageVisible || replaced { suppressedPreSeekActiveID = nil }
-        if !wasPageVisible {
+        if !wasPageVisible || !wasActive || replaced { suppressedPreSeekActiveID = nil }
+        if !wasPageVisible || (!wasActive && value.isPlaying) {
             browsing = false
             needsFocus = true
         }
@@ -872,7 +872,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             }
             let focusChanged = appearance.focused != focused
             let browsingChanged = appearance.browsing != unblurred
-            if focusChanged || browsingChanged {
+            if !animated || focusChanged || browsingChanged {
                 appearance.animated = animated && !isInterlude
             }
             if focusChanged { appearance.focused = focused }

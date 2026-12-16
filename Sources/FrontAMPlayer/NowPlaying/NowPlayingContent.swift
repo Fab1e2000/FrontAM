@@ -35,6 +35,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     private let onPresentationColorSchemeChange: ((ColorScheme) -> Void)?
     private let isActive: Bool
     private var visualsActive: Bool { isActive && scenePhase == .active }
+    private var foregroundVisualsActive: Bool { isActive && scenePhase != .background }
+    private var lyricsActive: Bool { foregroundVisualsActive && page == .lyrics }
     private var animatesPageChanges: Bool { visualsActive && !accessibilityReduceMotion }
     private var compactHeaderOffset: CGFloat {
         page == .queue ? queueHeaderOffset.rawPoints : 0
@@ -71,7 +73,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private var lyricsLoadKey: NowPlayingLyricsModel.LoadKey? {
-        guard visualsActive, let trackID = player.currentTrack?.id else { return nil }
+        guard isActive,
+              scenePhase != .background || (page == .lyrics && player.isPlaying),
+              let trackID = player.currentTrack?.id else { return nil }
         return .init(trackID: trackID, library: ObjectIdentifier(library), libraryRevision: library.contentRevision,
                      refreshRevision: lyricsModel.revision)
     }
@@ -116,7 +120,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .coordinateSpace(.named(NowPlayingContentCoordinateSpace.name))
         .foregroundStyle(.white)
         .environment(\.colorScheme, .dark)
-        .environment(\.playerVisualsActive, visualsActive)
+        .environment(\.playerVisualsActive, foregroundVisualsActive)
         .environment(geometryState)
         .environment(progressInteraction)
         .task(id: artworkPreparationIDs) {
@@ -436,7 +440,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
         .background {
             NowPlayingArtworkFrameMeasurement(screenTop: screenTop, onFrameChange: recordArtworkPageFrame)
-                .environment(\.playerVisualsActive, visualsActive && page == .artwork)
+                .environment(\.playerVisualsActive, foregroundVisualsActive && page == .artwork)
         }
         .coordinateSpace(
             name: NowPlayingPortraitCoordinateSpace.name
@@ -463,7 +467,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .animation(sharedSongHeaderOpacityAnimation, value: showsSharedSongHeader)
         .allowsHitTesting(showsSharedSongHeader)
         .accessibilityHidden(!showsSharedSongHeader)
-        .environment(\.playerVisualsActive, visualsActive && (showsSharedSongHeader || fadingOut))
+        .environment(\.playerVisualsActive, foregroundVisualsActive && (showsSharedSongHeader || fadingOut))
         .frame(maxHeight: .infinity, alignment: .top)
         .modifier(QueueArtworkScrollMask(page: page, pageChange: pageChange, offset: queueHeaderOffset))
         .transaction { transaction in
@@ -496,7 +500,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                    value: isVisible)
         .allowsHitTesting(isVisible)
         .accessibilityHidden(!isVisible)
-        .environment(\.playerVisualsActive, visualsActive && isVisible)
+        .environment(\.playerVisualsActive, foregroundVisualsActive && isVisible)
     }
 
     private func recordArtworkPageFrame(_ frame: CGRect) {
@@ -544,7 +548,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .padding(.horizontal, wide ? 0 : -portraitHorizontalPadding)
         .allowsHitTesting(isVisible)
         .accessibilityHidden(!isVisible)
-        .environment(\.playerVisualsActive, visualsActive && (isVisible || pageChange?.source == .queue))
+        .environment(\.playerVisualsActive, foregroundVisualsActive && (isVisible || pageChange?.source == .queue))
     }
 
     private func importLyricsAction(for song: PlayerTrack) -> (() -> Void)? {
@@ -558,7 +562,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     private func lyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat) -> some View {
         NowPlayingLyricsPage(
             song: song, lyrics: lyricsContent.lyrics, errorMessage: lyricsContent.error,
-            isActive: visualsActive && page == .lyrics,
+            isActive: lyricsActive,
             isPageVisible: isActive && page == .lyrics,
             presentation: wide ? .landscape : .portrait,
             isInterfaceHidden: hidesLyricsControls,

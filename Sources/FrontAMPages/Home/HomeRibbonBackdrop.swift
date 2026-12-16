@@ -1,3 +1,4 @@
+import FrontAMCore
 import Metal
 import MetalKit
 import SwiftUI
@@ -126,7 +127,7 @@ private struct SilkBokehUniforms {
 @MainActor
 private final class HomeSilkMetalEngine {
     static let shared: HomeSilkMetalEngine? = HomeSilkMetalEngine()
-    static let clockStart = Date.now
+    static let clock = ForegroundAnimationClock()
 
     let device: MTLDevice
     let commandQueue: MTLCommandQueue
@@ -434,7 +435,7 @@ private final class HomeSilkMTKView: MTKView, MTKViewDelegate {
             return
         }
 
-        let elapsed = isReducedMotion ? 0.0 : max(0.0, Date.now.timeIntervalSince(HomeSilkMetalEngine.clockStart))
+        let elapsed = isReducedMotion ? 0.0 : HomeSilkMetalEngine.clock.elapsed()
         let simTime = Float(preset.phaseOffset + elapsed * preset.speed)
         let aspect = Float(drawableSize.width / max(drawableSize.height, 1.0))
 

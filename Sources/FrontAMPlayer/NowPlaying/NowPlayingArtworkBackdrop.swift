@@ -1,3 +1,4 @@
+import FrontAMCore
 import SwiftUI
 import UIKit
 
@@ -50,7 +51,7 @@ struct NowPlayingArtworkBackdrop: View {
     }
 
     private var canPrepare: Bool {
-        visualsActive && scenePhase == .active
+        visualsActive && scenePhase != .background
     }
 
     private var animatesGradient: Bool {
@@ -147,38 +148,36 @@ private struct NowPlayingMeshBackdrop: View {
     let animates: Bool
     let reduceMotion: Bool
 
-    @State private var isDrifting = false
+    @State private var clock = PausableAnimationClock()
+
+    private var runs: Bool { animates && !reduceMotion }
 
     var body: some View {
-        MeshGradient(
-            width: NowPlayingBackdropPalette.columns,
-            height: NowPlayingBackdropPalette.rows,
-            points: points,
-            colors: palette.swatches.map(\.color)
-        )
-        .animation(driftAnimation, value: isDrifting)
-        .onAppear { isDrifting = animates }
-        .onChange(of: animates) { _, enabled in isDrifting = enabled }
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !runs)) { tick in
+            let elapsed = reduceMotion ? 0.0 : clock.elapsed(at: tick.date)
+            let wave = Float(0.5 - 0.5 * cos(elapsed * .pi / 24.0))
+            MeshGradient(
+                width: NowPlayingBackdropPalette.columns,
+                height: NowPlayingBackdropPalette.rows,
+                points: points(drift: wave),
+                colors: palette.swatches.map(\.color)
+            )
+        }
+        .onAppear { clock.setActive(runs) }
+        .onChange(of: runs) { _, active in clock.setActive(active) }
+        .onDisappear { clock.setActive(false) }
     }
 
-    private var driftAnimation: Animation? {
-        guard !reduceMotion else { return nil }
-        return animates
-            ? .easeInOut(duration: 24).repeatForever(autoreverses: true)
-            : .easeInOut(duration: 1.2)
-    }
-
-    private var points: [SIMD2<Float>] {
-        let drift = isDrifting
+    private func points(drift: Float) -> [SIMD2<Float>] {
         let seed = palette.seed
         func direction(_ bit: UInt64) -> Float { (seed >> bit) & 1 == 0 ? -1 : 1 }
 
-        let topX = drift ? 0.5 + 0.09 * direction(1) : 0.5
-        let leftY = drift ? 0.5 + 0.08 * direction(3) : 0.5
-        let centerX = drift ? 0.5 + 0.09 * direction(5) : 0.5
-        let centerY = drift ? 0.5 + 0.08 * direction(7) : 0.5
-        let rightY = drift ? 0.5 + 0.08 * direction(9) : 0.5
-        let bottomX = drift ? 0.5 + 0.09 * direction(11) : 0.5
+        let topX = 0.5 + 0.09 * drift * direction(1)
+        let leftY = 0.5 + 0.08 * drift * direction(3)
+        let centerX = 0.5 + 0.09 * drift * direction(5)
+        let centerY = 0.5 + 0.08 * drift * direction(7)
+        let rightY = 0.5 + 0.08 * drift * direction(9)
+        let bottomX = 0.5 + 0.09 * drift * direction(11)
 
         return [
             SIMD2<Float>(0, 0), SIMD2<Float>(topX, 0), SIMD2<Float>(1, 0),

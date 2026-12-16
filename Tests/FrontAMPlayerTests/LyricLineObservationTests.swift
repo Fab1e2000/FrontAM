@@ -60,4 +60,33 @@ import XCTest
         XCTAssertEqual(clockReads(for: .init(plainText: "Untimed"), active: true), 0, "Plain lyrics")
         XCTAssertEqual(clockReads(for: nil, active: true), 0, "Lyrics still loading")
     }
+
+    func testResolveLineImmediatelyReflectsBackgroundPlaybackProgress() {
+        let lyrics = PlayerLyrics(lines: [
+            .init(id: 1, time: 0, text: "Line 1"),
+            .init(id: 2, time: 10, text: "Line 2"),
+            .init(id: 3, time: 25, text: "Line 3"),
+        ])
+        let now = ProcessInfo.processInfo.systemUptime
+        let playingAnchor = PlayerTimelineAnchor(
+            baseElapsed: 2,
+            hostTimestamp: now - 24,
+            rate: 1,
+            duration: 180
+        )
+        XCTAssertEqual(
+            LyricLineObserver.resolveLine(lyrics: lyrics, anchor: playingAnchor, progressInteraction: nil),
+            3
+        )
+        let pausedAnchor = PlayerTimelineAnchor(
+            baseElapsed: 12,
+            hostTimestamp: now - 30,
+            rate: 0,
+            duration: 180
+        )
+        XCTAssertEqual(
+            LyricLineObserver.resolveLine(lyrics: lyrics, anchor: pausedAnchor, progressInteraction: nil),
+            2
+        )
+    }
 }

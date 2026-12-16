@@ -132,8 +132,17 @@ struct NowPlayingLyricsPage: View {
                 .padding(.top, sharedSongHeaderInset)
             } else if let lyrics {
                 if lyrics.isTimed {
+                    let _ = lastActiveLineID
+                    let liveAnchor = isActive ? player.timelineAnchor : .zero
+                    let resolvedActiveID = isActive
+                        ? LyricLineObserver.resolveLine(
+                            lyrics: lyrics,
+                            anchor: liveAnchor,
+                            progressInteraction: progressInteraction
+                        )
+                        : lastActiveLineID
                     AppleMusicLocalLyricsView(
-                        lyrics: lyrics, activeID: lastActiveLineID,
+                        lyrics: lyrics, activeID: resolvedActiveID,
                         bottomOverlayHeight: appleMusicBottomOverlayHeight,
                         isActive: isActive,
                         isPageVisible: isPageVisible,
@@ -143,7 +152,7 @@ struct NowPlayingLyricsPage: View {
                         showsTranslation: showsTranslation,
                         isPlaying: player.isPlaying,
                         isScrubbing: isScrubbingProgress,
-                        timelineAnchor: isActive ? player.timelineAnchor : .zero,
+                        timelineAnchor: liveAnchor,
                         progressInteraction: progressInteraction,
                         onInterfaceInteraction: onInterfaceInteraction,
                         onUserInteractionChange: onUserInteractionChange
@@ -323,8 +332,11 @@ struct LyricLineObserver: View {
         return progressInteraction?.isPressed == true
     }
 
-    private func resolvedLine(anchor: PlayerTimelineAnchor) -> Int? {
-        guard isActive, let lyrics else { return fallback }
+    static func resolveLine(
+        lyrics: PlayerLyrics,
+        anchor: PlayerTimelineAnchor,
+        progressInteraction: NowPlayingProgressInteraction?
+    ) -> Int? {
         guard lyrics.isTimed else { return nil }
         let liveProgress = anchor.elapsed()
         if let interaction = progressInteraction {
@@ -337,6 +349,15 @@ struct LyricLineObserver: View {
         }
         let headstart = anchor.rate > 0 ? AppleMusicLyricsMotionProfile.iOS26_6.animationHeadstart : 0
         return lyrics.activeLine(at: liveProgress + headstart)
+    }
+
+    private func resolvedLine(anchor: PlayerTimelineAnchor) -> Int? {
+        guard isActive, let lyrics else { return fallback }
+        return Self.resolveLine(
+            lyrics: lyrics,
+            anchor: anchor,
+            progressInteraction: progressInteraction
+        )
     }
 
     var body: some View {
