@@ -53,10 +53,15 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         coordinator.controller = controller
         coordinator.observeOrder(in: orderStore?.defaults)
         UIView.performWithoutAnimation {
-            let order = order()
-            controller.setTabs(order.compactMap { coordinator.builtTabs[$0] }, animated: false)
-            coordinator.appliedOrder = order
-            controller.selectedTab = controller.tabs.first { $0 === coordinator.builtTabs[selection] }
+            coordinator.performControllerUpdate {
+                let order = order()
+                controller.setTabs(order.compactMap { coordinator.builtTabs[$0] }, animated: false)
+                coordinator.appliedOrder = order
+                controller.selectedTab = controller.tabs.first { $0 === coordinator.builtTabs[selection] }
+                coordinator.lastSyncedSelection = selection
+                coordinator.pendingNativeSelection = nil
+                coordinator.staleSelectionsBeforePending.removeAll()
+            }
         }
         controller.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak coordinator] (controller: UITabBarController, _) in
             coordinator?.updateNavigationAppearance(systemStyle: controller.traitCollection.userInterfaceStyle)
@@ -78,13 +83,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         coordinator.observeOrder(in: orderStore?.defaults)
         let desired = order()
         coordinator.apply(desired, to: controller, animated: !coordinator.appliedOrder.isEmpty)
-        if let tab = coordinator.builtTabs[selection], controller.tabs.contains(where: { $0 === tab }) {
-            if controller.selectedTab !== tab { controller.selectedTab = tab }
-        } else if let fallback = coordinator.fallback(in: desired),
-                  let tab = controller.tabs.first(where: { $0 === coordinator.builtTabs[fallback] }) {
-            controller.selectedTab = tab
-            selection = fallback
-        }
+        coordinator.syncSelection(selection, desired: desired, in: controller)
         updateAppearance(of: controller, coordinator: coordinator)
     }
 
@@ -130,12 +129,58 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         private(set) var builtTabs: [Tab: UITab] = [:]
         fileprivate var appliedOrder: [Tab] = []
         fileprivate weak var controller: UITabBarController?
+        fileprivate var lastSyncedSelection: Tab?
+        fileprivate var pendingNativeSelection: Tab?
+        fileprivate var staleSelectionsBeforePending: Set<Tab> = []
+        private var isUpdatingController = false
         private var items: [Tab: FrontAMTabItem<Tab>] = [:]
         private var observedDefaults: UserDefaults?
 
         fileprivate init(selection: Binding<Tab>, order: @escaping () -> [Tab]) {
             self.selection = selection
             self.order = order
+        }
+
+        fileprivate func performControllerUpdate(_ body: () -> Void) {
+            let wasUpdating = isUpdatingController
+            isUpdatingController = true
+            defer { isUpdatingController = wasUpdating }
+            body()
+        }
+
+        func syncSelection(_ selection: Tab, desired: [Tab], in controller: UITabBarController) {
+            if let pending = pendingNativeSelection {
+                if selection == pending {
+                    pendingNativeSelection = nil
+                    staleSelectionsBeforePending.removeAll()
+                    lastSyncedSelection = selection
+                } else if selection == lastSyncedSelection || staleSelectionsBeforePending.contains(selection) {
+                    if let current = controller.selectedTab, controller.tabs.contains(where: { $0 === current }) {
+                        return
+                    }
+                    pendingNativeSelection = nil
+                    staleSelectionsBeforePending.removeAll()
+                } else {
+                    pendingNativeSelection = nil
+                    staleSelectionsBeforePending.removeAll()
+                }
+            } else if selection == lastSyncedSelection,
+                      let current = controller.selectedTab,
+                      controller.tabs.contains(where: { $0 === current }) {
+                return
+            }
+
+            performControllerUpdate {
+                if let tab = builtTabs[selection], controller.tabs.contains(where: { $0 === tab }) {
+                    if controller.selectedTab !== tab { controller.selectedTab = tab }
+                    lastSyncedSelection = selection
+                } else if let fallback = fallback(in: desired),
+                          let tab = controller.tabs.first(where: { $0 === builtTabs[fallback] }) {
+                    if controller.selectedTab !== tab { controller.selectedTab = tab }
+                    lastSyncedSelection = fallback
+                    if self.selection.wrappedValue != fallback { self.selection.wrappedValue = fallback }
+                }
+            }
         }
 
         func updateItems(_ items: [FrontAMTabItem<Tab>], retaining: (Tab) -> Bool) {
@@ -196,21 +241,36 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             let next = order.compactMap { builtTabs[$0] }
             guard next.count == order.count else { return }
             let selectedID = controller.selectedTab?.identifier
-            controller.setTabs(next, animated: animated)
-            appliedOrder = order
-            if let selectedID, let kept = next.first(where: { $0.identifier == selectedID }) {
-                controller.selectedTab = kept
-            } else if let fallback = fallback(in: order) {
-                controller.selectedTab = builtTabs[fallback]
-                if selection.wrappedValue != fallback { selection.wrappedValue = fallback }
+            performControllerUpdate {
+                controller.setTabs(next, animated: animated)
+                appliedOrder = order
+                if let selectedID, let kept = next.first(where: { $0.identifier == selectedID }) {
+                    if controller.selectedTab !== kept { controller.selectedTab = kept }
+                } else if let fallback = fallback(in: order) {
+                    controller.selectedTab = builtTabs[fallback]
+                    pendingNativeSelection = nil
+                    staleSelectionsBeforePending.removeAll()
+                    lastSyncedSelection = fallback
+                    if selection.wrappedValue != fallback { selection.wrappedValue = fallback }
+                }
             }
         }
 
         deinit { NotificationCenter.default.removeObserver(self) }
 
         public func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
-            if let id = builtTabs.first(where: { $0.value.identifier == selectedTab.identifier })?.key {
+            guard !isUpdatingController else { return }
+            guard let id = builtTabs.first(where: { $0.value.identifier == selectedTab.identifier })?.key else { return }
+            if selection.wrappedValue != id {
+                if let previous = pendingNativeSelection ?? lastSyncedSelection, previous != id {
+                    staleSelectionsBeforePending.insert(previous)
+                }
+                pendingNativeSelection = id
                 selection.wrappedValue = id
+            } else if let previous = pendingNativeSelection, previous != id {
+                pendingNativeSelection = nil
+                staleSelectionsBeforePending.removeAll()
+                lastSyncedSelection = id
             }
         }
     }

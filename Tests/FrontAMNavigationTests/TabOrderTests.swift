@@ -97,4 +97,129 @@ final class TabOrderTests: XCTestCase {
         XCTAssertNil(second.order)
         XCTAssertNil(second.hidden)
     }
+
+    @MainActor func testStaleSwiftUIRenderDuringNativeTabSwitchDoesNotSnapBack() throws {
+        var selection = "home"
+        let order = ["home", "library", "search"]
+        let binding = Binding(get: { selection }, set: { selection = $0 })
+        let items = [
+            FrontAMTabItem(id: "home", identifier: "home", title: "Home", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "library", identifier: "library", title: "Library", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "search", identifier: "search", title: "Search", isSearch: true, makeController: { UIViewController() }),
+        ]
+        let tabs = FrontAMTabs(selection: binding, order: { order }) { _ in items }
+        let coordinator = tabs.makeCoordinator()
+        let controller = UITabBarController()
+        controller.delegate = coordinator
+        coordinator.updateItems(items, retaining: { _ in true })
+        coordinator.apply(order, to: controller, animated: false)
+        coordinator.syncSelection("home", desired: order, in: controller)
+
+        let homeTab = try XCTUnwrap(coordinator.builtTabs["home"])
+        let libraryTab = try XCTUnwrap(coordinator.builtTabs["library"])
+        let searchTab = try XCTUnwrap(coordinator.builtTabs["search"])
+        XCTAssertTrue(controller.selectedTab === homeTab)
+
+        // User taps Library natively; UIKit updates selectedTab and notifies delegate.
+        controller.selectedTab = libraryTab
+        coordinator.tabBarController(controller, didSelectTab: libraryTab, previousTab: homeTab)
+        XCTAssertEqual(selection, "library")
+
+        // Stale SwiftUI render arrives carrying pre-tap "home" selection: must NOT snap back.
+        coordinator.syncSelection("home", desired: order, in: controller)
+        XCTAssertTrue(controller.selectedTab === libraryTab)
+        XCTAssertEqual(selection, "library")
+
+        // Rapid second tap to Search before SwiftUI delivers "library".
+        controller.selectedTab = searchTab
+        coordinator.tabBarController(controller, didSelectTab: searchTab, previousTab: libraryTab)
+        XCTAssertEqual(selection, "search")
+
+        // Stale intermediate renders ("home" and "library") must NOT snap back from Search.
+        coordinator.syncSelection("home", desired: order, in: controller)
+        XCTAssertTrue(controller.selectedTab === searchTab)
+        coordinator.syncSelection("library", desired: order, in: controller)
+        XCTAssertTrue(controller.selectedTab === searchTab)
+
+        // Once SwiftUI catches up to "search", subsequent programmatic changes work normally.
+        coordinator.syncSelection("search", desired: order, in: controller)
+        XCTAssertTrue(controller.selectedTab === searchTab)
+
+        selection = "home"
+        coordinator.syncSelection("home", desired: order, in: controller)
+        XCTAssertTrue(controller.selectedTab === homeTab)
+        XCTAssertEqual(selection, "home")
+    }
+
+    @MainActor func testRoundTripTabSwitchesWithPendingNavigationEnvironmentStaySelected() async throws {
+        struct TabSwitchHost: View {
+            @State var selection = "library"
+            let homeNav = FrontAMNavigationStack<String, String>(previewRoute: { $0 })
+            let libraryNav = FrontAMNavigationStack<String, String>(previewRoute: { $0 })
+            let searchNav = FrontAMNavigationStack<String, String>(previewRoute: { $0 })
+
+            var body: some View {
+                FrontAMTabs(
+                    selection: $selection,
+                    order: { ["home", "library", "search"] }
+                ) { env in
+                    homeNav.configure(environment: env, destination: { _ in AnyView(Color.red) })
+                    libraryNav.configure(environment: env, destination: { _ in AnyView(Color.blue) })
+                    searchNav.configure(environment: env, destination: { _ in AnyView(Color.green) })
+                    return [
+                        FrontAMTabItem(id: "home", identifier: "home", title: "Home", makeController: {
+                            homeNav.makeNavigationController(root: AnyView(Text("Home")), rootTitle: "Home")
+                        }),
+                        FrontAMTabItem(id: "library", identifier: "library", title: "Library", makeController: {
+                            libraryNav.makeNavigationController(root: AnyView(Text("Library")), rootTitle: "Library")
+                        }),
+                        FrontAMTabItem(id: "search", identifier: "search", title: "Search", isSearch: true, makeController: {
+                            searchNav.makeNavigationController(root: AnyView(Text("Search")), rootTitle: "Search")
+                        }),
+                    ]
+                }
+            }
+        }
+
+        let host = UIHostingController(rootView: TabSwitchHost())
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+
+        func findTabBarController(in vc: UIViewController?) -> UITabBarController? {
+            if let tbc = vc as? UITabBarController { return tbc }
+            for child in vc?.children ?? [] {
+                if let found = findTabBarController(in: child) { return found }
+            }
+            return nil
+        }
+
+        let tbc = try XCTUnwrap(findTabBarController(in: host))
+        var tabButtons: [UIControl] = []
+        func collectButtons(in view: UIView) {
+            if let control = view as? UIControl,
+               String(describing: type(of: view)).contains("TabButton"),
+               view.bounds.width > 60 {
+                tabButtons.append(control)
+            }
+            for subview in view.subviews { collectButtons(in: subview) }
+        }
+        collectButtons(in: tbc.tabBar)
+        XCTAssertGreaterThanOrEqual(tabButtons.count, 3)
+
+        let sequence: [(Int, String)] = [
+            (0, "home"),
+            (1, "library"),
+            (2, "com.apple.UIKit.Search"),
+            (1, "library"),
+            (0, "home"),
+        ]
+        for (index, expectedID) in sequence {
+            tabButtons[index].sendActions(for: .primaryActionTriggered)
+            try await Task.sleep(for: .milliseconds(250))
+            XCTAssertEqual(tbc.selectedTab?.identifier, expectedID)
+        }
+    }
 }
