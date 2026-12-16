@@ -89,4 +89,23 @@ import XCTest
             2
         )
     }
+
+    func testCommittedSeekClearsWhenLiveCatchesUpAndAfterTimeout() async throws {
+        let interaction = NowPlayingProgressInteraction()
+        interaction.commitSeek(to: 42, timeout: .milliseconds(80))
+
+        XCTAssertTrue(interaction.isAwaitingCommittedSeek(live: 5))
+        XCTAssertEqual(interaction.displayProgress(live: 5), 42)
+
+        // Once live progress catches up within 1s, awaiting immediately becomes false so interlude dots animate.
+        XCTAssertFalse(interaction.isAwaitingCommittedSeek(live: 42.2))
+        XCTAssertEqual(interaction.displayProgress(live: 42.2), 42.2)
+
+        // If playback stays paused/failed away from target, the timeout automatically clears committed state.
+        try await Task.sleep(for: .milliseconds(140))
+        XCTAssertNil(interaction.committedSeekProgress)
+        XCTAssertNil(interaction.committedSeekDeadline)
+        XCTAssertFalse(interaction.isAwaitingCommittedSeek(live: 5))
+        XCTAssertEqual(interaction.displayProgress(live: 5), 5)
+    }
 }

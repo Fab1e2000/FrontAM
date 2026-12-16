@@ -385,7 +385,7 @@ public struct ArtistSectionView: View {
             case .albums, .singles:
                 ScrollView { LazyVGrid(columns: columns, alignment: .leading, spacing: 20) { ForEach(section == .albums ? detail.albums : detail.singles) { item in CollectionCardLink(item: item) { AlbumCard(item: item) } } }.padding(.horizontal, 20) }
             }
-        }.navigationTitle(section.title).libraryTitleDisplayMode(.inline).onAppear { chrome?.setColorScheme(nil) }
+        }.libraryNavigationTitle(section.title).libraryTitleDisplayMode(.inline).onAppear { chrome?.setColorScheme(nil) }
     }
 
     public init(detail: ArtistDetail,

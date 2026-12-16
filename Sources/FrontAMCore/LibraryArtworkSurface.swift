@@ -155,6 +155,8 @@ public struct LibraryCardArtwork: UIViewRepresentable {
             context.coordinator.sourceID = sourceID
         }
         sources.register(view, for: sourceID)
+        view.layer.cornerRadius = cornerRadius
+        view.clipsToBounds = true
         let configuration = UIHostingConfiguration { content.libraryHostedAppearance(context.environment) }.margins(.all, 0)
         if let hosted = view.subviews.first as? any UIContentView {
             hosted.configuration = configuration

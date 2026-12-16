@@ -121,6 +121,17 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
 
     public func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
         updateColorScheme((viewController as? FrontAMNavigationPage<Route>)?.chrome)
+        guard let coordinator = navigationController.transitionCoordinator else { return }
+        coordinator.notifyWhenInteractionChanges { [weak self, weak navigationController] context in
+            guard context.isCancelled, let navigationController else { return }
+            let active = (context.viewController(forKey: .from) as? FrontAMNavigationPage<Route>)
+                ?? (navigationController.topViewController as? FrontAMNavigationPage<Route>)
+            self?.updateColorScheme(active?.chrome)
+        }
+        coordinator.animate(alongsideTransition: nil) { [weak self, weak navigationController] context in
+            guard context.isCancelled, let navigationController else { return }
+            self?.updateColorScheme((navigationController.topViewController as? FrontAMNavigationPage<Route>)?.chrome)
+        }
     }
 
     public func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {

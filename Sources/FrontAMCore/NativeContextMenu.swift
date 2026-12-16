@@ -38,7 +38,9 @@ extension View {
         )
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { commit({ nil }) }
+        .accessibilityAction {
+            if let tap { tap() } else { commit({ nil }) }
+        }
     }
 }
 

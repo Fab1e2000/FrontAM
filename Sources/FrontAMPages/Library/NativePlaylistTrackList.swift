@@ -435,6 +435,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                 return cell
             case .addMusic:
                 let cell = collection.dequeueReusableCell(withReuseIdentifier: "addMusic", for: path) as! PlaylistAddMusicCell
+                cell.palette = currentPalette
                 return cell
             case .header:
                 return hostedCell(in: collection, at: path, identifier: "header", host: headerHost)
@@ -515,7 +516,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             .environment(\.libraryDownloads, environment.libraryDownloads)
             .environment(\.songRowPlayback, environment.songRowPlayback)
             .environment(\.songPlaybackIndicatorsActive, model?.rowStyle == .trackNumber ? environment.songPlaybackIndicatorsActive : true)
-            .environment(\.collectionPagePalette, model?.rowStyle == .trackNumber ? environment.collectionPagePalette : nil)
+            .environment(\.collectionPagePalette, environment.collectionPagePalette)
             .environment(\.playlistScrollDistance, model?.scrollDistance)
             .environment(\.immersiveCollectionDetailEnabled, environment.immersiveCollectionDetailEnabled)
             .environment(\.colorScheme, model?.scheme ?? environment.colorScheme)
@@ -679,6 +680,9 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             if structureChanged || globalAppearanceChanged || albumTitleChanged {
                 if model.header != nil && previousHeader { reconfigured.append(.header) }
                 if model.banner != nil && previousBanner { reconfigured.append(.banner) }
+            }
+            if globalAppearanceChanged && model.showsAddMusicRow && previousAddMusic == true {
+                reconfigured.append(.addMusic)
             }
             if !reloadsFooter, model.footer != nil, previousFooter,
                structureChanged || globalAppearanceChanged || albumTitleChanged || ids.isEmpty {
@@ -1798,11 +1802,18 @@ private struct NativeAlbumRowContent: View {
     var body: some View {
         HStack(spacing: 9) {
             AlbumSongPosition(song: song, foreground: secondary, favoriteColor: icon)
-            Text(song.title).font(.callout).foregroundStyle(.primary)
-                .lineLimit(textSize.isAccessibilitySize ? nil : 1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityAction { play() }
-                .accessibilityValue(song.isFavorite ? pageText("已喜爱") : "")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(song.title).font(.callout)
+                    .foregroundStyle(song.unavailabilityReason == nil ? Color.primary : secondary)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                if let reason = song.unavailabilityReason {
+                    Text(reason).font(.footnote).foregroundStyle(secondary)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityAction { play() }
+            .accessibilityValue(song.isFavorite ? pageText("已喜爱") : "")
             SongDownloadStatus(song: song, secondaryStyle: AnyShapeStyle(icon))
                 .foregroundStyle(icon)
                 .environment(\.detailDownloadInk, icon)

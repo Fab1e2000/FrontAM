@@ -243,6 +243,14 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     }
     required init?(coder: NSCoder) { nil }
 
+    isolated deinit {
+        displayLink?.invalidate()
+        displayLink = nil
+        cancelPendingTransformCommitObserver()
+        resumeTask?.cancel()
+        resumeTask = nil
+    }
+
     private func isInHiddenControlsZone(_ locationInTable: CGPoint) -> Bool {
         guard let input, visualHeight > 0, input.bottomOverlayHeight > 0 else { return false }
         let viewportY = locationInTable.y - contentOffset.y - Self.viewportOverscan
@@ -728,7 +736,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         if fadeGuide.superview == nil { addSubview(fadeGuide) }
     }
 
-    private var suppressedPreSeekActiveID: Int?
+    private var suppressedPreSeekActiveID: Int??
     private var pendingStartTransforms: [ObjectIdentifier: CGAffineTransform] = [:]
     private var fadePendingStartHeight: CGFloat?
     private var pendingTransformCommitObserver: CFRunLoopObserver?
@@ -1419,7 +1427,10 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
 
     private func startDisplayLink() {
         guard displayLink == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(handleDisplayLinkTick(_:)))
+        let link = CADisplayLink(
+            target: LyricsDisplayLinkTarget(owner: self),
+            selector: #selector(LyricsDisplayLinkTarget.step(_:))
+        )
         link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
@@ -1431,7 +1442,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         }
     }
 
-    @objc private func handleDisplayLinkTick(_ link: CADisplayLink) {
+    fileprivate func handleDisplayLinkTick(_ link: CADisplayLink) {
         if scrollMotion != nil {
             stepScroll(timestamp: link.timestamp)
         }
@@ -1568,8 +1579,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         let animates = wasActive && !input.reducesMotion && lastVisualSize != .zero
         if bounds.width > 0, bounds.height > 0 {
             let tappedID = renderedLines[index].id
-            suppressedPreSeekActiveID = (input.activeID != nil && input.activeID != tappedID)
-                ? input.activeID : nil
+            suppressedPreSeekActiveID = input.activeID != tappedID ? .some(input.activeID) : nil
             updateFade(animated: animates, interfaceHidden: false)
             align(to: index, cascade: animates, animated: animates,
                   spring: motion.lineChangeSpring, interfaceHidden: false,
@@ -1768,5 +1778,22 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         return super.point(inside: point, with: event)
             && point.y >= visualTop + input.topOverlayHeight
             && point.y <= visualTop + bottom
+    }
+}
+
+@MainActor
+private final class LyricsDisplayLinkTarget {
+    private weak var owner: NativeLyricsScrollView?
+
+    init(owner: NativeLyricsScrollView) {
+        self.owner = owner
+    }
+
+    @objc func step(_ displayLink: CADisplayLink) {
+        guard let owner else {
+            displayLink.invalidate()
+            return
+        }
+        owner.handleDisplayLinkTick(displayLink)
     }
 }

@@ -253,7 +253,7 @@ private struct SelectionMark: View {
         Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
             .font(.title2)
             .symbolRenderingMode(.palette)
-            .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.tertiary),
+            .foregroundStyle(isSelected ? AnyShapeStyle(Color(.systemBackground)) : AnyShapeStyle(.tertiary),
                              isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
             .frame(width: 30)
             .accessibilityLabel(isSelected ? pageText("已选择") : pageText("未选择"))

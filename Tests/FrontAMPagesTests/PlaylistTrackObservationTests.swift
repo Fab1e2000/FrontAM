@@ -487,6 +487,57 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertEqual(listInvalidations.withLock { $0 }, 0)
         XCTAssertEqual(rowInvalidations.withLock { $0 }, 8)
     }
+
+    @MainActor func testSongsListArtistSortOrdersAlphabeticallyAscending() {
+        let songs = [
+            ("b", "Song B", "Beta"),
+            ("n", "Song N", "123 Band"),
+            ("a", "Song A", "Alpha"),
+        ].map { id, title, artist in
+            LibrarySongItem(id: id, title: title, artist: artist, album: "Album", albumArtist: artist,
+                            trackNumber: 1, artwork: .missing, displaySource: .init())
+        }
+        let result = SongsListView.ProjectionInput(songs: songs, query: "", filter: .all, sort: .artist).calculate()
+        XCTAssertEqual(result.sections.map(\.letter), ["A", "B", "#"])
+        XCTAssertEqual(result.ordered.map(\.id), ["a", "b", "n"])
+    }
+
+    @MainActor func testPlaylistTracksControllerForwardsCollectionPagePaletteToArtworkHeaders() async throws {
+        struct PaletteProbe: View {
+            @Environment(\.collectionPagePalette) var palette
+            let onRead: (CollectionPagePalette?) -> Void
+            var body: some View {
+                Color.clear
+                    .frame(height: 44)
+                    .onChange(of: palette, initial: true) { _, value in onRead(value) }
+            }
+        }
+
+        let expected = CollectionPagePalette(background: UIColor(red: 0.85, green: 0.25, blue: 0.45, alpha: 1), isDark: true)
+        var observed: CollectionPagePalette?
+        let controller = PlaylistTracksController()
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 820))
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        var environment = EnvironmentValues()
+        environment.collectionPagePalette = expected
+        controller.update(
+            .init(songs: [], title: "Playlist",
+                  header: AnyView(PaletteProbe { observed = $0 }),
+                  showsAddMusicRow: false, pageColor: expected.background, scheme: .dark,
+                  rowStyle: .artwork, onPlaySong: { _, _ in }),
+            environment: environment
+        )
+        for _ in 0..<5 {
+            window.layoutIfNeeded()
+            controller.view.layoutIfNeeded()
+            if observed == expected { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(observed, expected)
+    }
 }
 
 @MainActor @Observable private final class SummaryPlaylistSource: FrontAMPlaylistSource {

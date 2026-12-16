@@ -536,7 +536,9 @@ public struct PlaylistsListView: View {
             ScrollView {
                 LibraryCollectionGrid(rowSpacing: 21) {
                     ForEach(entries) { entry in
-                        CollectionCardLink(item: shelfItem(entry), menuSections: entry.folder.map { folder in { _ in folderSections(folder) } }) {
+                        CollectionCardLink(item: shelfItem(entry),
+                                           menuSections: entry.folder.map { folder in { _ in folderSections(folder) } },
+                                           firstSectionIsRow: entry.folder == nil) {
                             AlbumCard(item: shelfItem(entry))
                         }
                     }

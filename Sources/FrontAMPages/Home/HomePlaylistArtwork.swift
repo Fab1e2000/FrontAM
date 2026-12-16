@@ -86,7 +86,10 @@ public struct HomePlaylistArtwork: View {
             }
         }
         .task(id: url) {
-            guard let url else { return }
+            guard let url else {
+                rendered = nil
+                return
+            }
             let pixels = FrontAMArtworkSize.pixelSize(HomeMetrics.heroWidth * displayScale)
             guard let image = await artworkLoader.provider.load(url, pixels: pixels), !Task.isCancelled else { return }
             guard let result = await HomePlaylistArtworkRenderer.shared.render(image, key: url.absoluteString, scale: displayScale, usesGradientBlur: usesGradientBlur),

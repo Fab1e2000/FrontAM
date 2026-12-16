@@ -343,7 +343,7 @@ struct LyricLineObserver: View {
             if let scrubbingTime = interaction.scrubbingProgress {
                 return lyrics.activeLine(at: scrubbingTime)
             }
-            if interaction.isAwaitingCommittedSeek {
+            if interaction.isAwaitingCommittedSeek(live: liveProgress) {
                 return lyrics.activeLine(at: interaction.displayProgress(live: liveProgress))
             }
         }

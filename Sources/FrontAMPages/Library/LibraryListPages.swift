@@ -293,7 +293,7 @@ public struct SongsListView: View {
         case .artist:
             return TitleSection.group(shown) { entry in
                 [entry.albumArtist, entry.album, String(format: "%04d", entry.discNumber), String(format: "%04d", entry.trackNumber)].joined(separator: "\u{1}")
-            }.reversed().map { GroupedIndices(letter: $0.letter, indices: $0.items.map(\.index)) }
+            }.map { GroupedIndices(letter: $0.letter, indices: $0.items.map(\.index)) }
         case .addedDate:
             return [GroupedIndices(letter: "", indices: shown.sorted { $0.addedOrder > $1.addedOrder }.map(\.index))]
         }
@@ -398,11 +398,14 @@ public struct AlbumsGridView: View {
     @State private var filter = LibraryFilter.all
     @State private var sort = AlbumSort.artist
     @State private var layout = LibraryLayout.grid
+    @State private var deletingAlbumRoute: LibraryRoute?
     @State private var projection = AsyncListProjection<ProjectionInput, [LibraryShelfItem]> { old, new in
         old == new && old.albums.elementsEqual(new.albums) { $0.$artwork === $1.$artwork }
     }
     @Environment(\.collectionMenuActions) private var collectionActions
     @Environment(\.openLibraryRoute) private var openLibraryRoute
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     private struct ProjectionInput: Equatable {
         let albums: [LibraryShelfItem]
@@ -492,6 +495,16 @@ public struct AlbumsGridView: View {
                 LibrarySortMenu(layout: $layout, sort: $sort, options: AlbumSort.options)
             }
         }
+        .nativeAlert(message: deletingAlbumRoute?.deletionMessage, isPresented: Binding(
+            get: { deletingAlbumRoute != nil },
+            set: { if !$0 { deletingAlbumRoute = nil } }
+        ), colorScheme: colorScheme, actions: [
+            NativeAlertAction(pageText("从资料库删除"), style: .destructive) {
+                guard let route = deletingAlbumRoute else { return }
+                withAnimation(reducesMotion ? nil : .default) { collectionActions.delete(route) }
+            },
+            NativeAlertAction(pageText("取消"), style: .cancel),
+        ])
     }
 
     private func playButtons(_ shown: [LibraryShelfItem]) -> some View {
@@ -514,12 +527,19 @@ public struct AlbumsGridView: View {
             }
         case .list:
             GenericCollectionList(items: shown,
-                menu: { item in collectionActions.sections(for: item, route: item.route ?? .album(item.id)).nativeMenu(firstSectionIsRow: true) },
+                menu: { item in
+                    var local = collectionActions
+                    local.requestDelete = { route in
+                        if collectionActions.usesHostDeletionConfirmation(route) { collectionActions.requestDelete(route) }
+                        else { deletingAlbumRoute = route }
+                    }
+                    return local.sections(for: item, route: item.route ?? .album(item.id)).nativeMenu(firstSectionIsRow: true)
+                },
                 open: { item, source in openLibraryRoute(item, sourceProvider: source) },
                 moveItem: nil, shelfItem: { $0 }, route: { $0.route ?? .album($0.id) },
                 header: shown.isEmpty ? nil : AnyView(playButtons(shown)
                     .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)),
-                wrapsAccessibilityText: true, bottomPadding: 24)
+                wrapsAccessibilityText: true, bottomPadding: 24, allowsDragging: false)
                 .ignoresSafeArea(.container, edges: .vertical)
         }
     }
@@ -571,6 +591,7 @@ public struct ArtistsListView: View {
     public var downloadedOnly = false
     @State private var filter: LibraryFilter
     @State private var query = ""
+    @Environment(\.dynamicTypeSize) private var textSize
 
     public var body: some View {
         let results = LibraryArtistEntry.visible(artists, filter: filter, query: query)
@@ -580,7 +601,7 @@ public struct ArtistsListView: View {
                     ArtistAvatar(source: artist.libraryAvatar, identity: artist.id)
                         .frame(width: DesignTokens.Artwork.rowCoverSize)
                         .modifier(ArtistFavoriteGutter(isFavorite: artist.isFavorite))
-                    Text(artist.name).lineLimit(1)
+                    Text(artist.name).lineLimit(textSize.isAccessibilitySize ? nil : 1)
                 }
                 .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + DesignTokens.Spacing.rowDividerInset }
             }

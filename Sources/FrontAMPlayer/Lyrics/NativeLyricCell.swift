@@ -213,8 +213,8 @@ private struct LyricsInterludeDots: View {
         let rowHeight = LyricsFontMetrics.boldLineHeight(size: max(fontSize, 1))
         let interaction = appearance.progressInteraction
         let scrubbingTime = interaction?.scrubbingProgress
-        let awaitingCommit = interaction?.isAwaitingCommittedSeek == true
         let anchor = appearance.timelineAnchor
+        let awaitingCommit = interaction?.isAwaitingCommittedSeek(live: anchor.elapsed()) == true
         let animatesLive = appearance.focused
             && appearance.isPageActive
             && appearance.interludeInterval != nil
