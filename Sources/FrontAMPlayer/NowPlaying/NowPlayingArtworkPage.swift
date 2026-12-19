@@ -2,7 +2,7 @@
 import SwiftUI
 
 struct NowPlayingArtworkPage: View {
-    static let pausedArtworkScale: CGFloat = 247.0 / 338.0
+    nonisolated static let pausedArtworkScale: CGFloat = 247.0 / 338.0
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(PlayerState.self) private var player

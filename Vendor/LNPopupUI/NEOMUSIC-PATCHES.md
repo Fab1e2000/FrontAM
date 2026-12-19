@@ -30,3 +30,7 @@ NeoMusic uses this public metadata path for Chinese mini-player announcements.
 Package-level target inlining: `Sources/LNPopupUI/LNPopupContentHostingController.swift`
 calls `layerBasedTransitionViewForPopupTransition` directly because `FrontAM`
 targets iOS 27.0+ (where the legacy `< iOS 26` view-based helper is obsoleted).
+`Sources/LNPopupUI/Private/LNPopupProxyViewController.swift` routes bar shine
+through `floatingBackgroundEffect` (`UIGlassEffect.shiny`) and omits the
+deprecated pre-iOS 26 safe-area bar extension property so iOS 27 builds compile
+without deprecation warnings.

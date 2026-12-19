@@ -63,6 +63,13 @@
 	
 	if(self)
 	{
+		self.layer.rasterizationScale = MAX(1, self.traitCollection.displayScale);
+		[self registerForTraitChanges:[UITraitCollection.systemTraitsAffectingColorAppearance arrayByAddingObject:UITraitDisplayScale.class]
+		                   withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *previous) {
+		    _LNPopupBackgroundShadowView *view = (_LNPopupBackgroundShadowView *)environment;
+		    view.layer.rasterizationScale = MAX(1, view.traitCollection.displayScale);
+		    [view _updateShadowColor];
+		}];
 		_maskLayer = [CAShapeLayer layer];
 		_maskLayer.fillRule = kCAFillRuleEvenOdd;
 		self.layer.mask = _maskLayer;
@@ -98,14 +105,6 @@
 {
 	self.layer.shadowColor = [(UIColor*)_shadow.shadowColor colorWithAlphaComponent:1.0].CGColor;
 	self.layer.shadowOpacity = CGColorGetAlpha([_shadow.shadowColor CGColor]);
-}
-
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
-{
-	[super traitCollectionDidChange:previousTraitCollection];
-	
-	self.layer.rasterizationScale = self.traitCollection.displayScale;
-	[self _updateShadowColor];
 }
 
 - (void)layoutSubviews

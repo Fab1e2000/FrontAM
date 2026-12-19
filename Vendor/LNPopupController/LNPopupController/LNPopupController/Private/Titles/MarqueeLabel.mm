@@ -764,7 +764,7 @@ CGPoint MLOffsetCGPoint(CGPoint point, CGFloat offset);
         // Create CAGradientLayer if needed
         gradientMask = [CAGradientLayer layer];
         gradientMask.shouldRasterize = YES;
-        gradientMask.rasterizationScale = [UIScreen mainScreen].scale;
+        gradientMask.rasterizationScale = MAX(1, self.traitCollection.displayScale);
         gradientMask.startPoint = CGPointMake(0.0f, 0.5f);
         gradientMask.endPoint = CGPointMake(1.0f, 0.5f);
     }
@@ -997,7 +997,7 @@ CGPoint MLOffsetCGPoint(CGPoint point, CGFloat offset);
 	
 	if(@available(iOS 15.0, *))
 	{
-		CGFloat max = UIScreen.mainScreen.maximumFramesPerSecond;
+		CGFloat max = (self.window.windowScene.screen.maximumFramesPerSecond ?: 60);
 		animation.preferredFrameRateRange = CAFrameRateRangeMake(max, max, max);
 	}
     

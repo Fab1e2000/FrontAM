@@ -485,6 +485,10 @@ public struct PlaylistsListView: View {
     }
 
     public func folderSections(_ folder: PlaylistFolder) -> LibraryMenuSections {
+        folderSections(folder, reduceMotion: UIAccessibility.isReduceMotionEnabled)
+    }
+
+    private func folderSections(_ folder: PlaylistFolder, reduceMotion: Bool) -> LibraryMenuSections {
         let targets = library.folders.filter { !library.isDescendant($0.id, of: folder.id) }
         let move: LibraryMenuItem
         if targets.isEmpty && folder.parentID == nil {
@@ -495,7 +499,7 @@ public struct PlaylistsListView: View {
             move = LibraryMenuItem(title: pageText("移到文件夹"), systemImage: "folder", children: options.map { option in
                 LibraryMenuItem(identity: option.id.map { "folder:" + $0 } ?? "playlist-root",
                                 title: option.name, systemImage: option.image, isSelected: option.id == folder.parentID) {
-                    withAnimation(reducesMotion ? nil : .default) { library.move(folderID: folder.id, to: option.id) }
+                    withAnimation(reduceMotion ? nil : .default) { library.move(folderID: folder.id, to: option.id) }
                 }
             })
         }
@@ -515,7 +519,7 @@ public struct PlaylistsListView: View {
             GenericCollectionList(
                 items: entries,
                 menu: { entry in
-                    if let folder = entry.folder { return folderSections(folder).nativeMenu(firstSectionIsRow: false) }
+                    if let folder = entry.folder { return folderSections(folder, reduceMotion: reducesMotion).nativeMenu(firstSectionIsRow: false) }
                     return collectionActions.sections(for: shelfItem(entry), route: route(for: entry)).nativeMenu(firstSectionIsRow: true)
                 },
                 open: { entry, source in
@@ -537,7 +541,7 @@ public struct PlaylistsListView: View {
                 LibraryCollectionGrid(rowSpacing: 21) {
                     ForEach(entries) { entry in
                         CollectionCardLink(item: shelfItem(entry),
-                                           menuSections: entry.folder.map { folder in { _ in folderSections(folder) } },
+                                           menuSections: entry.folder.map { folder in { _ in folderSections(folder, reduceMotion: reducesMotion) } },
                                            firstSectionIsRow: entry.folder == nil) {
                             AlbumCard(item: shelfItem(entry))
                         }

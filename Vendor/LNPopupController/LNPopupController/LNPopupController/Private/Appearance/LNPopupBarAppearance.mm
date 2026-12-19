@@ -253,7 +253,7 @@ static NSArray* __notifiedProperties = nil;
 		}
 		
 		CGFloat margin = MAX(margins.left, margins.right);
-		CGFloat screenRadius = MAX((screen ?: UIScreen.mainScreen)._ln_cornerRadius, margin + 20);
+		CGFloat screenRadius = MAX(screen._ln_cornerRadius, margin + 20);
 		return [UICornerConfiguration configurationWithUniformRadius:[UICornerRadius fixedRadius:screenRadius - margin]];
 	}
 	

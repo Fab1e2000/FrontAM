@@ -39,7 +39,7 @@ void _LNPopupResolveCloseButtonStyleAndPositioning(LNPopupCloseButtonStyle style
 		{
 			if([LNPopupBar isCatalystApp])
 			{
-				*resolvedStyle =  LNPopupCloseButtonStyleRound;
+				*resolvedStyle =  LNLegacyRoundButton;
 			}
 			else
 			{
@@ -50,7 +50,7 @@ void _LNPopupResolveCloseButtonStyleAndPositioning(LNPopupCloseButtonStyle style
 	
 	if(NSProcessInfo.processInfo.operatingSystemVersion.majorVersion < 26.0 && _LNPopupCloseButtonStyleIsGlass(style))
 	{
-		*resolvedStyle = LNPopupCloseButtonStyleRound;
+		*resolvedStyle = LNLegacyRoundButton;
 	}
 	
 	*resolvedPositioning = positioning;
@@ -68,7 +68,7 @@ void _LNPopupResolveCloseButtonStyleAndPositioning(LNPopupCloseButtonStyle style
 				case LNPopupCloseButtonStyleGrabber:
 					*resolvedPositioning = LNPopupCloseButtonPositioningCenter;
 					break;
-				case LNPopupCloseButtonStyleRound:
+				case LNLegacyRoundButton:
 				default:
 					*resolvedPositioning = LNPopupCloseButtonPositioningLeading;
 					break;
@@ -177,7 +177,7 @@ __attribute__((objc_direct_members))
 			[self _setupForGlassButton];
 		}
 	}
-	if(self.effectiveStyle == LNPopupCloseButtonStyleRound)
+	if(self.effectiveStyle == LNLegacyRoundButton)
 	{
 		[self _setupForCircularButton];
 	}
@@ -383,7 +383,7 @@ static CGFloat LNPopupCloseButtonGrabberWidth(void)
 
 - (void)_setHighlighted:(BOOL)highlighted animated:(BOOL)animated
 {
-	if(self.effectiveStyle == LNPopupCloseButtonStyleRound)
+	if(self.effectiveStyle == LNLegacyRoundButton)
 	{
 		dispatch_block_t alphaBlock = ^{
 			_highlightView.alpha = highlighted ? 1.0 : 0.0;
@@ -407,7 +407,7 @@ static CGFloat LNPopupCloseButtonGrabberWidth(void)
 {
 	[super layoutSubviews];
 	
-	if(self.effectiveStyle == LNPopupCloseButtonStyleRound)
+	if(self.effectiveStyle == LNLegacyRoundButton)
 	{
 		[self sendSubviewToBack:_effectView];
 		
@@ -415,7 +415,7 @@ static CGFloat LNPopupCloseButtonGrabberWidth(void)
 		
 		_effectView.frame = self.bounds;
 		CAShapeLayer *maskLayer = [[CAShapeLayer alloc] init];
-		maskLayer.rasterizationScale = [UIScreen mainScreen].nativeScale;
+		maskLayer.rasterizationScale = self.window.windowScene.screen.nativeScale ?: MAX(1, self.traitCollection.displayScale);
 		maskLayer.shouldRasterize = YES;
 		
 		CGPathRef path = CGPathCreateWithRoundedRect(self.bounds, minSideSize / 2, minSideSize / 2, NULL);
@@ -441,7 +441,7 @@ static CGFloat LNPopupCloseButtonGrabberWidth(void)
 		rv = CGSizeMake(44, 44);
 #endif
 	}
-	else if(self.effectiveStyle == LNPopupCloseButtonStyleRound)
+	else if(self.effectiveStyle == LNLegacyRoundButton)
 	{
 #if TARGET_OS_MACCATALYST
 		rv = CGSizeMake(30, 30);

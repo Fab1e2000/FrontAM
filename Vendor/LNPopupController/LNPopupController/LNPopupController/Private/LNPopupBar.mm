@@ -86,12 +86,6 @@ CGFloat _LNPopupBarHeightForPopupBar(LNPopupBar* popupBar)
 	
 	switch(popupBar.resolvedStyle)
 	{
-		case LNPopupBarStyleCompact:
-			rv = LNPopupBarHeightCompact + additionalHeight;
-			break;
-		case LNPopupBarStyleProminent:
-			rv = LNPopupBarHeightProminent + additionalHeight;
-			break;
 		case LNPopupBarStyleFloating:
 			if(popupBar.resolvedIsFloating && LNPopupBar.isCatalystApp && LNPopupEnvironmentHasGlass())
 			{
@@ -121,12 +115,10 @@ CGFloat _LNPopupBarHeightForPopupBar(LNPopupBar* popupBar)
 
 LNPopupBarStyle _LNPopupResolveBarStyleFromBarStyle(LNPopupBarStyle style, LNPopupBar* popupBar, BOOL* isFloating, BOOL* isCompact, BOOL* isCustom)
 {
-	//Support the legacy floating style value.
-	if(style == (LNPopupBarStyle)3)
-	{
-		style = LNPopupBarStyleFloating;
-	}
-	
+	// Normalize legacy compact, prominent and floating raw values at the boundary.
+	if(style == (LNPopupBarStyle)1) { style = LNPopupBarStyleFloatingCompact; }
+	if(style == (LNPopupBarStyle)2 || style == (LNPopupBarStyle)3) { style = LNPopupBarStyleFloating; }
+
 	if(style == LNPopupBarStyleCustom)
 	{
 		if(isFloating)
@@ -149,92 +141,15 @@ LNPopupBarStyle _LNPopupResolveBarStyleFromBarStyle(LNPopupBarStyle style, LNPop
 		*isCustom = NO;
 	}
 	
-	LNPopupBarStyle rv = style;
-	
-	if(LNPopupEnvironmentHasGlass())
+	if(style == LNPopupBarStyleDefault)
 	{
-		if(isFloating)
-		{
-			//iOS 26 with glass enabled is always floating.
-			*isFloating = YES;
-		}
-		
-		if(rv == LNPopupBarStyleDefault)
-		{
-			if(UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone || popupBar.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassCompact)
-			{
-				rv = LNPopupBarStyleFloatingCompact;
-			}
-			else
-			{
-				rv = LNPopupBarStyleFloating;
-			}
-		}
-		
-		switch(rv) {
-			case LNPopupBarStyleCompact:
-			case LNPopupBarStyleFloatingCompact:
-				if(isCompact)
-				{
-					*isCompact = YES;
-				}
-				return LNPopupBarStyleFloatingCompact;
-			case LNPopupBarStyleProminent:
-			case LNPopupBarStyleFloating:
-				if(isCompact)
-				{
-					*isCompact = NO;
-				}
-				return LNPopupBarStyleFloating;
-			default:
-				abort();
-		}
+		BOOL compact = UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone ||
+		               popupBar.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassCompact;
+		style = compact ? LNPopupBarStyleFloatingCompact : LNPopupBarStyleFloating;
 	}
-	
-	if(rv == LNPopupBarStyleDefault)
-	{
-		if(@available(iOS 17, *)) {
-			rv = LNPopupBarStyleFloating;
-		}
-		else
-		{
-			rv = LNPopupBarStyleProminent;
-		}
-	}
-	
-	BOOL isFlt;
-	switch(rv)
-	{
-		case LNPopupBarStyleFloating:
-		case LNPopupBarStyleFloatingCompact:
-			isFlt = YES;
-			break;
-		default:
-			isFlt = NO;
-			break;
-	}
-	if(isFloating)
-	{
-		*isFloating = isFlt;
-	}
-	
-	BOOL isCmp;
-	switch(rv)
-	{
-		case LNPopupBarStyleCompact:
-		case LNPopupBarStyleFloatingCompact:
-			isCmp = YES;
-			break;
-		default:
-			isCmp = NO;
-			break;
-	}
-	if(isCompact)
-	{
-		*isCompact = isCmp;
-	}
-	
-	return rv;
+	if(isFloating) { *isFloating = YES; }
+	if(isCompact) { *isCompact = style == LNPopupBarStyleFloatingCompact; }
+	return style;
 }
 
 __attribute__((objc_direct_members))
@@ -555,6 +470,13 @@ LNPopupBarProgressViewStyle _LNPopupResolveProgressViewStyleFromProgressViewStyl
 		
 		_wantsBackgroundCutout = YES;
 		
+		[self registerForTraitChanges:@[UITraitHorizontalSizeClass.class, UITraitVerticalSizeClass.class,
+		                                 UITraitPreferredContentSizeCategory.class, UITraitUserInterfaceStyle.class,
+		                                 UITraitDisplayScale.class, UITraitLegibilityWeight.class,
+		                                 UITraitLayoutDirection.class, UITraitAccessibilityContrast.class]
+		                   withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *previous) {
+			[(LNPopupBar *)environment _popupTraitsChangedFrom:previous];
+		}];
 		if(@available(iOS 17.0, *))
 		{
 			[self registerForTraitChanges:@[LNPopupBarEnvironmentTrait.class] withHandler:^(__kindof id<UITraitEnvironment>  _Nonnull traitEnvironment, UITraitCollection * _Nonnull previousCollection) {
@@ -630,9 +552,8 @@ LNPopupBarProgressViewStyle _LNPopupResolveProgressViewStyleFromProgressViewStyl
 	return NO;
 }
 
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
+- (void)_popupTraitsChangedFrom:(UITraitCollection *)previousTraitCollection
 {
-	[super traitCollectionDidChange:previousTraitCollection];
 	
 	[self _setNeedsTitleLayoutByRemovingLabels:NO];
 	
@@ -1166,10 +1087,10 @@ LNPopupBarProgressViewStyle _LNPopupResolveProgressViewStyleFromProgressViewStyl
 	[_contentView.contentView insertSubview:_imageView aboveSubview:_toolbar];
 	[_contentView.contentView insertSubview:_titlePagingController.view aboveSubview:_imageView];
 	
-	UIScreen* screen = self.window.screen ?: UIScreen.mainScreen;
+	CGFloat displayScale = MAX(1, self.traitCollection.displayScale);
 	if(!LNPopupEnvironmentHasGlass())
 	{
-		CGFloat h = 1 / screen.scale;
+		CGFloat h = 1 / displayScale;
 		_shadowView.frame = CGRectMake(0, 0, _backgroundView.bounds.size.width, h);
 		_bottomShadowView.frame = CGRectMake(0, _backgroundView.bounds.size.height - h, _backgroundView.bounds.size.width, h);
 	}
@@ -1178,7 +1099,7 @@ LNPopupBarProgressViewStyle _LNPopupResolveProgressViewStyleFromProgressViewStyl
 	
 	[self _layoutProgressView];
 	
-	CGFloat titleSpacing = 1 + (1 / MAX(1, screen.scale));
+	CGFloat titleSpacing = 1 + (1 / displayScale);
 	if(_resolvedIsCompact)
 	{
 		titleSpacing = 0;
@@ -1480,7 +1401,7 @@ static NSString* __ln_effectGroupingIdentifierKey = LNPopupHiddenString("groupNa
 		if(effect.ln_isGlass)
 		{
 			auto wrapper = [_LNPopupGlassWrapperEffect wrapperWithEffect:effect];
-			wrapper.disableForeground = self.activeAppearance.isFloatingBarShineEnabled;
+			wrapper.disableForeground = NO;
 			effect = wrapper;
 		}
 		
@@ -1532,15 +1453,8 @@ static NSString* __ln_effectGroupingIdentifierKey = LNPopupHiddenString("groupNa
 	
 	_toolbar.standardAppearance.buttonAppearance = self.activeAppearance.buttonAppearance ?: _toolbar.standardAppearance.buttonAppearance;
 	
-	if(@available(iOS 26.0, *))
-	{
-		_toolbar.standardAppearance.prominentButtonAppearance = self.activeAppearance.prominentButtonAppearance ?: _toolbar.standardAppearance.prominentButtonAppearance;
-	}
-	else
-	{
-		_toolbar.standardAppearance.doneButtonAppearance = self.activeAppearance.prominentButtonAppearance ?: _toolbar.standardAppearance.doneButtonAppearance;
-	}
-	
+	_toolbar.standardAppearance.prominentButtonAppearance = self.activeAppearance.prominentButtonAppearance ?: _toolbar.standardAppearance.prominentButtonAppearance;
+
 	if(!LNPopupEnvironmentHasGlass())
 	{
 		_shadowView.image = self.activeAppearance.shadowImage;
@@ -1559,10 +1473,6 @@ static NSString* __ln_effectGroupingIdentifierKey = LNPopupHiddenString("groupNa
 	
 	_imageView.shadow = self.activeAppearance.imageShadow;
 
-	if(@available(iOS 26.0, *))
-	{
-		_contentView.shiny = self.activeAppearance.isFloatingBarShineEnabled;
-	}
 	
 	[self.customBarViewController _activeAppearanceDidChange:self.activeAppearance];
 	
@@ -2118,20 +2028,10 @@ static Class systemBarButtonItemButtonClass = NSClassFromString(LNPopupHiddenStr
 			fontWeight = UIFontWeightSemibold;
 			textStyle = UIFontTextStyleHeadline;
 			break;
-		case LNPopupBarStyleProminent:
-			fontSize = 15;
-			fontWeight = UIFontWeightMedium;
-			textStyle = UIFontTextStyleBody;
-			break;
 		case LNPopupBarStyleFloatingCompact:
 			fontSize = 13;
 			fontWeight = UIFontWeightSemibold;
 			textStyle = UIFontTextStyleHeadline;
-			break;
-		case LNPopupBarStyleCompact:
-			fontSize = 13.5;
-			fontWeight = UIFontWeightMedium;
-			textStyle = UIFontTextStyleSubheadline;
 			break;
 		default:
 			break;
@@ -2171,13 +2071,7 @@ static Class systemBarButtonItemButtonClass = NSClassFromString(LNPopupHiddenStr
 			fontWeight = UIFontWeightRegular;
 			textStyle = UIFontTextStyleSubheadline;
 			break;
-		case LNPopupBarStyleProminent:
-			fontSize = 15;
-			fontWeight = UIFontWeightRegular;
-			textStyle = UIFontTextStyleBody;
-			break;
 		case LNPopupBarStyleFloatingCompact:
-		case LNPopupBarStyleCompact:
 			fontSize = 12;
 			fontWeight = UIFontWeightRegular;
 			textStyle = UIFontTextStyleSubheadline;
@@ -2333,13 +2227,6 @@ static CGSize LNMakeSizeWithAspectRatioInsideSize(CGSize aspectRatio, CGSize siz
 {
 	BOOL previouslyHidden = _imageView.hidden;
 	CGSize previousSize = _imageView.bounds.size;
-	
-	if(_resolvedStyle == LNPopupBarStyleCompact)
-	{
-		_imageView.hidden = YES;
-		
-		return;
-	}
 	
 	_imageView.image = _image;
 	_imageView.hidden = _image == nil && _swiftuiImageController == nil;

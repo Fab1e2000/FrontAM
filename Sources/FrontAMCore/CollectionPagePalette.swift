@@ -216,15 +216,22 @@ extension EnvironmentValues {
 }
 
 public struct CollectionCircleButtonStyle: ButtonStyle {
-    @Environment(\.collectionPagePalette) private var palette
+    private struct CircleButtonBody: View {
+        let configuration: Configuration
+        @Environment(\.collectionPagePalette) private var palette
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.primary)
+                .frame(width: 48, height: 48)
+                .background(palette?.controlFill ?? Color.primary.opacity(0.08), in: .circle)
+                .opacity(configuration.isPressed ? 0.7 : 1)
+        }
+    }
 
     public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 17, weight: .semibold))
-            .foregroundStyle(.primary)
-            .frame(width: 48, height: 48)
-            .background(palette?.controlFill ?? Color.primary.opacity(0.08), in: .circle)
-            .opacity(configuration.isPressed ? 0.7 : 1)
+        CircleButtonBody(configuration: configuration)
     }
 
     public init() {

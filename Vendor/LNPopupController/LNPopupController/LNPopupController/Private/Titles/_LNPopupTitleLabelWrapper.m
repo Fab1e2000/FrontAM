@@ -65,7 +65,7 @@
 		_start = _wrappedWidthConstraint.constant;
 		_target = bounds.size.width;
 		_displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(_tick)];
-		CGFloat max = UIScreen.mainScreen.maximumFramesPerSecond;
+		CGFloat max = (self.window.windowScene.screen.maximumFramesPerSecond ?: 60);
 		_step = 1 / (UIView.inheritedAnimationDuration * max * 0.5);
 		if(@available(iOS 15.0, *))
 		{

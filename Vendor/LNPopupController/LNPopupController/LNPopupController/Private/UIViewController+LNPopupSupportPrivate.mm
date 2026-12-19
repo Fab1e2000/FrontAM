@@ -277,12 +277,8 @@ UIRectEdge __ln_hideBarEdge = UIRectEdgeNone;
 
 - (BOOL)_ln_reallyShouldExtendPopupBarUnderSafeArea
 {
-	if(LNPopupEnvironmentHasGlass())
-	{
-		return NO;
-	}
-	
-	return !self._ln_popupController_nocreate.popupBar.resolvedIsFloating && self.shouldExtendPopupBarUnderSafeArea;
+	// iOS 27 always uses a floating bar.
+	return NO;
 }
 
 - (BOOL)_ln_shouldDisplayBottomShadowViewDuringTransition
@@ -1177,34 +1173,6 @@ void __LNViewControllerCopySystemSafeAreaGeometry(UIViewController* source, UIVi
 {
 	[self _ln_popup_viewDidLayoutSubviews];
 	
-	if(self.bottomDockingViewForPopupBar != nil && self.shouldExtendPopupBarUnderSafeArea)
-	{
-		self._ln_bottomBarExtension.frame = [self defaultFrameForBottomDockingView_internal];
-		
-		BOOL newValue = !self.isBottomDockingViewForPopupBarHidden;
-		if(self._ln_bottomBarExtension_nocreate.isHidden != newValue)
-		{
-			//Best effort to animate the extension.
-			if(newValue == YES)
-			{
-				[UIView animateWithDuration:0.2 delay:0.0 usingSpringWithDamping:500 initialSpringVelocity:0.0 options:0 animations:^{
-					self._ln_bottomBarExtension_nocreate.alpha = 0.0;
-				} completion:^(BOOL finished) {
-					self._ln_bottomBarExtension_nocreate.hidden = newValue;
-					self._ln_bottomBarExtension_nocreate.alpha = 1.0;
-				}];
-			}
-			else
-			{
-				self._ln_bottomBarExtension_nocreate.alpha = 0.0;
-				self._ln_bottomBarExtension_nocreate.hidden = newValue;
-				[UIView animateWithDuration:0.2 delay:0.0 usingSpringWithDamping:500 initialSpringVelocity:0.0 options:0 animations:^{
-					self._ln_bottomBarExtension_nocreate.alpha = 1.0;
-				} completion:nil];
-			}
-		}
-	}
-	
 	[self _ln_layoutPopupBarAndContent];
 }
 
@@ -1863,7 +1831,7 @@ static void* LNTabBarControllerWantsForcedAnimatedPopupBarLayout = &LNTabBarCont
 	CGRect defaultFrame = [self defaultFrameForBottomDockingView];
 	CGRect frame = self._ln_popupController_nocreate.popupBar.frame;
 	CGFloat offset = [self _ln_popupOffsetForPopupBar:self._ln_popupController_nocreate.popupBar];
-	frame.origin.y = defaultFrame.origin.y - frame.size.height - self.insetsForBottomDockingView.bottom + offset;
+	frame.origin.y = defaultFrame.origin.y - frame.size.height + offset;
 	self._ln_popupController_nocreate.popupBar.frame = frame;
 }
 

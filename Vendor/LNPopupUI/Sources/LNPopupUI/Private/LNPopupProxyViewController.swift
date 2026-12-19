@@ -258,7 +258,11 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 					appearance.marqueeScrollEnabled = barMarqueeScrollEnabled
 				}
 				if let popupBarShineEnabled = self.currentPopupState.environment.popupBarShineEnabled?.consume(self) {
-					appearance.isFloatingBarShineEnabled = popupBarShineEnabled
+					if popupBarShineEnabled {
+						appearance.floatingBackgroundEffect = UIGlassEffect.shiny
+					} else {
+						appearance.configureWithDefaultFloatingBackground()
+					}
 				}
 				if let hapticFeedbackEnabled = self.currentPopupState.environment.popupHapticFeedbackEnabled?.consume(self) {
 					target.allowPopupHapticFeedbackGeneration = hapticFeedbackEnabled
@@ -280,9 +284,6 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 				}
 				if #available(iOS 15.0, *), let popupBarSubtitleTextAttributes = self.currentPopupState.environment.popupBarSubtitleTextAttributes?.consume(self) as? AttributeContainer {
 					appearance.subtitleTextAttributes = popupBarSubtitleTextAttributes.swiftUIToUIKit
-				}
-				if let shouldExtendPopupBarUnderSafeArea = self.currentPopupState.environment.popupBarShouldExtendPopupBarUnderSafeArea?.consume(self) {
-					target.shouldExtendPopupBarUnderSafeArea = shouldExtendPopupBarUnderSafeArea
 				}
 				if let inheritsAppearanceFromDockingView = self.currentPopupState.environment.popupBarInheritsAppearanceFromDockingView?.consume(self) {
 					target.popupBar.inheritsAppearanceFromDockingView = inheritsAppearanceFromDockingView

@@ -52,6 +52,13 @@ static NSString* const AllowsBackdropGroupsKey = LNPopupHiddenString("allowsBack
 	
 	if(self)
 	{
+		self.layer.rasterizationScale = MAX(1, self.traitCollection.displayScale);
+		[self registerForTraitChanges:[UITraitCollection.systemTraitsAffectingColorAppearance arrayByAddingObject:UITraitDisplayScale.class]
+		                   withHandler:^(__kindof id<UITraitEnvironment> environment, UITraitCollection *previous) {
+		    _LNPopupTransitionView *view = (_LNPopupTransitionView *)environment;
+		    view.layer.rasterizationScale = MAX(1, view.traitCollection.displayScale);
+		    [view _updateShadowColor];
+		}];
 		if(sourceView != nil)
 		{
 			_sourceView = sourceView;
@@ -179,14 +186,6 @@ static NSString* const AllowsBackdropGroupsKey = LNPopupHiddenString("allowsBack
 {
 	self.layer.shadowColor = [(UIColor*)_shadow.shadowColor colorWithAlphaComponent:1.0].CGColor;
 	self.layer.shadowOpacity = CGColorGetAlpha([_shadow.shadowColor CGColor]);
-}
-
-- (void)traitCollectionDidChange:(UITraitCollection *)previousTraitCollection
-{
-	[super traitCollectionDidChange:previousTraitCollection];
-	
-	self.layer.rasterizationScale = self.traitCollection.displayScale;
-	[self _updateShadowColor];
 }
 
 - (CGAffineTransform)sourceViewTransform

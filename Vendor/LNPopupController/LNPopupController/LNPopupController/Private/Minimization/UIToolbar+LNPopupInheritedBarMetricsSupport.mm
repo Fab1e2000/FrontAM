@@ -41,7 +41,7 @@
 	{
 		if(@available(iOS 27.0, *))
 		{
-			if(hasBarEdge == NO && popupBar.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPhone && controller.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassCompact && UIInterfaceOrientationIsPortrait(popupBar.window.windowScene.interfaceOrientation))
+			if(hasBarEdge == NO && popupBar.traitCollection.userInterfaceIdiom == UIUserInterfaceIdiomPhone && controller.traitCollection.horizontalSizeClass == UIUserInterfaceSizeClassCompact && UIInterfaceOrientationIsPortrait(popupBar.window.windowScene.effectiveGeometry.interfaceOrientation))
 			{
 				barInsets = NSDirectionalEdgeInsetsMake(0, 8, 0, 8);
 			}

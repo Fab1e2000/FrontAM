@@ -34,8 +34,17 @@ public enum AccountPlaylistEdit {
     case order(original: [String], tracks: [LibrarySongItem])
 }
 
-public extension EnvironmentValues {
-    @Entry var playlistSignInPage: (@MainActor () -> AnyView)? = nil
+private struct PlaylistSignInDestination {
+    let build: @MainActor () -> AnyView
+}
+
+extension EnvironmentValues {
+    @Entry private var playlistSignInDestination: PlaylistSignInDestination?
+
+    public var playlistSignInPage: (@MainActor () -> AnyView)? {
+        get { playlistSignInDestination?.build }
+        set { playlistSignInDestination = newValue.map(PlaylistSignInDestination.init(build:)) }
+    }
 }
 
 extension FrontAMPlaylistSource {

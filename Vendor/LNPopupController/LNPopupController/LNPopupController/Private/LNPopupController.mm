@@ -300,10 +300,6 @@ __attribute__((objc_direct_members))
 {
 	CGRect defaultFrame = [_containerController _defaultFrameForBottomDockingViewForPopupBar:_popupBar];
 	UIEdgeInsets insets = UIEdgeInsetsZero;
-	if(!LNPopupEnvironmentHasGlass())
-	{
-		insets = [_containerController insetsForBottomDockingView];
-	}
 	CGFloat offset = [_containerController _ln_popupOffsetForPopupBar:_popupBar];
 	return CGRectMake(0, defaultFrame.origin.y - barHeight - insets.bottom + offset, _containerController.view.bounds.size.width, barHeight);
 }
@@ -421,14 +417,7 @@ __attribute__((objc_direct_members))
 	}
 	
 	_cachedDefaultFrame = [_containerController _defaultFrameForBottomDockingViewForPopupBar:_popupBar];
-	if(LNPopupEnvironmentHasGlass())
-	{
-		_cachedInsets = UIEdgeInsetsZero;
-	}
-	else
-	{
-		_cachedInsets = [_containerController insetsForBottomDockingView];
-	}
+	_cachedInsets = UIEdgeInsetsZero;
 	CGFloat offset = [_containerController _ln_popupOffsetForPopupBar:_popupBar];
 	_cachedInsets.bottom -= offset;
 	
@@ -1145,14 +1134,7 @@ __attribute__((objc_direct_members))
 		[self _transitionToState:_LNPopupPresentationStateTransitioning notifyDelegate:YES animated:NO triggeredByGesture:NO velocity:CGPointZero allowPopupBarAlphaModification:YES allowFeedbackGeneration:NO forceFeedbackGenerationAtStart:NO completion:nil];
 		
 		_cachedDefaultFrame = [_containerController _defaultFrameForBottomDockingViewForPopupBar:_popupBar];
-		if(LNPopupEnvironmentHasGlass())
-		{
-			_cachedInsets = UIEdgeInsetsZero;
-		}
-		else
-		{
-			_cachedInsets = [_containerController insetsForBottomDockingView];
-		}
+		_cachedInsets = UIEdgeInsetsZero;
 		_cachedOpenPopupFrame = [self _frameForOpenPopupBar];
 		
 		_dismissGestureStarted = YES;
@@ -2762,7 +2744,7 @@ static os_log_t __LNPopupFrameworkLogger(const char* category)
 	dispatch_once(&onceToken, ^{
 		if(@available(iOS 15.0, *))
 		{
-			if(UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone && UIScreen.mainScreen.maximumFramesPerSecond > 60 && [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CADisableMinimumFrameDurationOnPhone"] boolValue] == NO)
+			if(UIDevice.currentDevice.userInterfaceIdiom == UIUserInterfaceIdiomPhone && (_containerController.viewIfLoaded.window.windowScene.screen.maximumFramesPerSecond ?: 60) > 60 && [[NSBundle.mainBundle objectForInfoDictionaryKey:@"CADisableMinimumFrameDurationOnPhone"] boolValue] == NO)
 			{
 				os_log_t customLog = __LNPopupFrameworkLogger("ProMotion");
 				os_log_with_type(customLog, OS_LOG_TYPE_ERROR, "%{public}@: This device supports ProMotion, but %{public}s does not enable the full range of refresh rates by setting the “CADisableMinimumFrameDurationOnPhone” Info.plist key to “true”. See https://developer.apple.com/documentation/quartzcore/optimizing_promotion_refresh_rates_for_iphone_13_pro_and_ipad_pro", __LNPopupFrameworkName(), NSBundle.mainBundle.bundleURL.lastPathComponent.UTF8String);
@@ -2788,7 +2770,7 @@ static os_log_t __LNPopupFrameworkLogger(const char* category)
 #endif
 	
 	_displayLinkFor120Hz = [CADisplayLink displayLinkWithTarget:self selector:@selector(_120HzTick)];
-	CGFloat max = UIScreen.mainScreen.maximumFramesPerSecond;
+	CGFloat max = (_containerController.viewIfLoaded.window.windowScene.screen.maximumFramesPerSecond ?: 60);
 	if(@available(iOS 15.0, *))
 	{
 		_displayLinkFor120Hz.preferredFrameRateRange = CAFrameRateRangeMake(max, max, max);

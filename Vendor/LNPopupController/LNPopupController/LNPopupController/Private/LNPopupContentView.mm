@@ -165,7 +165,7 @@
 			_popupCloseButton.pointerStyleProvider = ^ UIPointerStyle* (UIButton *button, UIPointerEffect *proposedEffect, UIPointerShape *proposedShape) {
 				LNPopupCloseButtonStyle resolvedStyle = weakSelf.effectivePopupCloseButtonStyle;
 				
-				if(resolvedStyle == LNPopupCloseButtonStyleRound || _LNPopupCloseButtonStyleIsGlass(resolvedStyle))
+				if(resolvedStyle == LNLegacyRoundButton || _LNPopupCloseButtonStyleIsGlass(resolvedStyle))
 				{
 					CGRect frame = CGRectInset(weakSelf.popupCloseButton.frame, 5, 5);
 					

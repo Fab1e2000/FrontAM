@@ -155,7 +155,7 @@ static CGGradientRef _LNGradientCreateWithEaseFunction(EASE_FUNC func, UIColor* 
 		if(_displayLink == nil)
 		{
 			_displayLink = [CADisplayLink displayLinkWithTarget:self selector:@selector(_animationTick:)];
-			CGFloat max = UIScreen.mainScreen.maximumFramesPerSecond;
+			CGFloat max = (self.window.windowScene.screen.maximumFramesPerSecond ?: 60);
 			if(@available(iOS 15.0, *))
 			{
 				_displayLink.preferredFrameRateRange = CAFrameRateRangeMake(max, max, max);

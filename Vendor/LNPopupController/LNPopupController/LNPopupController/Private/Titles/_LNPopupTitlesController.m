@@ -269,10 +269,6 @@ BOOL _LNEnableBarTitleLayoutDebug(void)
 #endif
 					_titleLabel.textColor = _popupBar._titleColor;
 					_titleLabel.font = _popupBar._titleFont;
-					if(_popupBar.resolvedStyle == LNPopupBarStyleCompact)
-					{
-						_titleLabel.textAlignment = NSTextAlignmentCenter;
-					}
 					
 //					[_titlesView addArrangedSubview:_titleLabel];
 					[self.titlesView addArrangedSubview:[_LNPopupTitleLabelWrapper wrapperForLabel:_titleLabel]];
@@ -310,10 +306,6 @@ BOOL _LNEnableBarTitleLayoutDebug(void)
 #endif
 					_subtitleLabel.textColor = _popupBar._subtitleColor;
 					_subtitleLabel.font = _popupBar._subtitleFont;
-					if(_popupBar.resolvedStyle == LNPopupBarStyleCompact)
-					{
-						_subtitleLabel.textAlignment = NSTextAlignmentCenter;
-					}
 					
 //					[_titlesView addArrangedSubview:_subtitleLabel];
 					[self.titlesView addArrangedSubview:[_LNPopupTitleLabelWrapper wrapperForLabel:_subtitleLabel]];

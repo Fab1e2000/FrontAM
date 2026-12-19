@@ -11,6 +11,9 @@
 
 CF_EXTERN_C_BEGIN
 
+// Preserve the original round button for clients passing its legacy raw value.
+static const LNPopupCloseButtonStyle LNLegacyRoundButton = (LNPopupCloseButtonStyle)0x10000;
+
 extern BOOL _LNPopupCloseButtonStyleIsGlass(LNPopupCloseButtonStyle style);
 extern void _LNPopupResolveCloseButtonStyleAndPositioning(LNPopupCloseButtonStyle style, LNPopupCloseButtonPositioning positioning, LNPopupCloseButtonStyle* resolvedStyle, LNPopupCloseButtonPositioning* resolvedPositioning);
 
