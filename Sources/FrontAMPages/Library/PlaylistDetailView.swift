@@ -21,6 +21,7 @@ public struct PlaylistDetailView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     public let playlistID: String
+    @Environment(\.musicAppName) private var musicAppName
     @Environment(\.isHotChartDetail) private var isHotChart
     @Environment(\.featuredPlaylistDetailStyle) private var featuredStyle
     private var hasFeaturedHeader: Bool { isHotChart || featuredByline != nil || featuredStyle != nil }
@@ -345,7 +346,7 @@ public struct PlaylistDetailView: View {
             if !awaitingDetail || hasFeaturedHeader {
                 ToolbarItemGroup(placement: .topBarTrailing) {
                     if hasFeaturedHeader {
-                        ShareLink(item: ([playlist.title, featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? "NeoMusic"] + tracks.map { "\($0.title) — \($0.artist)" }).joined(separator: "\n")) {
+                        ShareLink(item: ([playlist.title, featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? musicAppName] + tracks.map { "\($0.title) — \($0.artist)" }).joined(separator: "\n")) {
                             Label(pageText("共享"), systemImage: "square.and.arrow.up").foregroundStyle(palette.iconColor)
                         }
                     } else {
@@ -437,7 +438,7 @@ public struct PlaylistDetailView: View {
                 if hasFeaturedHeader || chrome?.isRoot != true {
                     Text(isHotChart ? HomeQuickAction.hotSongs.title : playlist.title).font(.title2.bold()).multilineTextAlignment(.center).accessibilityAddTraits(.isHeader)
                 }
-                Text(featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? (isHotChart ? "NeoMusic" : pageText("我"))).font(.title3).padding(.top, 4)
+                Text(featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? (isHotChart ? musicAppName : pageText("我"))).font(.title3).padding(.top, 4)
                 if let featuredStyle {
                     if let caption = featuredStyle.updateCaption {
                         Text(caption)

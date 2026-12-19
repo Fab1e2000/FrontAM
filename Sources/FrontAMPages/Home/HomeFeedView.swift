@@ -192,6 +192,7 @@ public struct HomeQuickActionCardLabel: View {
     public let state: HomeQuickActionState
     public let sources: LibraryArtworkSources
     public let sourceID: String
+    @Environment(\.musicAppName) private var musicAppName
     @Environment(\.scenePhase) private var scenePhase
     @State private var coverVisible = false
     @State private var hasVisibleArtwork = false
@@ -255,7 +256,7 @@ public struct HomeQuickActionCardLabel: View {
             }
             .overlay(alignment: .topTrailing) {
                 if animated {
-                    Text(verbatim: "NeoMusic")
+                    Text(verbatim: musicAppName)
                         .font(.system(size: 15, weight: .heavy)).tracking(-0.5)
                         .scaleEffect(x: 1.2, y: 1, anchor: .trailing)
                         .foregroundStyle(.white)

@@ -1,3 +1,11 @@
+import Foundation
+import SwiftUI
+
+public extension EnvironmentValues {
+    /// Host name for animated cover wordmarks and playlist attribution.
+    @Entry var musicAppName: String = ProcessInfo.processInfo.processName
+}
+
 /// Source-compatible names for the primary FrontAMPages entry points.
 public typealias FrontAMLibraryHomeView = LibraryHomeView
 public typealias FrontAMHomeFeedView = HomeFeedView

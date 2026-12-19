@@ -62,10 +62,13 @@ def allowed_imports(relative: Path) -> set[str]:
     if relative.is_relative_to(FRONTAM_NAVIGATION):
         return {"Foundation", "SwiftUI", "UIKit", "FrontAMCore"}
     if relative.is_relative_to(FRONTAM_PAGES):
-        return {
+        imports = {
             "Foundation", "SwiftUI", "UIKit", "Observation", "CoreImage", "CoreGraphics",
             "PhotosUI", "UniformTypeIdentifiers", "FrontAMCore", "FrontAMNavigation",
         }
+        if relative == FRONTAM_PAGES / "Home/HomeRibbonBackdrop.swift":
+            imports |= {"Metal", "MetalKit"}
+        return imports
     if relative.is_relative_to(FRONTAM_UMBRELLA):
         return {"FrontAMCore", "FrontAMPlayer", "FrontAMPopup", "FrontAMNavigation", "FrontAMPages"}
     return set()
@@ -78,8 +81,12 @@ def check_source(relative: Path, text: str) -> list[str]:
     in_showcase = relative.is_relative_to(SHOWCASE)
     package_imports = allowed_imports(relative) if in_package else set()
 
-    if relative.suffix == ".metal" and not in_player:
-        errors.append("player shaders belong in FrontAMPlayer")
+    shader = relative.suffix == ".metal" and (in_player or relative in {
+        FRONTAM_PAGES / "Resources/HomeSilk.metal",
+        FRONTAM_PAGES / "Resources/RoamingFan.metal",
+    })
+    if relative.suffix == ".metal" and not shader:
+        errors.append("unexpected shader outside FrontAMPlayer and approved home effects")
 
     if relative.suffix == ".swift":
         for module in SWIFT_IMPORT.findall(text):
@@ -98,7 +105,7 @@ def check_source(relative: Path, text: str) -> list[str]:
             errors.append("FrontAM source must belong to a declared module")
         if relative.suffix != ".swift":
             native_headers = {module for module in package_imports if not module.startswith("FrontAM")} - {"LNPopupUI"}
-            if in_player and relative.suffix == ".metal":
+            if shader:
                 native_headers.add("metal_stdlib")
             for header in C_IMPORT.findall(text):
                 if header.split("/", 1)[0].split(".", 1)[0] not in native_headers:
