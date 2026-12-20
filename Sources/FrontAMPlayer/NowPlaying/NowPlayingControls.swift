@@ -124,13 +124,15 @@ struct NowPlayingProgressControl: View {
     private var referenceLayout: some View {
         GeometryReader { proxy in
             let timeOffset: CGFloat = 10.5 * (layout.hasSeparateControls ? 1 : layout.verticalScale)
+            let sliderWidth = layout.hasSeparateControls ? proxy.size.width : layout.width(338)
+            let labelsWidth = layout.hasSeparateControls ? proxy.size.width : layout.width(337.5)
             ZStack {
             progressSlider(allowsSpatialExpansion: true)
-            .frame(width: layout.width(338))
+            .frame(width: sliderWidth)
             .position(x: proxy.size.width / 2, y: 26 - timeOffset)
 
             timeLabels(allowsSpatialExpansion: true)
-            .frame(width: layout.width(337.5), height: timeLineHeight)
+            .frame(width: labelsWidth, height: timeLineHeight)
             .overlay { progressStatus(allowsSpatialExpansion: true) }
             .position(x: proxy.size.width / 2, y: 26 + timeOffset + (timeLineHeight - 18) / 2)
             }
@@ -821,7 +823,9 @@ struct NowPlayingPadTransportControls: View {
                 player.cycleRepeatMode()
             }
         }
-        .frame(height: 64)
+        .frame(maxWidth: 380)
+        .frame(maxWidth: .infinity)
+        .frame(height: 56)
     }
 
     private func modeButton(
@@ -833,26 +837,27 @@ struct NowPlayingPadTransportControls: View {
         Button(action: action) {
             Group {
                 if isSelected {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(.white.opacity(NowPlayingVisualHierarchy.bottomButtonSelectedFillOpacity))
-                            .frame(width: 34, height: 34)
-                        Image(systemName: systemImage)
-                            .font(.system(size: 15, weight: .semibold))
-                            .blendMode(.destinationOut)
-                    }
-                    .compositingGroup()
-                    .blendMode(.plusLighter)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 16, weight: .semibold))
+                        .nowPlayingPrimary()
                 } else {
                     Image(systemName: systemImage)
                         .font(.system(size: 16, weight: .semibold))
                         .nowPlayingPlusLighter(NowPlayingVisualHierarchy.bottomButtonUnselectedOpacity)
                 }
             }
-            .frame(width: 40, height: 40)
+            .contentTransition(.symbolEffect(.replace.downUp.wholeSymbol))
+            .frame(width: 44, height: 40)
             .contentShape(.rect)
+            .animation(accessibilityReduceMotion ? nil : .easeOut(duration: 0.15), value: isSelected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(
+            NowPlayingTransportButtonStyle(
+                reducesMotion: accessibilityReduceMotion,
+                springsBack: true,
+                diameter: 42
+            )
+        )
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }

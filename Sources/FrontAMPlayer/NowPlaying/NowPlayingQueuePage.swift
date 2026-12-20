@@ -12,6 +12,7 @@ struct NowPlayingQueuePage: View {
     let header: NowPlayingQueueSongHeader
     var showsSongHeader = true
     var landscapeHeaderHeight: CGFloat = 0
+    var usesCompactPadHeader = false
     let onImportLyrics: (() -> Void)?
     let onScroll: (CGFloat) -> Void
     var headerOffset: QueueHeaderOffset?
@@ -29,6 +30,7 @@ struct NowPlayingQueuePage: View {
             subtitle: player.automaticContinuationDescription,
             songHeader: header,
             showsSongHeader: showsSongHeader,
+            usesCompactPadHeader: usesCompactPadHeader,
             onImportLyrics: onImportLyrics,
             headerHeight: layout.hasSeparateControls ? landscapeHeaderHeight : Self.songHeaderHeight,
             horizontalInset: layout.hasSeparateControls ? 0 : 32,
@@ -182,6 +184,85 @@ struct NowPlayingQueueModeControls: View {
         }
     }
 
+}
+
+struct NowPlayingPadQueueModeControls: View {
+    @Environment(PlayerState.self) private var player
+
+    var body: some View {
+        HStack(spacing: 10) {
+            pillButton(
+                systemImage: "infinity",
+                isSelected: player.isAutomaticContinuationEnabled && player.canAutomaticallyContinue,
+                isEnabled: player.canAutomaticallyContinue,
+                accessibilityLabel: player.isAutomaticContinuationEnabled ? "关闭心动模式" : "心动模式",
+                action: player.toggleAutomaticContinuation
+            )
+
+            pillButton(
+                systemImage: "circle.lefthalf.filled.righthalf.striped.horizontal",
+                isSelected: player.isCrossfadeEnabled,
+                isEnabled: true,
+                accessibilityLabel: "三秒交叉淡化",
+                action: player.toggleCrossfade
+            )
+        }
+    }
+
+    private func pillButton(
+        systemImage: String,
+        isSelected: Bool,
+        isEnabled: Bool,
+        accessibilityLabel: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Group {
+                if isSelected {
+                    ZStack {
+                        Capsule()
+                            .fill(.white.opacity(NowPlayingVisualHierarchy.bottomButtonSelectedFillOpacity))
+                        modeIcon(systemImage: systemImage)
+                            .blendMode(.destinationOut)
+                    }
+                    .compositingGroup()
+                    .blendMode(.plusLighter)
+                } else {
+                    modeIcon(systemImage: systemImage)
+                        .nowPlayingPlusLighter(0.75)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background {
+                            Capsule()
+                                .fill(.white.opacity(0.12))
+                                .blendMode(.plusLighter)
+                        }
+                }
+            }
+            .contentTransition(.symbolEffect(.replace.downUp.wholeSymbol))
+            .font(.system(size: 16, weight: .semibold))
+            .frame(width: 54, height: 32)
+            .opacity(isEnabled ? 1 : 0.25)
+            .frame(height: 44)
+            .contentShape(.capsule)
+        }
+        .padding(.vertical, -6)
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func modeIcon(systemImage: String) -> some View {
+        if systemImage == "circle.lefthalf.filled.righthalf.striped.horizontal" {
+            HStack(spacing: -7) {
+                Circle().stroke(lineWidth: 2.5)
+                Circle().fill()
+            }.frame(width: 22, height: 13)
+        } else {
+            Image(systemName: systemImage)
+        }
+    }
 }
 
 struct NowPlayingQueueRow: View {

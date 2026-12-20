@@ -24,6 +24,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
     var subtitle: String = "接下来播放的歌曲"
     var songHeader: NowPlayingQueueSongHeader
     var showsSongHeader = true
+    var usesCompactPadHeader = false
     var onImportLyrics: (() -> Void)? = nil
     let headerHeight: CGFloat
     let horizontalInset: CGFloat
@@ -702,7 +703,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 }
             }
             var refreshed = false
-            if (previousList?.subtitle != list.subtitle || insetChanged || previousList?.player !== list.player),
+            if (previousList?.subtitle != list.subtitle || previousList?.usesCompactPadHeader != list.usesCompactPadHeader || insetChanged || previousList?.player !== list.player),
                let header = collectionView?.queueHeader {
                 configureHeader(header)
                 refreshed = true
@@ -1003,28 +1004,52 @@ struct NowPlayingQueueList: UIViewRepresentable {
         private func configureHeader(_ header: UICollectionViewListCell) {
             guard let latest else { return }
             header.backgroundConfiguration = .clear()
-            header.contentConfiguration = UIHostingConfiguration {
-                let modes = NowPlayingQueueModeControls()
-                    .padding(.vertical, 3)
-                    .frame(height: NowPlayingQueueList.modeControlsHeight)
-                let heading = VStack(alignment: .leading, spacing: 0) {
-                    Text("继续播放")
-                        .font(.headline.bold())
-                        .nowPlayingPrimary()
-                        .accessibilityAddTraits(.isHeader)
-                    NowPlayingVibrantLabel(text: latest.subtitle, fontSize: 13)
+            if latest.usesCompactPadHeader {
+                header.contentConfiguration = UIHostingConfiguration {
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("继续播放")
+                                .font(.headline.bold())
+                                .nowPlayingPrimary()
+                                .accessibilityAddTraits(.isHeader)
+                            if !latest.subtitle.isEmpty {
+                                NowPlayingVibrantLabel(text: latest.subtitle, fontSize: 13)
+                            }
+                        }
+                        Spacer(minLength: 12)
+                        NowPlayingPadQueueModeControls()
+                    }
+                    .environment(latest.player)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                VStack(alignment: .leading, spacing: 8) {
-                    modes
-                    heading
+                .margins(.horizontal, latest.horizontalInset)
+                .margins(.top, 0)
+                .margins(.bottom, 10)
+                .minSize(height: 0)
+            } else {
+                header.contentConfiguration = UIHostingConfiguration {
+                    let modes = NowPlayingQueueModeControls()
+                        .padding(.vertical, 3)
+                        .frame(height: NowPlayingQueueList.modeControlsHeight)
+                    let heading = VStack(alignment: .leading, spacing: 0) {
+                        Text("继续播放")
+                            .font(.headline.bold())
+                            .nowPlayingPrimary()
+                            .accessibilityAddTraits(.isHeader)
+                        NowPlayingVibrantLabel(text: latest.subtitle, fontSize: 13)
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        modes
+                        heading
+                    }
+                    .environment(latest.player)
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .environment(latest.player)
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .margins(.horizontal, latest.horizontalInset)
+                .margins(.top, 0)
+                .margins(.bottom, 12)
+                .minSize(height: 0)
             }
-            .margins(.horizontal, latest.horizontalInset)
-            .margins(.top, 0)
-            .margins(.bottom, 12)
-            .minSize(height: 0)
         }
 
         private func configureHistoryHeader(_ header: UICollectionViewListCell) {

@@ -77,20 +77,26 @@ struct NowPlayingVolumeControl: View {
         let spatialAnimation: Animation? = accessibilityReduceMotion
             ? nil
             : (isPressed ? NowPlayingProgressFeedbackSpec.pressSpring : NowPlayingProgressFeedbackSpec.releaseSpring)
-        let trackWidth = layout.width(279)
 
         GeometryReader { proxy in
+            let leadingIconX: CGFloat = layout.hasSeparateControls ? 4 : layout.x(38.25)
+            let trailingIconX: CGFloat = layout.hasSeparateControls ? max(40, proxy.size.width - 9) : layout.x(358.5)
+            let trackStart: CGFloat = 8 + 14
+            let trackEnd: CGFloat = max(trackStart + 40, proxy.size.width - 18 - 14)
+            let trackWidth: CGFloat = layout.hasSeparateControls ? (trackEnd - trackStart) : layout.width(279)
+            let trackCenterX: CGFloat = layout.hasSeparateControls ? (trackStart + trackEnd) / 2 : layout.x(196.5)
+
             ZStack {
                 ZStack {
                     ZStack {
                         Image(systemName: "speaker.fill")
                             .resizable().scaledToFit()
                             .frame(width: 8, height: 13)
-                            .position(x: layout.x(38.25), y: 21)
+                            .position(x: leadingIconX, y: 21)
                         Image(systemName: "speaker.wave.3.fill")
                             .resizable().scaledToFit()
                             .frame(width: 18, height: 14)
-                            .position(x: layout.x(358.5), y: 21)
+                            .position(x: trailingIconX, y: 21)
                     }
                     .nowPlayingPlusLighter(
                         isPressed ? NowPlayingVisualHierarchy.volumeIconActiveOpacity : NowPlayingVisualHierarchy.volumeIconOpacity
@@ -113,7 +119,7 @@ struct NowPlayingVolumeControl: View {
                         filledOpacity: NowPlayingVisualHierarchy.volumeFilledOpacity,
                         filledActiveOpacity: NowPlayingVisualHierarchy.volumeFilledActiveOpacity
                     )
-                    .position(x: layout.x(196.5), y: 21)
+                    .position(x: trackCenterX, y: 21)
                 }
                 .animation(
                     NowPlayingInterfaceTransition.controlOpacityAnimation(
@@ -126,7 +132,7 @@ struct NowPlayingVolumeControl: View {
 
                 SystemVolumeSlider(volumeState: volumeState)
                     .frame(width: trackWidth, height: 43)
-                    .position(x: layout.x(196.5), y: 21)
+                    .position(x: trackCenterX, y: 21)
                     .accessibilityLabel(playerText("系统音量"))
             }
         }

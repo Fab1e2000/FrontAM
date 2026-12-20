@@ -238,12 +238,12 @@ struct NowPlayingPadStage {
 
     func artworkSide(isSplit: Bool) -> CGFloat {
         if isSplit {
-            return min(size.height * 0.44, size.width * 0.34, 400)
+            return min(size.height * 0.50, size.width * 0.37, 460)
         }
         if !allowsSplit {
-            return min(size.width - 144, size.height * 0.44, 520)
+            return min(size.width - max(112, size.width * 0.15), size.height * 0.59, 860)
         }
-        return min(size.height * 0.46, size.width * 0.42, 430)
+        return min(size.height * 0.51, size.width * 0.44, 460)
     }
 
     func playerColumnWidth(isSplit: Bool) -> CGFloat {
@@ -251,20 +251,28 @@ struct NowPlayingPadStage {
     }
 
     var portraitContentWidth: CGFloat {
-        min(560, size.width - 112)
+        playerColumnWidth(isSplit: false)
     }
 
     var columnSpacing: CGFloat {
-        min(72, max(48, size.width * 0.055))
+        min(64, max(44, size.width * 0.05))
     }
 
     var horizontalMargin: CGFloat {
-        min(64, max(40, size.width * 0.048))
+        min(56, max(36, size.width * 0.045))
     }
 
     func sidePanelWidth() -> CGFloat {
         let left = playerColumnWidth(isSplit: true)
-        return min(620, max(380, size.width - left - columnSpacing - horizontalMargin * 2))
+        return min(660, max(380, size.width - left - columnSpacing - horizontalMargin * 2))
+    }
+
+    var splitTotalWidth: CGFloat {
+        playerColumnWidth(isSplit: true) + columnSpacing + sidePanelWidth()
+    }
+
+    func immersiveLeftBleedWidth(leadingSafeArea: CGFloat) -> CGFloat {
+        max(0, leadingSafeArea) + horizontalMargin + playerColumnWidth(isSplit: true) + columnSpacing * 0.85
     }
 }
 

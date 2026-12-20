@@ -41,7 +41,8 @@ struct NowPlayingPortraitArtwork: View {
             }
         }
         .modifier(ImmersiveBottomFadeMask(strength: bottomFadeStrength, enabled: appliesBottomFadeMask))
-        .modifier(ImmersiveHorizontalFadeMask(fade: horizontalFade))
+        .modifier(ImmersiveHorizontalFadeMask(leadingFraction: horizontalFade.leadingFraction,
+                                              trailingFraction: horizontalFade.trailingFraction))
         .geometryGroup()
         .shadow(
             color: .black.opacity(shadowOpacity),
@@ -71,26 +72,31 @@ struct NowPlayingPortraitArtwork: View {
 
 }
 
-private struct ImmersiveHorizontalFadeMask: ViewModifier {
-    let fade: NowPlayingLandscapeArtworkLayout.HorizontalFade
+nonisolated private struct ImmersiveHorizontalFadeMask: ViewModifier, Animatable {
+    var leadingFraction: Double
+    var trailingFraction: Double
+
+    var animatableData: AnimatablePair<Double, Double> {
+        get { AnimatablePair(leadingFraction, trailingFraction) }
+        set {
+            leadingFraction = newValue.first
+            trailingFraction = newValue.second
+        }
+    }
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if fade.isActive {
-            let leading = Float(min(max(fade.leadingFraction, 0), 0.45))
-            let trailing = Float(min(max(fade.trailingFraction, 0), 0.45))
-            content.visualEffect { effect, proxy in
-                effect.colorEffect(
-                    PlayerResources.shaders.immersiveHorizontalFade(
-                        .float(Float(proxy.size.width)),
-                        .float(leading),
-                        .float(trailing)
-                    ),
-                    isEnabled: proxy.size.width > 0.5
-                )
-            }
-        } else {
-            content
+        let leading = Float(min(max(leadingFraction, 0), 0.45))
+        let trailing = Float(min(max(trailingFraction, 0), 0.45))
+        content.visualEffect { effect, proxy in
+            effect.colorEffect(
+                PlayerResources.shaders.immersiveHorizontalFade(
+                    .float(Float(proxy.size.width)),
+                    .float(leading),
+                    .float(trailing)
+                ),
+                isEnabled: (leading > 0.0005 || trailing > 0.0005) && proxy.size.width > 0.5
+            )
         }
     }
 }

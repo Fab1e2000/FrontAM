@@ -9,6 +9,7 @@ struct NowPlayingPagePresentation: ViewModifier {
     var change: NowPlayingPageChange? = nil
     var animates = true
     var clipsAboveControls = true
+    var usesVerticalSlide = true
 
     static func scaleAnchor(top: CGFloat, height: CGFloat) -> UnitPoint {
         guard height > 0, height.isFinite, top.isFinite else { return .center }
@@ -21,9 +22,13 @@ struct NowPlayingPagePresentation: ViewModifier {
         let direct = change.map {
             NowPlayingPageTransition.isDirectLyricsQueueTransition(from: $0.source, to: $0.destination)
         } ?? false
-        let hiddenScale: CGFloat = selection == .artwork && change == nil ? 0.95 : 0.9
+        let hiddenScale: CGFloat = usesVerticalSlide
+            ? (selection == .artwork && change == nil ? 0.95 : 0.9)
+            : 0.97
         let spatialAnimation: Animation? = if !animates {
             nil
+        } else if !usesVerticalSlide {
+            .smooth(duration: 0.28)
         } else if direct {
             isVisible
                 ? .interpolatingSpring(mass: 1, stiffness: 447, damping: 42.13).delay(0.069)
@@ -35,6 +40,8 @@ struct NowPlayingPagePresentation: ViewModifier {
         }
         let opacityAnimation: Animation? = if !animates {
             nil
+        } else if !usesVerticalSlide {
+            isVisible ? .easeInOut(duration: 0.22) : .easeInOut(duration: 0.16)
         } else if isVisible {
             direct ? .easeInOut(duration: 0.205).delay(0.055)
                 : (page == .queue ? .easeInOut(duration: 0.301).delay(0.105)
@@ -46,15 +53,18 @@ struct NowPlayingPagePresentation: ViewModifier {
         }
         GeometryReader { proxy in
             let topExtension = page == .queue ? NowPlayingSongHeader.lift : 0
-            let anchor = Self.scaleAnchor(top: layout.pageY(319.3) + topExtension, height: proxy.size.height)
+            let anchor = usesVerticalSlide
+                ? Self.scaleAnchor(top: layout.pageY(319.3) + topExtension, height: proxy.size.height)
+                : .center
+            let yOffset: CGFloat = (usesVerticalSlide && selection == .artwork) ? 470 * layout.verticalScale : 0
             Color.clear
                 .frame(width: proxy.size.width,
                        height: clipsAboveControls ? layout.visiblePageHeight(proxy.size.height, topExtension: topExtension) : proxy.size.height)
                 .overlay(alignment: .top) {
                     content
                         .scaleEffect(isVisible ? 1 : hiddenScale, anchor: anchor)
-                        .offset(y: selection == .artwork ? 470 * layout.verticalScale : 0)
-                        .animation(spatialAnimation, value: selection)
+                        .offset(y: yOffset)
+                        .animation(spatialAnimation, value: usesVerticalSlide ? selection : (isVisible ? page : .artwork))
                         .opacity(isVisible ? 1 : 0)
                         .animation(opacityAnimation, value: isVisible)
                         .frame(width: proxy.size.width, height: proxy.size.height)

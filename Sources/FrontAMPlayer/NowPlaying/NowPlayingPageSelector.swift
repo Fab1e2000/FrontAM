@@ -106,25 +106,29 @@ struct NowPlayingPadBottomBar: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
 
     let page: NowPlayingPage
-    let isSplit: Bool
+    let usesCornerLayout: Bool
     let columnWidth: CGFloat
-    let horizontalMargin: CGFloat
+    let splitTotalWidth: CGFloat
     let onPageTap: (NowPlayingPage) -> Void
     let hasLyrics: Bool
 
     var body: some View {
         Group {
-            if isSplit {
+            if usesCornerLayout {
                 HStack(spacing: 20) {
                     ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity)
                         .frame(width: 44, height: 44)
+                        .padding(.leading, -10)
                     Spacer(minLength: 24)
-                    padPageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
-                        .disabled(!hasLyrics && page != .lyrics)
-                        .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
-                    padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
+                    HStack(spacing: 20) {
+                        padPageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
+                            .disabled(!hasLyrics && page != .lyrics)
+                            .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
+                        padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
+                    }
+                    .padding(.trailing, -6)
                 }
-                .padding(.horizontal, horizontalMargin)
+                .frame(width: splitTotalWidth)
             } else {
                 HStack {
                     padPageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
@@ -136,7 +140,7 @@ struct NowPlayingPadBottomBar: View {
                     Spacer()
                     padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
                 }
-                .frame(width: columnWidth)
+                .frame(width: min(columnWidth, 300))
             }
         }
         .frame(height: 48)
@@ -187,7 +191,14 @@ struct NowPlayingPadBottomBar: View {
             .contentShape(.circle)
             .animation(accessibilityReduceMotion ? nil : .easeOut(duration: 0.1), value: isSelected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(
+            NowPlayingTransportButtonStyle(
+                reducesMotion: accessibilityReduceMotion,
+                springsBack: true,
+                diameter: 44,
+                showsHighlight: !isSelected
+            )
+        )
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
