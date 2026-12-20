@@ -19,6 +19,7 @@ private struct RootArtworkName: ViewModifier {
 
 public struct PlaylistDetailView: View {
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     public let playlistID: String
     @Environment(\.musicAppName) private var musicAppName
@@ -26,7 +27,8 @@ public struct PlaylistDetailView: View {
     @Environment(\.featuredPlaylistDetailStyle) private var featuredStyle
     private var hasFeaturedHeader: Bool { isHotChart || featuredByline != nil || featuredStyle != nil }
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
-    private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader }
+    private var usesSplitHeader: Bool { sizeClass == .regular && !textSize.isAccessibilitySize && !hasFeaturedHeader }
+    private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && !usesSplitHeader }
     @Environment(\.dailyRecommendationByline) private var featuredByline
     private var isDailyRecommendation: Bool { featuredByline != nil && !isHotChart && featuredStyle == nil }
     private var artistsBackground: Color {
@@ -376,7 +378,98 @@ public struct PlaylistDetailView: View {
         }
     }
 
-    private func header(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
+    @ViewBuilder private func header(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
+        if usesSplitHeader {
+            splitPlaylistHeader(playlist, tracks: tracks)
+        } else {
+            stackedPlaylistHeader(playlist, tracks: tracks)
+        }
+    }
+
+    private func splitPlaylistHeader(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
+        HStack(alignment: .bottom, spacing: 28) {
+            LibraryArtworkSurface(content: Group {
+                if matchingPreview?.usesPlaceholderCover == true {
+                    Rectangle().fill(.white.opacity(0.14))
+                        .overlay { Image(systemName: "music.note.list").font(.system(size: 48)).foregroundStyle(.white.opacity(0.8)) }
+                        .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+                } else if let externalArtwork {
+                    externalArtwork.clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+                } else {
+                    detailArtwork(playlist)
+                }
+            }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
+                .frame(width: 240, height: 240)
+                .detailCoverShadow(on: pageBackground, coverSize: externalArtwork == nil ? coverSize : nil)
+                .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
+            VStack(alignment: .leading, spacing: 0) {
+                Text(playlist.title)
+                    .font(.title.bold())
+                    .multilineTextAlignment(.leading)
+                    .accessibilityAddTraits(.isHeader)
+                Text(playlist.subtitle ?? pageText("我"))
+                    .font(.title3)
+                    .padding(.top, 4)
+                if externalActions == nil, let updatedAt = playlist.updatedAt {
+                    Text("更新于 \(updatedAt, format: .relative(presentation: .named))")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.secondaryColor)
+                        .padding(.top, 6)
+                }
+                Spacer(minLength: 18)
+                if !tracks.isEmpty || library.canCollectPreview(playlist) {
+                    HStack(spacing: 14) {
+                        Button {
+                            guard !self.tracks.isEmpty else { return }
+                            pendingPlayback = nil
+                            collectionActions.play(route, false)
+                        } label: {
+                            HStack(spacing: 5) {
+                                Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold))
+                                Text(pageText("播放"))
+                            }
+                            .font(.headline)
+                            .foregroundStyle(palette.playForeground)
+                            .frame(width: 150, height: 48)
+                            .background(Color.primary, in: .capsule)
+                            .contentShape(.capsule)
+                        }
+                        .buttonStyle(PlainButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
+                        .disabled(tracks.isEmpty)
+                        Button {
+                            guard !self.tracks.isEmpty else { return }
+                            pendingPlayback = nil
+                            collectionActions.play(route, true)
+                        } label: {
+                            Label(pageText("随机播放"), systemImage: "shuffle").labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
+                        .disabled(tracks.isEmpty)
+                        if library.canCollectPreview(playlist) {
+                            Button {
+                                externalActions?.collect?()
+                            } label: {
+                                Image(systemName: "plus")
+                            }
+                            .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareSuccess() })
+                            .accessibilityLabel(pageText("收藏歌单"))
+                        } else {
+                            CollectionDownloadButton(route: route, songs: tracks).foregroundStyle(.primary)
+                        }
+                    }
+                    if !library.canCollectPreview(playlist) {
+                        CollectionDownloadSummary(route: route)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 240, alignment: .bottomLeading)
+        }
+        .padding(.horizontal, 8)
+        .padding(.top, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func stackedPlaylistHeader(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
         VStack(spacing: 0) {
             if let featuredStyle {
                 if let ribbonAction = featuredStyle.featuredRibbonAction {

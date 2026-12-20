@@ -15,6 +15,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @Environment(PlayerLyricsSource.self) private var library
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
+    @Environment(\.nowPlayingPageRequest) private var pageRequest
     @State private var page: NowPlayingPage
     @State private var pageChange: NowPlayingPageChange?
     @State private var showsLyricsControls = true
@@ -83,15 +84,21 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     var body: some View {
         let lyricsLoadKey = lyricsLoadKey
         GeometryReader { geometry in
+            let padStage = NowPlayingPadStage(size: geometry.size)
             let columns = NowPlayingColumns(size: geometry.size)
-            let layout = columns.map { ReferenceNowPlayingLayout(columnWidth: $0.contentWidth, height: geometry.size.height) }
-                ?? ReferenceNowPlayingLayout(contentSize: geometry.size)
+            let isPadPortrait = padStage == nil && columns == nil && geometry.size.width >= 600
+            let portraitSize = geometry.size.width > 520
+                ? CGSize(width: min(geometry.size.width, 480), height: geometry.size.height)
+                : geometry.size
+            let layout = padStage.map { ReferenceNowPlayingLayout(columnWidth: $0.playerColumnWidth(isSplit: $0.allowsSplit && page != .artwork), height: geometry.size.height) }
+                ?? columns.map { ReferenceNowPlayingLayout(columnWidth: $0.contentWidth, height: geometry.size.height) }
+                ?? ReferenceNowPlayingLayout(contentSize: portraitSize)
             ZStack {
                 PlaybackLinkedBackdrop(
                     onFrameChange: { geometryState.backdropFrame = $0 }
                 )
                 if let song = player.currentTrack {
-                    playerContent(for: song, layout: layout, columns: columns,
+                    playerContent(for: song, layout: layout, padStage: padStage, columns: columns,
                                     lyricsBottomExtension: geometry.safeAreaInsets.bottom + 3,
                                     screenTop: -geometry.safeAreaInsets.top - NowPlayingDismissalHandleLayout.height,
                                     leadingSafeArea: geometry.safeAreaInsets.leading,
@@ -102,7 +109,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             }
             .background {
                 LyricsControlsAutoHideObserver(
-                    onLyricsPage: page == .lyrics && lyricsAvailability == .available,
+                    onLyricsPage: padStage == nil && page == .lyrics && lyricsAvailability == .available,
                     controlsVisible: showsLyricsControls,
                     active: visualsActive,
                     voiceOver: accessibilityVoiceOverEnabled,
@@ -114,6 +121,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             }
             .compositingGroup()
             .environment(\.nowPlayingLayout, layout)
+            .environment(\.immersiveCollectionDetailEnabled, (padStage == nil && !isPadPortrait) ? immersiveEnabled : false)
             .environment(\.nowPlayingControlsOverflow, textSize.isAccessibilitySize && !layout.hasSeparateControls
                          ? max(0, controlsHeight - NowPlayingBottomControls.overlayHeight) : 0)
         }
@@ -145,6 +153,20 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .onChange(of: page) { _, _ in
             showsLyricsControls = true
             lyricsControlTouchCount = 0
+        }
+        .onChange(of: pageRequest) { _, request in
+            guard let request else { return }
+            if isActive {
+                if request.page == .lyrics && !lyricsAvailability.canOpenPage {
+                    page = .lyrics
+                    showsLyricsControls = true
+                } else {
+                    selectPage(request.page)
+                }
+            } else {
+                page = request.page
+                showsLyricsControls = true
+            }
         }
         .onChange(of: player.currentTrack?.id) { _, _ in
             lyricsControlTouchCount = 0
@@ -191,13 +213,156 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         if let onDismiss { onDismiss() } else { dismiss() }
     }
 
+    private func padPlayerContent(for song: PlayerTrack, stage: NowPlayingPadStage, layout: ReferenceNowPlayingLayout) -> some View {
+        let isSplit = stage.allowsSplit && page != .artwork
+        let isPortraitSubpage = !stage.allowsSplit && page != .artwork
+        let columnWidth = isPortraitSubpage ? stage.portraitContentWidth : stage.playerColumnWidth(isSplit: isSplit)
+        let artworkSide = stage.artworkSide(isSplit: isSplit)
+        let sideWidth = stage.sidePanelWidth()
+        let columnLayout = ReferenceNowPlayingLayout(columnWidth: columnWidth, height: stage.size.height)
+
+        return VStack(spacing: 0) {
+            if isPortraitSubpage {
+                VStack(spacing: 0) {
+                    HStack(spacing: 14) {
+                        Button {
+                            selectPage(.artwork)
+                        } label: {
+                            NowPlayingPortraitArtwork(
+                                song: song,
+                                isArtworkPage: false,
+                                decodeSize: CGSize(width: 48, height: 48),
+                                cornerRadius: 8,
+                                fillsFrame: false,
+                                showsShadow: false
+                            )
+                            .frame(width: 48, height: 48)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(playerText("返回封面"))
+
+                        NowPlayingTrackSwipe(song: song) { track, active in
+                            NowPlayingMarqueeText(text: track.title, isActive: active)
+                                .font(.headline.weight(.bold))
+                        } artist: { track, interactive in
+                            NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 20, fontSize: 15)
+                        }
+
+                        NowPlayingSongActions(track: song, onImportLyrics: importLyricsAction(for: song))
+                            .fixedSize()
+                    }
+                    .padding(.top, 44)
+                    .padding(.bottom, 12)
+
+                    ZStack {
+                        residentQueuePage(for: song, wide: true, collapseDistance: 0)
+                        residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: 0)
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .padding(.bottom, 12)
+
+                    NowPlayingProgressControl(song: song)
+                        .padding(.bottom, 10)
+
+                    NowPlayingPadTransportControls()
+                        .padding(.bottom, 10)
+
+                    NowPlayingVolumeControl(isInterfaceHidden: false)
+                        .frame(height: 44)
+                        .padding(.bottom, 8)
+                }
+                .frame(width: columnWidth)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .environment(\.nowPlayingLayout, columnLayout)
+            } else {
+                HStack(alignment: .center, spacing: isSplit ? stage.columnSpacing : 0) {
+                    VStack(spacing: 0) {
+                        NowPlayingPortraitArtwork(
+                            song: song,
+                            isArtworkPage: true,
+                            decodeSize: nil,
+                            cornerRadius: 14,
+                            fillsFrame: false,
+                            showsShadow: true
+                        )
+                        .frame(width: artworkSide, height: artworkSide)
+                        .scaleEffect(player.isPlaying ? 1 : 0.92)
+                        .animation(animatesPageChanges ? .spring(duration: 0.42, bounce: 0.18) : nil, value: player.isPlaying)
+                        .modifier(artworkTransition)
+                        .environment(\.playerArtworkTransitionTargetVisible, true)
+                        .padding(.bottom, 22)
+
+                        HStack(spacing: 12) {
+                            NowPlayingTrackSwipe(song: song) { track, active in
+                                NowPlayingMarqueeText(text: track.title, isActive: active)
+                                    .font(.title3.weight(.bold))
+                            } artist: { track, interactive in
+                                NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 22, fontSize: 17)
+                            }
+                            NowPlayingSongActions(track: song, onImportLyrics: importLyricsAction(for: song))
+                                .fixedSize()
+                        }
+                        .padding(.bottom, 16)
+
+                        NowPlayingProgressControl(song: song)
+                            .padding(.bottom, 12)
+
+                        NowPlayingPadTransportControls()
+                            .padding(.bottom, 12)
+
+                        NowPlayingVolumeControl(isInterfaceHidden: false)
+                            .frame(height: 44)
+                    }
+                    .frame(width: columnWidth)
+                    .environment(\.nowPlayingLayout, columnLayout)
+
+                    if isSplit {
+                        ZStack {
+                            residentQueuePage(for: song, wide: true, collapseDistance: 0)
+                                .padding(.top, 36)
+                                .padding(.bottom, 16)
+                            residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: 24)
+                                .padding(.top, 28)
+                                .padding(.bottom, 16)
+                        }
+                        .frame(width: sideWidth)
+                        .frame(maxHeight: .infinity)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    }
+                }
+                .padding(.horizontal, isSplit ? stage.horizontalMargin : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+
+            NowPlayingPadBottomBar(
+                page: page,
+                isSplit: isSplit,
+                columnWidth: columnWidth,
+                horizontalMargin: stage.horizontalMargin,
+                onPageTap: { selectPage(page == $0 ? .artwork : $0) },
+                hasLyrics: lyricsAvailability.canOpenPage
+            )
+            .padding(.bottom, 22)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(animatesPageChanges ? .spring(duration: 0.42, bounce: 0.08) : nil, value: isSplit)
+        .overlay(alignment: .top) {
+            dismissalHandle(layout: layout)
+                .padding(.top, 11)
+        }
+        .ignoresSafeArea(.container, edges: .bottom)
+    }
+
     @ViewBuilder
-    private func playerContent(for song: PlayerTrack, layout: ReferenceNowPlayingLayout, columns: NowPlayingColumns?,
+    private func playerContent(for song: PlayerTrack, layout: ReferenceNowPlayingLayout, padStage: NowPlayingPadStage?, columns: NowPlayingColumns?,
                                lyricsBottomExtension: CGFloat, screenTop: CGFloat,
                                leadingSafeArea: CGFloat, topSafeArea: CGFloat) -> some View {
         let controlsLayout = columns.map { ReferenceNowPlayingLayout(columnWidth: $0.controlsWidth, height: layout.contentSize.height) }
             ?? layout
-        if let columns {
+        if let padStage {
+            padPlayerContent(for: song, stage: padStage, layout: layout)
+        } else if let columns {
             GeometryReader { proxy in
                 let height = proxy.size.height
                 let artworkLayout = NowPlayingLandscapeArtworkLayout.resolve(
@@ -315,6 +480,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             .overlay(alignment: .top) { dismissalHandle(layout: layout) }
             .padding(.horizontal, portraitHorizontalPadding)
             .safeAreaPadding(.bottom, 3)
+            .frame(maxWidth: layout.contentSize.width)
         }
     }
 

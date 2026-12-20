@@ -36,6 +36,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     }
 
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveCollectionDetailEnabled
@@ -43,10 +44,30 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     @State private var artwork: UIImage?
     @State private var artworkTrackID: String?
     @State private var interactionDelegate = PlayerPopupInteractionDelegate()
+    @State private var barMetrics = PopupBarLayoutMetrics()
     @State private var volumeHUDRefreshID = 0
+    @State private var pageRequest: NowPlayingPageRequest?
+    @State private var nextPageRequestID = 0
 
     private var displayedTrack: PlayerTrack? { isSuppressed ? nil : player.currentTrack }
     private var isBarActive: Bool { displayedTrack != nil && !isPresented && scenePhase == .active }
+    private var isPadRegular: Bool {
+        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+    }
+    private var layoutMode: MiniPlayerLayoutMode {
+        guard isPadRegular else { return .phoneCompact }
+        if barMetrics.barWidth > 0 && barMetrics.barWidth < 560 {
+            return .padNarrow
+        }
+        return .padWide
+    }
+
+    private func openNowPlaying(page: NowPlayingPage) {
+        guard displayedTrack != nil else { return }
+        nextPageRequestID &+= 1
+        pageRequest = NowPlayingPageRequest(id: nextPageRequestID, page: page)
+        isPresented = true
+    }
 
     public func body(content: Content) -> some View {
         content
@@ -67,17 +88,20 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
                 }, onClose: onClose) {
                     PlayerPopupContent(track: displayedTrack, barImage: barImage,
                                        barColorScheme: barColorScheme ?? colorScheme,
+                                       layoutMode: layoutMode,
                                        isActive: isPresented,
                                        isBarActive: isBarActive,
                                        interactionDelegate: interactionDelegate,
-                                       onContentActivityChange: onContentActivityChange) {
+                                       onContentActivityChange: onContentActivityChange,
+                                       openPage: openNowPlaying(page:)) {
                         expandedContent(isPresented) { isPresented = false }
                     }
                         .environment(\.playerVolumeHUDRefreshID, volumeHUDRefreshID)
                         .environment(\.immersiveCollectionDetailEnabled, immersiveCollectionDetailEnabled)
+                        .environment(\.nowPlayingPageRequest, pageRequest)
                 }
             }
-            .popupBarStyle(.floatingCompact)
+            .popupBarStyle(isPadRegular ? .floating : .floatingCompact)
             .popupContentViewCustomizer { view in
                 view.overrideUserInterfaceStyle = .dark
                 view.isTranslucent = false
@@ -87,6 +111,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
             .popupInteractionStyle(displayedTrack == nil ? .none : .automatic)
             .popupBarCustomizer { bar in
                 interactionDelegate.popupBar = bar
+                barMetrics.attach(to: bar)
                 let empty = displayedTrack == nil
                 bar.popupOpenGestureRecognizer.isEnabled = !empty
                 bar.barHighlightGestureRecognizer.isEnabled = !empty
@@ -154,20 +179,59 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     }
 }
 
+private enum MiniPlayerLayoutMode: Equatable {
+    case phoneCompact
+    case padNarrow
+    case padWide
+
+    var isPadBar: Bool { self != .phoneCompact }
+}
+
+@MainActor @Observable private final class PopupBarLayoutMetrics {
+    var barWidth: CGFloat = 0
+    @ObservationIgnored private weak var observedBar: LNPopupBar?
+    @ObservationIgnored private var boundsObservation: NSKeyValueObservation?
+
+    func attach(to bar: LNPopupBar) {
+        if observedBar !== bar {
+            boundsObservation?.invalidate()
+            observedBar = bar
+            boundsObservation = bar.observe(\.bounds, options: [.initial, .new]) { [weak self] bar, _ in
+                let width = bar.bounds.width
+                MainActor.assumeIsolated {
+                    guard let self, abs(self.barWidth - width) > 0.5 else { return }
+                    self.barWidth = width
+                }
+            }
+        } else {
+            let width = bar.bounds.width
+            if abs(barWidth - width) > 0.5 {
+                barWidth = width
+            }
+        }
+    }
+
+    deinit {
+        boundsObservation?.invalidate()
+    }
+}
+
 private struct PlayerPopupContent<ExpandedContent: View>: View {
     let track: PlayerTrack?
     let barImage: PopupItemViewImage
     let barColorScheme: ColorScheme
+    let layoutMode: MiniPlayerLayoutMode
     let isActive: Bool
     let isBarActive: Bool
     let interactionDelegate: PlayerPopupInteractionDelegate
     let onContentActivityChange: ((Bool, PlayerTrack) -> Void)?
+    let openPage: (NowPlayingPage) -> Void
     @ViewBuilder let expandedContent: () -> ExpandedContent
     @Environment(PlayerState.self) private var player
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
-        Group {
+        let base = Group {
             if let track {
                 expandedContent()
                     .onChange(of: isActive, initial: true) { _, active in
@@ -179,37 +243,79 @@ private struct PlayerPopupContent<ExpandedContent: View>: View {
         }
         .popupStatusBarStyle(.lightContent)
         .environment(\.playerTrackSwipeGestureRole, interactionDelegate.trackSwipeRole(for:))
-        .popupItem {
-            PopupItem(id: track?.id, image: barImage,
-                      accessibilityLabel: [track?.title ?? popupText("未在播放"), track?.artists ?? "", popupText("迷你播放器")]
-                        .filter { !$0.isEmpty }.joined(separator: "，"),
-                      accessibilityHint: track == nil ? "" : popupText("打开正在播放"), title: {
-                Group {
-                    if let track {
-                        MiniPlayerTitle(fallbackTrack: track, isActive: isBarActive)
-                            .environment(player)
-                            .environment(\.playerTrackSwipeGestureRole, interactionDelegate.trackSwipeRole(for:))
-                    } else {
-                        Text(popupText("未在播放"))
-                            .font(.footnote.weight(.medium))
-                            .lineLimit(textSize.isAccessibilitySize ? 2 : nil)
-                            .minimumScaleFactor(textSize.isAccessibilitySize ? 0.75 : 1)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.leading, 8)
-                    }
-                }
-                .environment(\.colorScheme, barColorScheme)
-                .accessibilityIdentifier("mini.trackTitle")
-            }, buttons: {
-                if track != nil || !textSize.isAccessibilitySize {
+
+        if layoutMode.isPadBar {
+            base.popupItem {
+                PopupItem(id: track?.id, image: barImage,
+                          accessibilityLabel: accessibilityLabel,
+                          accessibilityHint: accessibilityHint, title: {
+                    titleContent
+                }, leadingButtons: {
                     ToolbarItem(placement: .popupBar) {
-                        MiniPlayerControlsObserver(hasTrack: track != nil)
-                            .environment(player)
-                            .environment(\.colorScheme, barColorScheme)
+                        PadMiniPlayerLeadingControls(
+                            hasTrack: track != nil,
+                            showsModeToggles: layoutMode == .padWide
+                        )
+                        .environment(player)
+                        .environment(\.colorScheme, barColorScheme)
                     }
-                }
-            })
+                }, trailingButtons: {
+                    ToolbarItem(placement: .popupBar) {
+                        PadMiniPlayerTrailingControls(
+                            track: track,
+                            showsPageShortcuts: layoutMode == .padWide,
+                            openPage: openPage
+                        )
+                        .environment(player)
+                        .environment(\.colorScheme, barColorScheme)
+                    }
+                })
+            }
+        } else {
+            base.popupItem {
+                PopupItem(id: track?.id, image: barImage,
+                          accessibilityLabel: accessibilityLabel,
+                          accessibilityHint: accessibilityHint, title: {
+                    titleContent
+                }, buttons: {
+                    if track != nil || !textSize.isAccessibilitySize {
+                        ToolbarItem(placement: .popupBar) {
+                            MiniPlayerControlsObserver(hasTrack: track != nil)
+                                .environment(player)
+                                .environment(\.colorScheme, barColorScheme)
+                        }
+                    }
+                })
+            }
         }
+    }
+
+    private var accessibilityLabel: String {
+        [track?.title ?? popupText("未在播放"), track?.artists ?? "", popupText("迷你播放器")]
+            .filter { !$0.isEmpty }.joined(separator: "，")
+    }
+
+    private var accessibilityHint: String {
+        track == nil ? "" : popupText("打开正在播放")
+    }
+
+    private var titleContent: some View {
+        Group {
+            if let track {
+                MiniPlayerTitle(fallbackTrack: track, isActive: isBarActive, isPadBar: layoutMode.isPadBar)
+                    .environment(player)
+                    .environment(\.playerTrackSwipeGestureRole, interactionDelegate.trackSwipeRole(for:))
+            } else {
+                Text(popupText("未在播放"))
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(textSize.isAccessibilitySize ? 2 : nil)
+                    .minimumScaleFactor(textSize.isAccessibilitySize ? 0.75 : 1)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, layoutMode.isPadBar ? 0 : 8)
+            }
+        }
+        .environment(\.colorScheme, barColorScheme)
+        .accessibilityIdentifier("mini.trackTitle")
     }
 }
 
@@ -265,33 +371,175 @@ private struct MiniPlayerControlsObserver: View {
 private struct MiniPlayerTitle: View {
     let fallbackTrack: PlayerTrack
     let isActive: Bool
+    var isPadBar = false
     @Environment(PlayerState.self) private var player
     @Environment(\.popupBarPlacement) private var placement
     @ScaledMetric(relativeTo: .footnote) private var titleSize = 13.0
     @ScaledMetric(relativeTo: .caption) private var artistSize = 12.0
+    @ScaledMetric(relativeTo: .footnote) private var padTitleSize = 14.0
+    @ScaledMetric(relativeTo: .caption) private var padArtistSize = 12.5
     @ScaledMetric(relativeTo: .footnote) private var compactHeight = 18.0
     @ScaledMetric(relativeTo: .footnote) private var regularHeight = 36.0
+    @ScaledMetric(relativeTo: .footnote) private var padHeight = 38.0
 
     var body: some View {
-        let compact = placement == .inline
+        let compact = !isPadBar && placement == .inline
         let activeTrack = player.currentTrack ?? fallbackTrack
-        ReferenceMiniPlayerTitlePager(height: compact ? compactHeight : regularHeight, song: activeTrack) { song, marqueeActive in
+        let height = compact ? compactHeight : (isPadBar ? padHeight : regularHeight)
+        ReferenceMiniPlayerTitlePager(height: height, song: activeTrack) { song, marqueeActive in
             NowPlayingMarqueeText(text: song.title, isActive: isActive && marqueeActive && !compact)
-                .font(.system(size: titleSize, weight: .medium))
+                .font(.system(size: isPadBar ? padTitleSize : titleSize, weight: isPadBar ? .semibold : .medium))
                 .foregroundStyle(.primary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } artist: { song, _ in
             Text(song.artists)
-                .font(.system(size: artistSize))
-                .foregroundStyle(.primary)
+                .font(.system(size: isPadBar ? padArtistSize : artistSize))
+                .foregroundStyle(isPadBar ? .secondary : .primary)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: compact ? 0 : nil)
                 .opacity(compact ? 0 : 1)
                 .accessibilityHidden(compact)
         }
-        .padding(.leading, 8)
-        .frame(height: compact ? compactHeight : regularHeight)
+        .padding(.leading, isPadBar ? 0 : 8)
+        .frame(height: height)
+    }
+}
+
+private struct PadMiniPlayerLeadingControls: View {
+    let hasTrack: Bool
+    let showsModeToggles: Bool
+    @Environment(PlayerState.self) private var player
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @State private var previousTrigger = 0
+    @State private var nextTrigger = 0
+
+    var body: some View {
+        HStack(spacing: 2) {
+            if showsModeToggles {
+                Button(action: player.toggleShuffle) {
+                    Image(systemName: "shuffle")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(player.isShuffled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                        .frame(width: 34, height: 40)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasTrack)
+                .accessibilityLabel(popupText("随机播放"))
+                .accessibilityAddTraits(player.isShuffled ? .isSelected : [])
+                .accessibilityIdentifier("mini.shuffle")
+            }
+
+            Button {
+                previousTrigger += 1
+                player.previous()
+            } label: {
+                NowPlayingSkipIcon(direction: .backward, trigger: previousTrigger,
+                                   reducesMotion: reducesMotion, cornerRadius: 1.3)
+                    .frame(width: 20, height: 15)
+                    .frame(width: 36, height: 40)
+            }
+            .buttonStyle(NowPlayingTransportButtonStyle(reducesMotion: reducesMotion, diameter: 38, showsHighlight: false))
+            .disabled(!hasTrack || !player.canPlayPrevious)
+            .accessibilityLabel(popupText("上一首"))
+            .accessibilityIdentifier("mini.previous")
+
+            Button(action: player.togglePlayback) {
+                NowPlayingPlayPauseIcon(isPlaying: hasTrack && player.isPlaying, reducesMotion: reducesMotion,
+                                        playOffsetX: 0.8)
+                    .frame(width: 15, height: 18)
+                    .frame(width: 38, height: 40)
+            }
+            .buttonStyle(NowPlayingTransportButtonStyle(reducesMotion: reducesMotion,
+                                                        springsBack: true, diameter: 38, showsHighlight: false))
+            .disabled(!hasTrack)
+            .accessibilityLabel(hasTrack && player.isPlaying ? popupText("暂停") : popupText("播放"))
+            .accessibilityIdentifier("mini.playPause")
+
+            Button {
+                nextTrigger += 1
+                player.next()
+            } label: {
+                NowPlayingSkipIcon(direction: .forward, trigger: nextTrigger,
+                                   reducesMotion: reducesMotion, cornerRadius: 1.3)
+                    .frame(width: 20, height: 15)
+                    .frame(width: 36, height: 40)
+            }
+            .buttonStyle(NowPlayingTransportButtonStyle(reducesMotion: reducesMotion, diameter: 38, showsHighlight: false))
+            .disabled(!hasTrack || !player.canPlayNext)
+            .accessibilityLabel(popupText("下一首"))
+            .accessibilityIdentifier("mini.next")
+
+            if showsModeToggles {
+                Button(action: player.cycleRepeatMode) {
+                    Image(systemName: player.repeatMode.systemImage)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(player.repeatMode != .off ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
+                        .frame(width: 34, height: 40)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasTrack)
+                .accessibilityLabel(player.repeatMode.accessibilityTitle)
+                .accessibilityAddTraits(player.repeatMode != .off ? .isSelected : [])
+                .accessibilityIdentifier("mini.repeat")
+            }
+        }
+        .tint(.primary)
+        .foregroundStyle(.primary)
+        .opacity(hasTrack ? 1 : 0.3)
+        .accessibilityHidden(!hasTrack)
+        .fixedSize()
+    }
+}
+
+private struct PadMiniPlayerTrailingControls: View {
+    let track: PlayerTrack?
+    let showsPageShortcuts: Bool
+    let openPage: (NowPlayingPage) -> Void
+    private var hasTrack: Bool { track != nil }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            MiniPlayerTrackMenuButton(track: track, iconSize: 16, buttonWidth: 36, buttonHeight: 40)
+
+            if showsPageShortcuts {
+                Button {
+                    openPage(.lyrics)
+                } label: {
+                    Image(systemName: "quote.bubble")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 40)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasTrack)
+                .accessibilityLabel(popupText("歌词"))
+                .accessibilityIdentifier("mini.lyrics")
+
+                Button {
+                    openPage(.queue)
+                } label: {
+                    Image(systemName: "list.bullet")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(.primary)
+                        .frame(width: 36, height: 40)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .disabled(!hasTrack)
+                .accessibilityLabel(popupText("继续播放"))
+                .accessibilityIdentifier("mini.queue")
+            }
+        }
+        .tint(.primary)
+        .foregroundStyle(.primary)
+        .disabled(!hasTrack)
+        .opacity(hasTrack ? 1 : 0.3)
+        .accessibilityHidden(!hasTrack)
+        .fixedSize()
     }
 }
 

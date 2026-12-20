@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import SwiftUI
 
 public struct PlayerTrack: Identifiable, Hashable, Sendable {
     public let id: String
@@ -26,10 +27,23 @@ public struct PlayerAdjacentTrack: Identifiable {
 
 public enum PlayerRepeatMode: Sendable {
     case off, all, one
-    var systemImage: String { self == .one ? "repeat.1" : "repeat" }
-    var accessibilityTitle: String {
+    public var systemImage: String { self == .one ? "repeat.1" : "repeat" }
+    public var accessibilityTitle: String {
         switch self { case .off: playerText("循环关闭"); case .all: playerText("列表循环"); case .one: playerText("单曲循环") }
     }
+}
+
+public struct NowPlayingPageRequest: Equatable, Sendable {
+    public let id: Int
+    public let page: NowPlayingPage
+    public init(id: Int, page: NowPlayingPage) {
+        self.id = id
+        self.page = page
+    }
+}
+
+extension EnvironmentValues {
+    @Entry public var nowPlayingPageRequest: NowPlayingPageRequest? = nil
 }
 
 public struct PlayerQueueVersion: Equatable, Sendable {

@@ -214,6 +214,7 @@ private struct CollectionDetailContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.closeLibraryDetail) private var closeLibraryDetail
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
     @ScaledMetric(relativeTo: .subheadline) private var albumFooterFontSize: CGFloat = 15
@@ -227,7 +228,8 @@ private struct CollectionDetailContent: View {
         return false
     }
 
-    private var usesImmersiveHeader: Bool { immersiveEnabled && !isFavorites }
+    private var usesSplitHeader: Bool { sizeClass == .regular && !textSize.isAccessibilitySize }
+    private var usesImmersiveHeader: Bool { immersiveEnabled && !isFavorites && !usesSplitHeader }
 
     private var displayedArtwork: Artwork {
         if case .missing = detail.artwork, let matchingPreview { return matchingPreview.artwork }
@@ -283,11 +285,7 @@ private struct CollectionDetailContent: View {
     private var nativeAlbumList: some View {
         let summary = self.summary
         var list = NativePlaylistTrackList(songs: detail.songs, title: detail.title,
-            header: AnyView(VStack(spacing: 0) {
-                header
-                CollectionActions(detail: detail, albumBackground: albumBackdrop?.color)
-                    .padding(.top, 13.5 + 4.0 / 3).padding(.bottom, 23 + 2.0 / 3)
-            }.frame(maxWidth: .infinity)),
+            header: AnyView(headerContainer(albumBackground: albumBackdrop?.color)),
             banner: nil, footer: AnyView(albumFooter(summary: summary)),
             showsAddMusicRow: false, pageColor: UIColor(pageBackground), scheme: colorScheme,
             rowStyle: .trackNumber, headerSeparatorInset: 20,
@@ -331,12 +329,7 @@ private struct CollectionDetailContent: View {
         var list = NativePlaylistTrackList(
             songs: shownSongs,
             title: detail.title,
-            header: AnyView(VStack(spacing: 0) {
-                header
-                CollectionActions(detail: detail, albumBackground: detail.kind == .album ? detail.albumBackdrop?.color : nil)
-                    .padding(.top, 13.5 + 4.0 / 3)
-                    .padding(.bottom, 23 + 2.0 / 3)
-            }.frame(maxWidth: .infinity)),
+            header: AnyView(headerContainer(albumBackground: detail.kind == .album ? detail.albumBackdrop?.color : nil)),
             banner: nil,
             footer: AnyView(Text(footerText)
                 .font(.subheadline)
@@ -379,6 +372,78 @@ private struct CollectionDetailContent: View {
             actions.requestDelete = { _ in isConfirmingAlbumDeletion = true }
         }
         return actions
+    }
+
+    @ViewBuilder private func headerContainer(albumBackground: Color?) -> some View {
+        if usesSplitHeader {
+            splitHeader(albumBackground: albumBackground)
+        } else {
+            VStack(spacing: 0) {
+                header
+                CollectionActions(detail: detail, albumBackground: albumBackground)
+                    .padding(.top, 13.5 + 4.0 / 3)
+                    .padding(.bottom, 23 + 2.0 / 3)
+            }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func splitHeader(albumBackground: Color?) -> some View {
+        HStack(alignment: .bottom, spacing: 28) {
+            Group {
+                if case .favorites = detail.artwork {
+                    RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover)
+                        .fill(Artwork.favoritesBackground)
+                        .overlay {
+                            Image(systemName: "star.fill")
+                                .resizable()
+                                .scaledToFit()
+                                .frame(width: 112)
+                                .foregroundStyle(Artwork.favoritesRed)
+                        }
+                        .frame(width: 224, height: 224)
+                        .detailCoverShadow(on: pageBackground)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(pageText("喜爱歌曲"))
+                } else {
+                    headerArtwork
+                        .frame(width: 240, height: 240)
+                }
+            }
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(detail.title).font(.title.weight(.bold))
+                    if detail.isFavorite && !isFavorites {
+                        Image(systemName: "star.fill")
+                            .font(.subheadline)
+                            .baselineOffset(2)
+                            .foregroundStyle(palette.iconColor)
+                            .accessibilityLabel(pageText("已喜爱"))
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isHeader)
+                if let subtitle = detail.subtitle {
+                    headerSubtitle(subtitle)
+                        .padding(.top, 4)
+                }
+                if let caption = detail.caption {
+                    Text(caption)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(palette.secondaryColor)
+                        .padding(.top, 6)
+                }
+                Spacer(minLength: 18)
+                CollectionActions(detail: detail, albumBackground: albumBackground)
+            }
+            .frame(maxWidth: .infinity, minHeight: isFavorites ? 224 : 240, alignment: .bottomLeading)
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 20)
+        .padding(.bottom, 26)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lineLimit(2)
     }
 
     private var header: some View {

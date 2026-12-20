@@ -224,16 +224,62 @@ struct NowPlayingLandscapeArtworkLayout: Equatable, Sendable {
     }
 }
 
+struct NowPlayingPadStage {
+    let size: CGSize
+
+    init?(size: CGSize) {
+        guard size.width >= 680, size.height >= 580 else { return nil }
+        self.size = size
+    }
+
+    var allowsSplit: Bool {
+        size.width >= 860
+    }
+
+    func artworkSide(isSplit: Bool) -> CGFloat {
+        if isSplit {
+            return min(size.height * 0.44, size.width * 0.34, 400)
+        }
+        if !allowsSplit {
+            return min(size.width - 144, size.height * 0.44, 520)
+        }
+        return min(size.height * 0.46, size.width * 0.42, 430)
+    }
+
+    func playerColumnWidth(isSplit: Bool) -> CGFloat {
+        max(300, artworkSide(isSplit: isSplit))
+    }
+
+    var portraitContentWidth: CGFloat {
+        min(560, size.width - 112)
+    }
+
+    var columnSpacing: CGFloat {
+        min(72, max(48, size.width * 0.055))
+    }
+
+    var horizontalMargin: CGFloat {
+        min(64, max(40, size.width * 0.048))
+    }
+
+    func sidePanelWidth() -> CGFloat {
+        let left = playerColumnWidth(isSplit: true)
+        return min(620, max(380, size.width - left - columnSpacing - horizontalMargin * 2))
+    }
+}
+
 struct NowPlayingColumns {
     static let lyricsTopFraction: CGFloat = 0.28
     static let lyricsMidpointFraction = (0.5 - lyricsTopFraction) / (1 - lyricsTopFraction)
-    let inset: CGFloat = 8
-    let spacing: CGFloat = 40
+    let inset: CGFloat
+    let spacing: CGFloat
     let contentWidth: CGFloat
     let controlsWidth: CGFloat
 
     init?(size: CGSize) {
-        guard size.width > size.height else { return nil }
+        guard size.width > size.height, NowPlayingPadStage(size: size) == nil else { return nil }
+        inset = 8
+        spacing = 40
         let available = max(0, size.width - inset)
         contentWidth = max(0, min(size.height * 0.85, available * 0.435))
         controlsWidth = max(0, available - spacing - contentWidth)

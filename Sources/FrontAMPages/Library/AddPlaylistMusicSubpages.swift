@@ -306,9 +306,16 @@ public struct PickerArtistLibraryView: View {
     public let isExisting: (String) -> Bool
     public let onToggle: (LibrarySongItem) -> Void
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private var columns: [GridItem] {
-        Array(repeating: GridItem(.flexible(), spacing: 16), count: textSize.isAccessibilitySize ? 1 : 2)
+        if textSize.isAccessibilitySize {
+            return [GridItem(.flexible(), spacing: 16)]
+        }
+        if sizeClass == .regular {
+            return [GridItem(.adaptive(minimum: 168, maximum: 220), spacing: 16)]
+        }
+        return Array(repeating: GridItem(.flexible(), spacing: 16), count: 2)
     }
 
     public var body: some View {

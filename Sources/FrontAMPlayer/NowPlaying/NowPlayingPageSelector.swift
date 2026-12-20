@@ -101,3 +101,94 @@ struct NowPlayingPageSelector: View {
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
+
+struct NowPlayingPadBottomBar: View {
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+
+    let page: NowPlayingPage
+    let isSplit: Bool
+    let columnWidth: CGFloat
+    let horizontalMargin: CGFloat
+    let onPageTap: (NowPlayingPage) -> Void
+    let hasLyrics: Bool
+
+    var body: some View {
+        Group {
+            if isSplit {
+                HStack(spacing: 20) {
+                    ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity)
+                        .frame(width: 44, height: 44)
+                    Spacer(minLength: 24)
+                    padPageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
+                        .disabled(!hasLyrics && page != .lyrics)
+                        .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
+                    padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
+                }
+                .padding(.horizontal, horizontalMargin)
+            } else {
+                HStack {
+                    padPageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
+                        .disabled(!hasLyrics && page != .lyrics)
+                        .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
+                    Spacer()
+                    ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity)
+                        .frame(width: 44, height: 44)
+                    Spacer()
+                    padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
+                }
+                .frame(width: columnWidth)
+            }
+        }
+        .frame(height: 48)
+        .animation(accessibilityReduceMotion ? nil : .smooth(duration: 0.25), value: hasLyrics)
+    }
+
+    private func padPageButton(
+        page destination: NowPlayingPage,
+        systemImage: String,
+        accessibilityLabel: String
+    ) -> some View {
+        let isSelected = page == destination
+        return Button {
+            onPageTap(destination)
+        } label: {
+            Group {
+                if isSelected {
+                    ZStack {
+                        Circle()
+                            .fill(.white.opacity(NowPlayingVisualHierarchy.bottomButtonSelectedFillOpacity))
+                            .frame(width: 38, height: 38)
+                        Image(systemName: systemImage)
+                            .resizable()
+                            .symbolVariant(.fill)
+                            .fontWeight(.medium)
+                            .scaledToFit()
+                            .frame(width: destination == .queue ? 20 : 21,
+                                   height: destination == .queue ? 15 : 21.5)
+                            .blendMode(.destinationOut)
+                    }
+                    .compositingGroup()
+                    .blendMode(.plusLighter)
+                    .frame(width: 44, height: 44)
+                } else {
+                    Image(systemName: systemImage)
+                        .resizable()
+                        .symbolVariant(.none)
+                        .fontWeight(.medium)
+                        .scaledToFit()
+                        .frame(width: destination == .queue ? 20 : 21,
+                               height: destination == .queue ? 15 : 21.5)
+                        .frame(width: 44, height: 44)
+                        .nowPlayingPlusLighter(NowPlayingVisualHierarchy.bottomButtonUnselectedOpacity)
+                }
+            }
+            .offset(y: isSelected && destination == .lyrics ? 1 : 0)
+            .frame(width: 44, height: 44)
+            .contentShape(.circle)
+            .animation(accessibilityReduceMotion ? nil : .easeOut(duration: 0.1), value: isSelected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}

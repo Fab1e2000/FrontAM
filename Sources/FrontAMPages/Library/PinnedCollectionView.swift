@@ -12,8 +12,9 @@ public struct PinnedCollectionView: UIViewRepresentable {
     public func makeCoordinator() -> Coordinator { Coordinator() }
 
     public func makeUIView(context: Context) -> UICollectionView {
+        let isRegular = context.environment.horizontalSizeClass == .regular
         let layout = LibraryShelfFlowLayout()
-        layout.minimumInteritemSpacing = Metrics.spacing
+        layout.minimumInteritemSpacing = Metrics.spacing(isRegular: isRegular)
         layout.minimumLineSpacing = Metrics.rowSpacing
         let view = UICollectionView(frame: .zero, collectionViewLayout: layout)
         view.backgroundColor = .clear
@@ -30,6 +31,14 @@ public struct PinnedCollectionView: UIViewRepresentable {
     }
 
     public func updateUIView(_ view: UICollectionView, context: Context) {
+        let isRegular = context.environment.horizontalSizeClass == .regular
+        if let layout = view.collectionViewLayout as? UICollectionViewFlowLayout {
+            let targetSpacing = Metrics.spacing(isRegular: isRegular)
+            if layout.minimumInteritemSpacing != targetSpacing {
+                layout.minimumInteritemSpacing = targetSpacing
+                layout.invalidateLayout()
+            }
+        }
         let animated = context.transaction.animation != nil && !context.transaction.disablesAnimations
             && !context.environment.accessibilityReduceMotion
         let animationsWereEnabled = UIView.areAnimationsEnabled
@@ -43,25 +52,39 @@ public struct PinnedCollectionView: UIViewRepresentable {
 
     public func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        let rows = (items.count + Metrics.columns - 1) / Metrics.columns
+        let isRegular = context.environment.horizontalSizeClass == .regular
+        let cols = Metrics.columns(for: width, isRegular: isRegular)
+        let rows = (items.count + cols - 1) / cols
         guard rows > 0 else { return CGSize(width: width, height: 0) }
-        let height = Metrics.itemHeight(width: width, traits: uiView.traitCollection)
+        let height = Metrics.itemHeight(width: width, traits: uiView.traitCollection, isRegular: isRegular)
         return CGSize(width: width, height: CGFloat(rows) * height + CGFloat(rows - 1) * Metrics.rowSpacing)
     }
 
     private enum Metrics {
-        static let columns = 3
-        static let spacing: CGFloat = 12
         static let rowSpacing: CGFloat = 16
         static let titleSpacing: CGFloat = 6
+        static let regularMaxItemWidth: CGFloat = 132
 
-        static func itemWidth(_ width: CGFloat) -> CGFloat {
-            max(0, (width - spacing * CGFloat(columns - 1)) / CGFloat(columns))
+        static func spacing(isRegular: Bool) -> CGFloat {
+            isRegular ? 16 : 12
         }
 
-        static func itemHeight(width: CGFloat, traits: UITraitCollection) -> CGFloat {
+        static func columns(for width: CGFloat, isRegular: Bool) -> Int {
+            guard isRegular, width >= 480 else { return 3 }
+            let gap = spacing(isRegular: true)
+            return max(3, Int(floor((width + gap) / (regularMaxItemWidth + gap))))
+        }
+
+        static func itemWidth(_ width: CGFloat, isRegular: Bool) -> CGFloat {
+            let cols = columns(for: width, isRegular: isRegular)
+            let gap = spacing(isRegular: isRegular)
+            let raw = max(0, (width - gap * CGFloat(cols - 1)) / CGFloat(cols))
+            return isRegular ? min(regularMaxItemWidth, raw) : raw
+        }
+
+        static func itemHeight(width: CGFloat, traits: UITraitCollection, isRegular: Bool) -> CGFloat {
             let font = UIFont.preferredFont(forTextStyle: .caption1, compatibleWith: traits)
-            return itemWidth(width) + titleSpacing + ceil(font.lineHeight)
+            return itemWidth(width, isRegular: isRegular) + titleSpacing + ceil(font.lineHeight)
         }
     }
 
@@ -298,15 +321,20 @@ public struct PinnedCollectionView: UIViewRepresentable {
 
         public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
                             sizeForItemAt indexPath: IndexPath) -> CGSize {
+            let isRegular = environment.horizontalSizeClass == .regular
             let width = collectionView.bounds.width
-            return CGSize(width: Metrics.itemWidth(width), height: Metrics.itemHeight(width: width, traits: collectionView.traitCollection))
+            return CGSize(width: Metrics.itemWidth(width, isRegular: isRegular), height: Metrics.itemHeight(width: width, traits: collectionView.traitCollection, isRegular: isRegular))
         }
 
         public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
                             insetForSectionAt section: Int) -> UIEdgeInsets {
+            let isRegular = environment.horizontalSizeClass == .regular
+            if isRegular { return .zero }
             let count = dataSource?.snapshot().numberOfItems ?? 0
-            guard count > 0, count < Metrics.columns else { return .zero }
-            let rowWidth = Metrics.itemWidth(collectionView.bounds.width) * CGFloat(count) + Metrics.spacing * CGFloat(count - 1)
+            let cols = Metrics.columns(for: collectionView.bounds.width, isRegular: false)
+            guard count > 0, count < cols else { return .zero }
+            let gap = Metrics.spacing(isRegular: false)
+            let rowWidth = Metrics.itemWidth(collectionView.bounds.width, isRegular: false) * CGFloat(count) + gap * CGFloat(count - 1)
             let side = max(0, (collectionView.bounds.width - rowWidth) / 2)
             return UIEdgeInsets(top: 0, left: side, bottom: 0, right: side)
         }

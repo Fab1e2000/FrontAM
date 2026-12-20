@@ -270,8 +270,8 @@ extension PopupItem {
 	///   - subtitle: An optional `ViewBuilder` that you use to declare the views to draw as the popup item's subtitle.
 	///   - leadingButtons: Optional leading bar buttons of the popup item.
 	///   - trailingButtons: Optional trailing bar buttons of the popup item.
-	init<TitleContent: View, SubtitleContent: View, Leading: ToolbarContent, Trailing: ToolbarContent>(id: Identifier, image: PopupItemImageType? = nil, progress: Float? = nil, @ViewBuilder title: () -> TitleContent, @ViewBuilder subtitle: () -> SubtitleContent = { EmptyView() }, @ToolbarContentBuilder leadingButtons: () -> Leading = { EmptyPopupToolbarContent() }, @ToolbarContentBuilder trailingButtons: () -> Trailing = { EmptyPopupToolbarContent() }) {
-		self.init(id: id, titleContainer: ViewTitleContainer(titleView: AnyView(title()), subtitleView: AnyView(subtitle())), image: image, buttonContainer: makeButtonContainer(leadingButtons: leadingButtons(), trailingButtons: trailingButtons()), progress: progress)
+	init<TitleContent: View, SubtitleContent: View, Leading: ToolbarContent, Trailing: ToolbarContent>(id: Identifier, image: PopupItemImageType? = nil, progress: Float? = nil, accessibilityLabel: String? = nil, accessibilityHint: String? = nil, @ViewBuilder title: () -> TitleContent, @ViewBuilder subtitle: () -> SubtitleContent = { EmptyView() }, @ToolbarContentBuilder leadingButtons: () -> Leading = { EmptyPopupToolbarContent() }, @ToolbarContentBuilder trailingButtons: () -> Trailing = { EmptyPopupToolbarContent() }) {
+		self.init(id: id, titleContainer: ViewTitleContainer(titleView: AnyView(title()), subtitleView: AnyView(subtitle())), image: image, buttonContainer: makeButtonContainer(leadingButtons: leadingButtons(), trailingButtons: trailingButtons()), progress: progress, accessibilityLabel: accessibilityLabel, accessibilityHint: accessibilityHint)
 	}
 }
 

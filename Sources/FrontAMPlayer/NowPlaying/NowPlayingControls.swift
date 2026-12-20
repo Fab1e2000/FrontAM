@@ -722,3 +722,138 @@ struct NowPlayingTransportControls: View {
         .frame(height: 82)
     }
 }
+
+struct NowPlayingPadTransportControls: View {
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(PlayerState.self) private var player
+
+    @State private var previousTrigger = 0
+    @State private var nextTrigger = 0
+
+    var body: some View {
+        HStack(spacing: 0) {
+            modeButton(
+                systemImage: "shuffle",
+                isSelected: player.isShuffled,
+                accessibilityLabel: playerText("随机播放")
+            ) {
+                player.toggleShuffle()
+            }
+
+            Spacer(minLength: 8)
+
+            Button {
+                previousTrigger += 1
+                player.previous()
+            } label: {
+                NowPlayingSkipIcon(
+                    direction: .backward,
+                    trigger: previousTrigger,
+                    reducesMotion: accessibilityReduceMotion
+                )
+                .nowPlayingPrimary()
+                .frame(width: 36, height: 24.2)
+                .offset(y: -0.5)
+                .frame(width: 52, height: 52)
+                .contentShape(.circle)
+            }
+            .buttonStyle(
+                NowPlayingTransportButtonStyle(
+                    reducesMotion: accessibilityReduceMotion
+                )
+            )
+            .accessibilityLabel("上一首")
+
+            Spacer(minLength: 8)
+
+            Button {
+                player.togglePlayback()
+            } label: {
+                NowPlayingPlayPauseIcon(
+                    isPlaying: player.isPlaying,
+                    reducesMotion: accessibilityReduceMotion
+                )
+                .nowPlayingPrimary()
+                .frame(width: 28, height: 35)
+                .frame(width: 56, height: 56)
+                .contentShape(.circle)
+            }
+            .buttonStyle(
+                NowPlayingTransportButtonStyle(
+                    reducesMotion: accessibilityReduceMotion,
+                    springsBack: true
+                )
+            )
+            .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
+
+            Spacer(minLength: 8)
+
+            Button {
+                nextTrigger += 1
+                player.next()
+            } label: {
+                NowPlayingSkipIcon(
+                    direction: .forward,
+                    trigger: nextTrigger,
+                    reducesMotion: accessibilityReduceMotion
+                )
+                .nowPlayingPrimary()
+                .frame(width: 36, height: 24.2)
+                .offset(y: -0.5)
+                .frame(width: 52, height: 52)
+                .contentShape(.circle)
+            }
+            .buttonStyle(
+                NowPlayingTransportButtonStyle(
+                    reducesMotion: accessibilityReduceMotion
+                )
+            )
+            .accessibilityLabel("下一首")
+            .disabled(!player.canPlayNext)
+
+            Spacer(minLength: 8)
+
+            modeButton(
+                systemImage: player.repeatMode.systemImage,
+                isSelected: player.repeatMode != .off,
+                accessibilityLabel: player.repeatMode.accessibilityTitle
+            ) {
+                player.cycleRepeatMode()
+            }
+        }
+        .frame(height: 64)
+    }
+
+    private func modeButton(
+        systemImage: String,
+        isSelected: Bool,
+        accessibilityLabel: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Group {
+                if isSelected {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .fill(.white.opacity(NowPlayingVisualHierarchy.bottomButtonSelectedFillOpacity))
+                            .frame(width: 34, height: 34)
+                        Image(systemName: systemImage)
+                            .font(.system(size: 15, weight: .semibold))
+                            .blendMode(.destinationOut)
+                    }
+                    .compositingGroup()
+                    .blendMode(.plusLighter)
+                } else {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 16, weight: .semibold))
+                        .nowPlayingPlusLighter(NowPlayingVisualHierarchy.bottomButtonUnselectedOpacity)
+                }
+            }
+            .frame(width: 40, height: 40)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}

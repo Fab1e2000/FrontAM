@@ -7,11 +7,20 @@ public struct LibraryCollectionGrid<Content: View>: View {
     public var alignment: HorizontalAlignment = .leading
     @ViewBuilder public var content: Content
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    private var columns: [GridItem] {
+        if textSize.isAccessibilitySize {
+            return [GridItem(.flexible(), spacing: 12, alignment: columnAlignment)]
+        }
+        if sizeClass == .regular {
+            return [GridItem(.adaptive(minimum: 168, maximum: 220), spacing: 16, alignment: columnAlignment)]
+        }
+        return Array(repeating: GridItem(.flexible(), spacing: 12, alignment: columnAlignment), count: 2)
+    }
 
     public var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: columnAlignment),
-                                 count: textSize.isAccessibilitySize ? 1 : 2),
-                  alignment: alignment, spacing: rowSpacing) {
+        LazyVGrid(columns: columns, alignment: alignment, spacing: rowSpacing) {
             content
         }
     }

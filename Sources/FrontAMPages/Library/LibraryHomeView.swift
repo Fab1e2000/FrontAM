@@ -80,6 +80,7 @@ public struct LibraryHomeView: View {
     @State private var isCreatingPlaylist = false
     @Environment(\.collectionMenuActions) private var actions
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var isEditingPinned = false
     @State private var tapActions: [String: PinnedTapAction] = [:]
     @Namespace private var playlistCreationTransition
@@ -95,20 +96,22 @@ public struct LibraryHomeView: View {
                         withAnimation { actions.togglePin(route) }
                     }
                         .frame(maxHeight: .infinity, alignment: .top)
-                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 22, trailing: 20))
+                        .listRowInsets(EdgeInsets(top: 10, leading: sizeClass == .regular ? 24 : 20, bottom: sizeClass == .regular ? 12 : 22, trailing: sizeClass == .regular ? 24 : 20))
                         .listRowSeparator(.hidden)
                 }
-                Section {
-                    LibraryCategoryRows()
+                if sizeClass != .regular {
+                    Section {
+                        LibraryCategoryRows()
+                    }
+                    .listSectionSeparator(.hidden, edges: .top)
                 }
-                .listSectionSeparator(.hidden, edges: .top)
                 Section {
                     RecentlyAddedGrid(items: recentlyAdded,
                                       playSong: playSong, songForMenu: songForMenu)
-                        .padding(.top, 17)
+                        .padding(.top, sizeClass == .regular ? 8 : 17)
                         .padding(.bottom, 16)
                         .frame(maxHeight: textSize.isAccessibilitySize ? nil : .infinity, alignment: .top)
-                        .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
+                        .listRowInsets(EdgeInsets(top: 8, leading: sizeClass == .regular ? 24 : 20, bottom: 8, trailing: sizeClass == .regular ? 24 : 20))
                         .listRowSeparator(.hidden)
                 }
                 .listSectionSeparator(.hidden)
@@ -221,7 +224,8 @@ private struct RecentlyAddedGrid: View {
     var playSong: (String) -> Void = { _ in }
     var songForMenu: (String) -> LibrarySongItem? = { _ in nil }
     @Environment(\.dynamicTypeSize) private var textSize
-    private var visibleItems: [LibraryShelfItem] { Array(items.prefix(6)) }
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var visibleItems: [LibraryShelfItem] { Array(items.prefix(sizeClass == .regular ? 24 : 6)) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
@@ -269,8 +273,9 @@ private struct RecentlyAddedCollection: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> UICollectionView {
+        let isRegular = context.environment.horizontalSizeClass == .regular
         let layout = LibraryShelfFlowLayout()
-        layout.minimumInteritemSpacing = Metrics.spacing
+        layout.minimumInteritemSpacing = Metrics.spacing(isRegular: isRegular)
         layout.minimumLineSpacing = Metrics.rowSpacing
         let view = UICollectionView(frame: .zero, collectionViewLayout: layout)
         view.backgroundColor = .clear
@@ -284,6 +289,14 @@ private struct RecentlyAddedCollection: UIViewRepresentable {
     }
 
     func updateUIView(_ view: UICollectionView, context: Context) {
+        let isRegular = context.environment.horizontalSizeClass == .regular
+        if let layout = view.collectionViewLayout as? UICollectionViewFlowLayout {
+            let targetSpacing = Metrics.spacing(isRegular: isRegular)
+            if layout.minimumInteritemSpacing != targetSpacing {
+                layout.minimumInteritemSpacing = targetSpacing
+                layout.invalidateLayout()
+            }
+        }
         let animated = !context.transaction.disablesAnimations && !context.environment.accessibilityReduceMotion
         let animationsWereEnabled = UIView.areAnimationsEnabled
         UIView.setAnimationsEnabled(animated)
@@ -295,38 +308,49 @@ private struct RecentlyAddedCollection: UIViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, uiView: UICollectionView, context: Context) -> CGSize? {
         guard let width = proposal.width, width.isFinite, width > 0 else { return nil }
-        return CGSize(width: width, height: Metrics.height(for: items, width: width, traits: uiView.traitCollection))
+        let isRegular = context.environment.horizontalSizeClass == .regular
+        return CGSize(width: width, height: Metrics.height(for: items, width: width, traits: uiView.traitCollection, isRegular: isRegular))
     }
 
     private enum Metrics {
-        static let columns = 2
-        static let spacing: CGFloat = 12
         static let rowSpacing: CGFloat = 20
         static let titleSpacing: CGFloat = 7
 
-        static func itemWidth(_ width: CGFloat) -> CGFloat {
-            max(0, (width - spacing) / CGFloat(columns))
+        static func spacing(isRegular: Bool) -> CGFloat {
+            isRegular ? 16 : 12
         }
 
-        static func itemHeight(hasSubtitle: Bool, width: CGFloat, traits: UITraitCollection) -> CGFloat {
+        static func columns(for width: CGFloat, isRegular: Bool) -> Int {
+            guard isRegular, width >= 520 else { return 2 }
+            let gap = spacing(isRegular: true)
+            return max(3, min(5, Int(floor((width + gap) / (168 + gap)))))
+        }
+
+        static func itemWidth(_ width: CGFloat, isRegular: Bool) -> CGFloat {
+            let cols = columns(for: width, isRegular: isRegular)
+            let gap = spacing(isRegular: isRegular)
+            return max(0, (width - gap * CGFloat(cols - 1)) / CGFloat(cols))
+        }
+
+        static func itemHeight(hasSubtitle: Bool, width: CGFloat, traits: UITraitCollection, isRegular: Bool) -> CGFloat {
             let font = UIFont.preferredFont(forTextStyle: .footnote, compatibleWith: traits)
             let lines: CGFloat = hasSubtitle ? 2 : 1
             let text = ceil(font.lineHeight) * lines + (hasSubtitle ? 1 : 0)
-            return itemWidth(width) + titleSpacing + text
+            return itemWidth(width, isRegular: isRegular) + titleSpacing + text
         }
 
-        static func height(for items: [LibraryShelfItem], width: CGFloat, traits: UITraitCollection) -> CGFloat {
+        static func height(for items: [LibraryShelfItem], width: CGFloat, traits: UITraitCollection, isRegular: Bool) -> CGFloat {
             guard !items.isEmpty else { return 0 }
+            let cols = columns(for: width, isRegular: isRegular)
             var total: CGFloat = 0
             var rows = 0
             var index = 0
             while index < items.count {
-                let left = items[index].subtitle != nil
-                let right = index + 1 < items.count && items[index + 1].subtitle != nil
-                total += max(itemHeight(hasSubtitle: left, width: width, traits: traits),
-                             itemHeight(hasSubtitle: right, width: width, traits: traits))
+                let end = min(index + cols, items.count)
+                let rowHasSubtitle = items[index..<end].contains { $0.subtitle != nil }
+                total += itemHeight(hasSubtitle: rowHasSubtitle, width: width, traits: traits, isRegular: isRegular)
                 rows += 1
-                index += columns
+                index += cols
             }
             if rows > 1 { total += CGFloat(rows - 1) * rowSpacing }
             return total
@@ -344,6 +368,7 @@ private struct RecentlyAddedCollection: UIViewRepresentable {
         private var configuredColorScheme: ColorScheme?
         private var configuredDynamicTypeSize: DynamicTypeSize?
         private var configuredLocale: Locale?
+        private var configuredSizeClass: UserInterfaceSizeClass?
 
         func attach(to view: UICollectionView, initial: RecentlyAddedCollection, environment: EnvironmentValues) {
             collectionView = view
@@ -368,15 +393,18 @@ private struct RecentlyAddedCollection: UIViewRepresentable {
             let appearanceChanged = configuredColorScheme != environment.colorScheme
                 || configuredDynamicTypeSize != environment.dynamicTypeSize
                 || configuredLocale != environment.locale
+            let sizeClassChanged = configuredSizeClass != environment.horizontalSizeClass
             let existing = Set(previousIdentifiers)
             let changed = identifiers.filter { existing.contains($0) && (previous[$0] != updated[$0] || appearanceChanged) }
-            guard !hasApplied || previousIdentifiers != identifiers || !changed.isEmpty else { return }
+            guard !hasApplied || previousIdentifiers != identifiers || !changed.isEmpty || sizeClassChanged else { return }
             let needsLayout = previousIdentifiers.count != identifiers.count
                 || configuredDynamicTypeSize != environment.dynamicTypeSize
+                || sizeClassChanged
             itemsByID = updated
             configuredColorScheme = environment.colorScheme
             configuredDynamicTypeSize = environment.dynamicTypeSize
             configuredLocale = environment.locale
+            configuredSizeClass = environment.horizontalSizeClass
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(identifiers)
@@ -407,9 +435,10 @@ private struct RecentlyAddedCollection: UIViewRepresentable {
 
         func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
                             sizeForItemAt indexPath: IndexPath) -> CGSize {
-            let width = Metrics.itemWidth(collectionView.bounds.width)
+            let isRegular = environment.horizontalSizeClass == .regular
+            let width = Metrics.itemWidth(collectionView.bounds.width, isRegular: isRegular)
             let hasSubtitle = dataSource?.itemIdentifier(for: indexPath).flatMap { itemsByID[$0]?.subtitle != nil } ?? true
-            return CGSize(width: width, height: Metrics.itemHeight(hasSubtitle: hasSubtitle, width: collectionView.bounds.width, traits: collectionView.traitCollection))
+            return CGSize(width: width, height: Metrics.itemHeight(hasSubtitle: hasSubtitle, width: collectionView.bounds.width, traits: collectionView.traitCollection, isRegular: isRegular))
         }
     }
 }
