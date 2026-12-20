@@ -56,6 +56,7 @@ struct NowPlayingSongHeader: View {
     let showsArtwork: Bool
     let artworkDecodeSize: CGSize?
     let clipsToQueueEdges: Bool
+    var onArtworkTap: (() -> Void)? = nil
     var onImportLyrics: (() -> Void)? = nil
 
     init(
@@ -66,8 +67,10 @@ struct NowPlayingSongHeader: View {
         showsArtwork: Bool = true,
         artworkDecodeSize: CGSize? = nil,
         clipsToQueueEdges: Bool = false,
+        onArtworkTap: (() -> Void)? = nil,
         onImportLyrics: (() -> Void)? = nil
     ) {
+        self.onArtworkTap = onArtworkTap
         self.onImportLyrics = onImportLyrics
         self.song = song
         self.artworkNamespace = artworkNamespace
@@ -80,8 +83,7 @@ struct NowPlayingSongHeader: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            artwork
-                .frame(width: artworkSize, height: artworkSize)
+            artworkSlot
 
             NowPlayingTrackSwipe(song: song, rowSpacing: 2, viewportInsets: .header) { track, marqueeActive in
                 NowPlayingMarqueeText(text: track.title, isActive: marqueeActive)
@@ -102,6 +104,23 @@ struct NowPlayingSongHeader: View {
                 track: song, onImportLyrics: onImportLyrics
             )
             .offset(x: usesReferenceLayout ? 6 : 0)
+        }
+    }
+
+    @ViewBuilder
+    private var artworkSlot: some View {
+        if let onArtworkTap {
+            Button(action: onArtworkTap) {
+                artwork
+                    .frame(width: artworkSize, height: artworkSize)
+                    .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(playerText("显示播放控件"))
+            .accessibilityIdentifier("player.header.artwork")
+        } else {
+            artwork
+                .frame(width: artworkSize, height: artworkSize)
         }
     }
 

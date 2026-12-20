@@ -235,6 +235,12 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         .animation(animatesPageChanges ? .spring(duration: 0.42, bounce: 0.18) : nil, value: player.isPlaying)
                         .modifier(artworkTransition)
                         .environment(\.playerArtworkTransitionTargetVisible, artworkLayout.usesPopupTransitionTarget)
+                        .contentShape(.rect)
+                        .onTapGesture {
+                            if page == .lyrics {
+                                handleLyricsInterfaceInteraction()
+                            }
+                        }
                         .position(x: artworkLayout.frame.midX, y: artworkLayout.frame.midY)
                     }
 
@@ -453,12 +459,14 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let fadingOut = pageChange?.destination == .artwork
             && (pageChange?.source == .lyrics
                 || (pageChange?.source == .queue && !queueHeaderOffset.isArtworkOffscreen))
+        let artworkTapAction: (() -> Void)? = page == .lyrics ? { handleLyricsInterfaceInteraction() } : nil
         return NowPlayingSongHeader(
             song: song,
             artworkNamespace: pageArtworkNamespace,
             usesReferenceLayout: true,
             usesArtworkTransition: false,
             showsArtwork: false,
+            onArtworkTap: artworkTapAction,
             onImportLyrics: importLyricsAction(for: song)
         )
         .offset(y: NowPlayingSongHeader.sharedTopInset)

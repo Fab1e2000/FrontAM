@@ -112,7 +112,8 @@ struct NowPlayingLyricsPage: View {
             song: song,
             artworkNamespace: artworkNamespace,
             usesReferenceLayout: usesReferencePortraitLayout,
-            usesArtworkTransition: usesArtworkTransition
+            usesArtworkTransition: usesArtworkTransition,
+            onArtworkTap: onInterfaceInteraction
         )
     }
 
