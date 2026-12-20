@@ -18,9 +18,10 @@ extension EnvironmentValues {
 
 struct FrontAMPageToolbar: ToolbarContent {
     @Environment(\.frontAMPageToolbarAccessory) private var accessory
+    @Environment(\.frontAMSidebarVisible) private var sidebarVisible
 
     var body: some ToolbarContent {
-        if let accessory {
+        if !sidebarVisible, let accessory {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) { accessory() }
         }

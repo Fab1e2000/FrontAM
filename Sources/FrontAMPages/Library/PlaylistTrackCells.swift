@@ -10,6 +10,17 @@ private final class AccessibleTrackTitle: UILabel {
     }
 }
 
+private func formattedTrackDuration(_ seconds: Int) -> String? {
+    guard seconds > 0 else { return nil }
+    let hours = seconds / 3600
+    let minutes = (seconds % 3600) / 60
+    let secs = seconds % 60
+    if hours > 0 {
+        return String(format: "%d:%02d:%02d", hours, minutes, secs)
+    }
+    return String(format: "%d:%02d", minutes, secs)
+}
+
 final class PlaylistTrackCell: UICollectionViewListCell {
     private var usesDetailInk = false
 
@@ -36,7 +47,14 @@ final class PlaylistTrackCell: UICollectionViewListCell {
     }
     private let titleLabel = AccessibleTrackTitle()
     private let subtitleLabel = UILabel()
+    private let wideArtistLabel = UILabel()
+    private let durationLabel = UILabel()
     private let textStack = UIStackView()
+    private let titleTrailingGuide = UILayoutGuide()
+    private var compactConstraints: [NSLayoutConstraint] = []
+    private var wideConstraints: [NSLayoutConstraint] = []
+    private var activeWideLayout: Bool?
+    private var accessibilityLayoutEnabled = false
     private let downloadBadge = PlaylistDownloadBadgeView()
     private let moreButton = UIButton(type: .system)
     private var isPreparingPlayback = false
@@ -119,6 +137,29 @@ final class PlaylistTrackCell: UICollectionViewListCell {
 
         subtitleLabel.font = .preferredFont(forTextStyle: .footnote)
         subtitleLabel.adjustsFontForContentSizeCategory = true
+
+        wideArtistLabel.font = .preferredFont(forTextStyle: .subheadline)
+        wideArtistLabel.adjustsFontForContentSizeCategory = true
+        wideArtistLabel.numberOfLines = 1
+        wideArtistLabel.lineBreakMode = .byTruncatingTail
+        wideArtistLabel.isAccessibilityElement = false
+        wideArtistLabel.isHidden = true
+        wideArtistLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(wideArtistLabel)
+
+        let footnoteMetrics = UIFontMetrics(forTextStyle: .footnote)
+        let baseFootnoteSize = UIFont.preferredFont(forTextStyle: .footnote).pointSize
+        durationLabel.font = footnoteMetrics.scaledFont(for: .monospacedDigitSystemFont(ofSize: baseFootnoteSize, weight: .regular))
+        durationLabel.adjustsFontForContentSizeCategory = true
+        durationLabel.textAlignment = .right
+        durationLabel.isAccessibilityElement = false
+        durationLabel.isHidden = true
+        durationLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        durationLabel.setContentHuggingPriority(.required, for: .horizontal)
+        durationLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(durationLabel)
+
+        contentView.addLayoutGuide(titleTrailingGuide)
 
         textStack.axis = .vertical
         textStack.spacing = 2
@@ -203,11 +244,58 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             moreButton.widthAnchor.constraint(equalToConstant: 44),
             moreButton.heightAnchor.constraint(equalToConstant: 44),
 
-            downloadBadge.trailingAnchor.constraint(equalTo: moreButton.leadingAnchor, constant: 2),
             downloadBadge.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-
-            textStack.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -8),
         ])
+
+        let guideWidth = titleTrailingGuide.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.54)
+        guideWidth.priority = UILayoutPriority(999)
+
+        compactConstraints = [
+            downloadBadge.trailingAnchor.constraint(equalTo: moreButton.leadingAnchor, constant: 2),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -8),
+        ]
+
+        wideConstraints = [
+            titleTrailingGuide.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            guideWidth,
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: titleTrailingGuide.trailingAnchor, constant: -16),
+
+            wideArtistLabel.leadingAnchor.constraint(equalTo: titleTrailingGuide.trailingAnchor),
+            wideArtistLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            wideArtistLabel.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -12),
+
+            durationLabel.trailingAnchor.constraint(equalTo: moreButton.leadingAnchor, constant: -4),
+            durationLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+
+            downloadBadge.trailingAnchor.constraint(equalTo: durationLabel.leadingAnchor, constant: -8),
+        ]
+
+        applyLayoutMode(force: true)
+
+        registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitPreferredContentSizeCategory.self]) { [weak self] (_: PlaylistTrackCell, _: UITraitCollection) in
+            self?.applyLayoutMode(force: false)
+        }
+    }
+
+    private func applyLayoutMode(force: Bool) {
+        let isAccessibility = accessibilityLayoutEnabled || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let useWide = traitCollection.horizontalSizeClass == .regular && !isAccessibility
+        guard force || activeWideLayout != useWide else { return }
+        activeWideLayout = useWide
+
+        if useWide {
+            NSLayoutConstraint.deactivate(compactConstraints)
+            NSLayoutConstraint.activate(wideConstraints)
+        } else {
+            NSLayoutConstraint.deactivate(wideConstraints)
+            NSLayoutConstraint.activate(compactConstraints)
+        }
+
+        subtitleLabel.isHidden = useWide
+        wideArtistLabel.isHidden = !useWide
+        let durationText = song.flatMap { formattedTrackDuration($0.duration) }
+        durationLabel.text = useWide ? durationText : nil
+        durationLabel.isHidden = !useWide || durationText == nil
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -257,13 +345,20 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         playbackOverlay.layer.cornerRadius = cornerRadius
 
         let isAccessibility = accessibilityLayout || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        accessibilityLayoutEnabled = accessibilityLayout
         downloadBadge.usesAccessibilityLayout = isAccessibility
         titleLabel.numberOfLines = isAccessibility ? 0 : 1
         subtitleLabel.numberOfLines = isAccessibility ? 0 : 1
         titleLabel.text = song.title
         titleLabel.textColor = song.unavailabilityReason == nil ? .label : .secondaryLabel
-        subtitleLabel.text = song.unavailabilityReason ?? song.artist
+        let secondaryText = song.unavailabilityReason ?? song.artist
+        subtitleLabel.text = secondaryText
         subtitleLabel.textColor = subtitleColor
+        wideArtistLabel.text = secondaryText
+        wideArtistLabel.textColor = subtitleColor
+        durationLabel.textColor = subtitleColor
+
+        applyLayoutMode(force: true)
 
         favoriteStar.isHidden = !song.isFavorite
         favoriteStar.tintColor = favoriteColor
@@ -313,6 +408,8 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         guard let palette, usesDetailInk else { return }
         let row = palette.rowPalette(for: state)
         subtitleLabel.textColor = row.secondary
+        wideArtistLabel.textColor = row.secondary
+        durationLabel.textColor = row.secondary
         favoriteStar.tintColor = row.icon
         moreButton.tintColor = row.icon
         downloadBadge.secondaryColor = row.icon
@@ -723,6 +820,7 @@ struct NativeAlbumRowContent: View {
     let icon: Color
     let play: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     var body: some View {
         HStack(spacing: 9) {
             AlbumSongPosition(song: song, foreground: secondary, favoriteColor: icon)
@@ -741,6 +839,13 @@ struct NativeAlbumRowContent: View {
             SongDownloadStatus(song: song, secondaryStyle: AnyShapeStyle(icon))
                 .foregroundStyle(icon)
                 .environment(\.detailDownloadInk, icon)
+            if sizeClass == .regular, !textSize.isAccessibilitySize,
+               let durationText = formattedTrackDuration(song.duration) {
+                Text(durationText)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(secondary)
+                    .padding(.leading, 8)
+            }
         }
         .frame(minHeight: 52 + 1.0 / 3)
     }

@@ -173,6 +173,7 @@ public enum PlaylistEntry: Identifiable, Equatable {
 
 public struct PlaylistsListView: View {
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     public let library: any FrontAMPlaylistSource
     public var folderID: String?
     private let downloadedItems: [LibraryPlaylistItem]?
@@ -180,7 +181,7 @@ public struct PlaylistsListView: View {
     @State private var query = ""
     @State private var filter = LibraryFilter.all
     @State private var sort = PlaylistSort.type
-    @State private var layout = LibraryLayout.list
+    @State private var layout: LibraryLayout = UIDevice.current.userInterfaceIdiom == .pad ? .grid : .list
     @State private var projection = AsyncListProjection<ProjectionInput, [PlaylistEntry]> { old, new in
         old == new && old.playlists.elementsEqual(new.playlists) { $0.$artwork === $1.$artwork }
     }
@@ -547,8 +548,9 @@ public struct PlaylistsListView: View {
                         }
                     }
                 }
-                .padding(.horizontal, DesignTokens.Spacing.pageMargin)
-                .padding(.bottom, 24)
+                .padding(.horizontal, sizeClass == .regular ? 24 : DesignTokens.Spacing.pageMargin)
+                .padding(.top, sizeClass == .regular ? 8 : 0)
+                .padding(.bottom, sizeClass == .regular ? 88 : 24)
             }
         }
     }
@@ -573,11 +575,12 @@ public struct PlaylistsListView: View {
 }
 
 private struct PlaylistSearch: ViewModifier {
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Binding var query: String
     let isEnabled: Bool
 
     func body(content: Content) -> some View {
-        content.librarySearchable(text: $query, prompt: pageText("搜索播放列表"), enabled: isEnabled)
+        content.librarySearchable(text: $query, prompt: pageText("搜索播放列表"), enabled: isEnabled, usesStackedPlacement: sizeClass == .regular)
     }
 }
 

@@ -422,6 +422,15 @@ public struct PlaylistDetailView: View {
                         Button {
                             guard !self.tracks.isEmpty else { return }
                             pendingPlayback = nil
+                            collectionActions.play(route, true)
+                        } label: {
+                            Label(pageText("随机播放"), systemImage: "shuffle").labelStyle(.iconOnly)
+                        }
+                        .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
+                        .disabled(tracks.isEmpty)
+                        Button {
+                            guard !self.tracks.isEmpty else { return }
+                            pendingPlayback = nil
                             collectionActions.play(route, false)
                         } label: {
                             HStack(spacing: 5) {
@@ -435,15 +444,6 @@ public struct PlaylistDetailView: View {
                             .contentShape(.capsule)
                         }
                         .buttonStyle(PlainButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
-                        .disabled(tracks.isEmpty)
-                        Button {
-                            guard !self.tracks.isEmpty else { return }
-                            pendingPlayback = nil
-                            collectionActions.play(route, true)
-                        } label: {
-                            Label(pageText("随机播放"), systemImage: "shuffle").labelStyle(.iconOnly)
-                        }
-                        .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
                         .disabled(tracks.isEmpty)
                         if library.canCollectPreview(playlist) {
                             Button {

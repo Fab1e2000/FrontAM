@@ -15,28 +15,42 @@ public enum HomeMetrics {
     public static let artworkSize: CGFloat = 161
     public static let heroWidth: CGFloat = 248
     public static let heroHeight: CGFloat = 330
+
+    public static func margin(isRegular: Bool) -> CGFloat { isRegular ? 28 : margin }
+    public static func cardSpacing(isRegular: Bool) -> CGFloat { isRegular ? 16 : cardSpacing }
+    public static func sectionSpacing(isRegular: Bool) -> CGFloat { isRegular ? 36 : sectionSpacing }
+    public static func artworkSize(isRegular: Bool) -> CGFloat { isRegular ? 196 : artworkSize }
+    public static func songColumnSpacing(isRegular: Bool) -> CGFloat { isRegular ? 24 : cardSpacing }
+    public static func songColumnWidth(containerWidth: CGFloat, isRegular: Bool) -> CGFloat {
+        guard isRegular else { return max(240, containerWidth - 28) }
+        return containerWidth >= 700 ? 336 : max(260, containerWidth - 48)
+    }
 }
 
 public struct HomeFeedView: View {
     public let model: HomeContentModel
     @Environment(\.openLibraryRoute) private var openRoute
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var quickActionScrollID: HomeQuickAction?
     @State private var quickActionSource: (() -> UIView?)?
     @State private var artworkSources = LibraryArtworkSources()
 
     public var body: some View {
+        let isRegular = sizeClass == .regular
+        let margin = HomeMetrics.margin(isRegular: isRegular)
+        let cardSpacing = HomeMetrics.cardSpacing(isRegular: isRegular)
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: HomeMetrics.sectionSpacing) {
+            LazyVStack(alignment: .leading, spacing: HomeMetrics.sectionSpacing(isRegular: isRegular)) {
                 if model.isGuest {
                     HStack(spacing: 16) {
                         Text(pageText("登录，发现为你推荐的音乐")).font(.subheadline).foregroundStyle(.secondary)
                         Spacer(minLength: 0)
                         Button(pageText("登录"), action: model.login).font(.subheadline.weight(.semibold))
-                    }.padding(.horizontal, HomeMetrics.margin)
+                    }.padding(.horizontal, margin)
                 }
                 if !model.quickActions.isEmpty {
                     ScrollView(.horizontal) {
-                        LazyHStack(spacing: HomeMetrics.cardSpacing) {
+                        LazyHStack(spacing: cardSpacing) {
                             ForEach(model.quickActions) { item in
                                 HomeQuickActionCard(item: item, state: model.quickActionStates[item.action] ?? .idle,
                                                     sources: artworkSources, sourceID: "\(model.navigationOwnerID ?? "public"):quick:\(item.id)",
@@ -47,7 +61,7 @@ public struct HomeFeedView: View {
                             }
                         }.scrollTargetLayout()
                     }
-                    .contentMargins(.horizontal, HomeMetrics.margin, for: .scrollContent)
+                    .contentMargins(.horizontal, margin, for: .scrollContent)
                     .scrollTargetBehavior(.viewAligned)
                     .scrollIndicators(.hidden)
                     .scrollClipDisabled()
@@ -56,7 +70,7 @@ public struct HomeFeedView: View {
                 }
                 ForEach(model.feedIssues.filter { $0.sectionID == nil }) { issue in
                     HomeFeedIssueRow(issue: issue) { await model.retryIssue(issue.id) }
-                        .padding(.horizontal, HomeMetrics.margin)
+                        .padding(.horizontal, margin)
                 }
                 ForEach(model.sections) { section in
                     let issue = model.feedIssues.first { $0.sectionID == section.id }
@@ -71,7 +85,7 @@ public struct HomeFeedView: View {
                 }
             }
             .padding(.top, 15)
-            .padding(.bottom, 24)
+            .padding(.bottom, isRegular ? 88 : 24)
         }
         .refreshable { await model.refresh() }
         .onChange(of: model.quickActionRoute, initial: true) { _, route in
@@ -441,7 +455,9 @@ private struct HomeContentShelf: View {
     let prepareNavigation: (LibraryNavigationPreview) -> Void
     let retry: () async -> Void
     let play: (HomeContentItem) -> Void
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @ScaledMetric(relativeTo: .title3) private var headingSize: CGFloat = 19
+    private var isRegular: Bool { sizeClass == .regular }
     private var songGroups: [[HomeContentItem]] {
         var groups: [[HomeContentItem]] = []
         for item in section.items {
@@ -452,10 +468,11 @@ private struct HomeContentShelf: View {
         return groups
     }
     var body: some View {
+        let margin = HomeMetrics.margin(isRegular: isRegular)
         VStack(alignment: .leading, spacing: HomeMetrics.headingSpacing) {
             if !section.title.isEmpty {
-                Text(section.title).font(.system(size: headingSize, weight: .semibold))
-                    .padding(.horizontal, HomeMetrics.margin)
+                Text(section.title).font(.system(size: isRegular ? headingSize + 2 : headingSize, weight: .semibold))
+                    .padding(.horizontal, margin)
                     .accessibilityAddTraits(.isHeader)
                     .accessibilityIdentifier("home.heading.\(section.id)")
             }
@@ -468,38 +485,42 @@ private struct HomeContentShelf: View {
             }
             if let issue {
                 HomeFeedIssueRow(issue: issue, retry: retry)
-                    .padding(.horizontal, HomeMetrics.margin)
+                    .padding(.horizontal, margin)
             }
         }
     }
     private var scrollContent: some View {
-            ScrollView(.horizontal) {
-                LazyHStack(alignment: .top, spacing: HomeMetrics.cardSpacing) {
-                    if section.kind == .songs {
-                        ForEach(songGroups, id: \.first!.id) { group in
-                            VStack(spacing: 0) {
-                                ForEach(group) { item in
-                                    HomeSongRecommendationRow(item: item, ownerID: ownerID, prepareNavigation: prepareNavigation) { play(item) }
-                                    if item.id != group.last?.id { Divider().padding(.leading, DesignTokens.Spacing.rowDividerInset) }
-                                }
-                            }
-                            .containerRelativeFrame(.horizontal) { width, _ in
-                                max(240, width - 28)
+        let margin = HomeMetrics.margin(isRegular: isRegular)
+        let spacing = section.kind == .songs
+            ? HomeMetrics.songColumnSpacing(isRegular: isRegular)
+            : HomeMetrics.cardSpacing(isRegular: isRegular)
+        return ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: spacing) {
+                if section.kind == .songs {
+                    ForEach(songGroups, id: \.first!.id) { group in
+                        VStack(spacing: 0) {
+                            ForEach(group) { item in
+                                HomeSongRecommendationRow(item: item, ownerID: ownerID, prepareNavigation: prepareNavigation) { play(item) }
+                                if item.id != group.last?.id { Divider().padding(.leading, DesignTokens.Spacing.rowDividerInset) }
                             }
                         }
-                    } else {
-                        ForEach(section.items) { item in
-                            HomeContentCard(item: item, large: section.kind == .hero, ownerID: ownerID,
-                                            sources: sources, sourceID: "\(ownerID ?? "public"):\(section.id):\(item.id)",
-                                            prepareNavigation: prepareNavigation) { play(item) }
+                        .containerRelativeFrame(.horizontal) { width, _ in
+                            HomeMetrics.songColumnWidth(containerWidth: width, isRegular: isRegular)
                         }
                     }
-                }.scrollTargetLayout()
-            }
-            .contentMargins(.horizontal, HomeMetrics.margin, for: .scrollContent)
-            .scrollIndicators(.hidden)
-            .scrollClipDisabled()
-            .accessibilityIdentifier("home.shelf.\(section.id)")
+                } else {
+                    ForEach(section.items) { item in
+                        HomeContentCard(item: item, large: section.kind == .hero, ownerID: ownerID,
+                                        sources: sources, sourceID: "\(ownerID ?? "public"):\(section.id):\(item.id)",
+                                        prepareNavigation: prepareNavigation) { play(item) }
+                    }
+                }
+            }.scrollTargetLayout()
+        }
+        .contentMargins(.horizontal, margin, for: .scrollContent)
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+        .accessibilityIdentifier("home.shelf.\(section.id)")
     }
 
 }
@@ -553,8 +574,10 @@ private struct HomeContentCard: View {
     @Environment(\.artworkLoadAction) private var loadArtwork
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
+        let coverSize = HomeMetrics.artworkSize(isRegular: sizeClass == .regular)
         Button {
             switch item.action {
             case .navigate(let route):
@@ -566,8 +589,8 @@ private struct HomeContentCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 cover
-                    .frame(width: large ? HomeMetrics.heroWidth : HomeMetrics.artworkSize,
-                           height: large ? nil : HomeMetrics.artworkSize)
+                    .frame(width: large ? HomeMetrics.heroWidth : coverSize,
+                           height: large ? nil : coverSize)
                     .clipShape(.rect(cornerRadius: large ? DesignTokens.Radius.heroCard : DesignTokens.Radius.card))
                     .overlay { if !large && item.style == .favorites { RoundedRectangle(cornerRadius: DesignTokens.Radius.card).strokeBorder(.black.opacity(0.10), lineWidth: 1 / displayScale) } }
                     .background {
@@ -585,7 +608,7 @@ private struct HomeContentCard: View {
                         }
                     }
                 }
-            }.frame(width: large ? HomeMetrics.heroWidth : HomeMetrics.artworkSize, alignment: .leading)
+            }.frame(width: large ? HomeMetrics.heroWidth : coverSize, alignment: .leading)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)

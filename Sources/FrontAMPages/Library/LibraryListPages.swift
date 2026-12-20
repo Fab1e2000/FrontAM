@@ -406,6 +406,7 @@ public struct AlbumsGridView: View {
     @Environment(\.openLibraryRoute) private var openLibraryRoute
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     private struct ProjectionInput: Equatable {
         let albums: [LibraryShelfItem]
@@ -474,7 +475,7 @@ public struct AlbumsGridView: View {
         .libraryNavigationTitle(pageText("专辑"))
         .libraryTitleDisplayMode(.large)
         .libraryRootAccountButton()
-        .librarySearchable(text: $query, prompt: pageText("搜索专辑"))
+        .librarySearchable(text: $query, prompt: pageText("搜索专辑"), usesStackedPlacement: sizeClass == .regular)
         .task(id: input) {
             await projection.computeIfNeeded(
                 for: input,
@@ -521,9 +522,9 @@ public struct AlbumsGridView: View {
                         ForEach(shown) { item in CollectionCardLink(item: item) { AlbumCard(item: item) } }
                     }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, sizeClass == .regular ? 24 : 20)
                 .padding(.top, 10)
-                .padding(.bottom, 24)
+                .padding(.bottom, sizeClass == .regular ? 88 : 24)
             }
         case .list:
             GenericCollectionList(items: shown,
@@ -592,6 +593,7 @@ public struct ArtistsListView: View {
     @State private var filter: LibraryFilter
     @State private var query = ""
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     public var body: some View {
         let results = LibraryArtistEntry.visible(artists, filter: filter, query: query)
@@ -627,7 +629,7 @@ public struct ArtistsListView: View {
         }
         .libraryNavigationTitle(pageText("艺人"))
         .libraryTitleDisplayMode(.large)
-        .librarySearchable(text: $query, prompt: pageText("搜索艺人"))
+        .librarySearchable(text: $query, prompt: pageText("搜索艺人"), usesStackedPlacement: sizeClass == .regular)
         .libraryRootAccountButton()
         .toolbar {
             if !downloadedOnly {

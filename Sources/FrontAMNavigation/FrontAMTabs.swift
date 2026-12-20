@@ -69,6 +69,10 @@ private final class FrontAMTabGroupContainerController: UIViewController {
     }
 }
 
+extension EnvironmentValues {
+    @Entry public var frontAMSidebarVisible: Bool = false
+}
+
 public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
     @Binding private var selection: Tab
     private let colorScheme: ColorScheme?
@@ -77,6 +81,8 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
     private let order: () -> [Tab]
     private let sidebarGroups: () -> [FrontAMTabGroup<Tab>]
     private let retainsHiddenTab: (Tab) -> Bool
+    private let sidebarBottomView: (() -> AnyView)?
+    private let onSidebarVisibilityChange: ((Bool) -> Void)?
     private let items: (EnvironmentValues) -> [FrontAMTabItem<Tab>]
 
     public init(selection: Binding<Tab>, colorScheme: ColorScheme? = nil, orderStore: FrontAMTabStorage? = nil,
@@ -84,6 +90,8 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
                 order: @escaping () -> [Tab],
                 sidebarGroups: @escaping () -> [FrontAMTabGroup<Tab>] = { [] },
                 retainsHiddenTab: @escaping (Tab) -> Bool = { _ in false },
+                sidebarBottomView: (() -> AnyView)? = nil,
+                onSidebarVisibilityChange: ((Bool) -> Void)? = nil,
                 items: @escaping (EnvironmentValues) -> [FrontAMTabItem<Tab>]) {
         _selection = selection
         self.colorScheme = colorScheme
@@ -92,10 +100,15 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         self.order = order
         self.sidebarGroups = sidebarGroups
         self.retainsHiddenTab = retainsHiddenTab
+        self.sidebarBottomView = sidebarBottomView
+        self.onSidebarVisibilityChange = onSidebarVisibilityChange
         self.items = items
     }
 
-    public func makeCoordinator() -> Coordinator { Coordinator(selection: $selection, order: order, sidebarGroups: sidebarGroups) }
+    public func makeCoordinator() -> Coordinator {
+        Coordinator(selection: $selection, order: order, sidebarGroups: sidebarGroups,
+                    onSidebarVisibilityChange: onSidebarVisibilityChange)
+    }
 
     public func makeUIViewController(context: Context) -> UITabBarController {
         let coordinator = context.coordinator
@@ -103,9 +116,13 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         let controller = UITabBarController()
         controller.delegate = coordinator
         controller.mode = .tabSidebar
+        controller.sidebar.delegate = coordinator
         controller.tabBarMinimizeBehavior = .onScrollDown
         if let customizationIdentifier {
             controller.customizationIdentifier = customizationIdentifier
+        }
+        if UIDevice.current.userInterfaceIdiom == .pad, let sidebarBottomView {
+            coordinator.installSidebarBottomView(sidebarBottomView(), in: controller)
         }
         coordinator.controller = controller
         coordinator.observeOrder(in: orderStore?.defaults)
@@ -141,6 +158,10 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             Self.applySelectedItemAppearance(style, to: controller.tabBar)
         }
         updateAppearance(of: controller, coordinator: coordinator)
+        DispatchQueue.main.async { [weak coordinator, weak controller] in
+            guard let coordinator, let controller else { return }
+            coordinator.reportSidebarVisibility(of: controller)
+        }
         return controller
     }
 
@@ -149,6 +170,10 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         coordinator.selection = $selection
         coordinator.order = order
         coordinator.sidebarGroups = sidebarGroups
+        coordinator.onSidebarVisibilityChange = onSidebarVisibilityChange
+        if UIDevice.current.userInterfaceIdiom == .pad, let sidebarBottomView {
+            coordinator.installSidebarBottomView(sidebarBottomView(), in: controller)
+        }
         coordinator.updateItems(items(context.environment), retaining: retainsHiddenTab)
         coordinator.observeOrder(in: orderStore?.defaults)
         let desired = order()
@@ -156,6 +181,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         coordinator.apply(desired, groups: desiredGroups, to: controller, animated: !coordinator.appliedOrder.isEmpty)
         coordinator.syncSelection(selection, desired: desired, in: controller)
         updateAppearance(of: controller, coordinator: coordinator)
+        coordinator.reportSidebarVisibility(of: controller)
     }
 
     private func updateAppearance(of controller: UITabBarController, coordinator: Coordinator) {
@@ -201,7 +227,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         }
     }
 
-    @MainActor public final class Coordinator: NSObject, UITabBarControllerDelegate {
+    @MainActor public final class Coordinator: NSObject, UITabBarControllerDelegate, UITabBarController.Sidebar.Delegate {
         struct GroupSignature: Equatable {
             let identifier: String
             let title: String
@@ -213,11 +239,14 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         fileprivate var selection: Binding<Tab>
         fileprivate var order: () -> [Tab]
         fileprivate var sidebarGroups: () -> [FrontAMTabGroup<Tab>]
+        fileprivate var onSidebarVisibilityChange: ((Bool) -> Void)?
         private(set) var builtTabs: [Tab: UITab] = [:]
         private var builtGroups: [String: UITabGroup] = [:]
         private var groupContainers: [String: FrontAMTabGroupContainerController] = [:]
         private var tabToGroupID: [Tab: String] = [:]
         private var cachedGroupChildControllers: [Tab: UIViewController] = [:]
+        private var sidebarBottomHostingController: UIHostingController<AnyView>?
+        private var lastReportedSidebarVisible: Bool?
         fileprivate var appliedOrder: [Tab] = []
         fileprivate var appliedGroups: [GroupSignature] = []
         fileprivate weak var controller: UITabBarController?
@@ -229,10 +258,36 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         private var observedDefaults: UserDefaults?
 
         fileprivate init(selection: Binding<Tab>, order: @escaping () -> [Tab],
-                         sidebarGroups: @escaping () -> [FrontAMTabGroup<Tab>]) {
+                         sidebarGroups: @escaping () -> [FrontAMTabGroup<Tab>],
+                         onSidebarVisibilityChange: ((Bool) -> Void)?) {
             self.selection = selection
             self.order = order
             self.sidebarGroups = sidebarGroups
+            self.onSidebarVisibilityChange = onSidebarVisibilityChange
+        }
+
+        fileprivate func installSidebarBottomView(_ view: AnyView, in controller: UITabBarController) {
+            if let existing = sidebarBottomHostingController {
+                existing.rootView = view
+                if controller.sidebar.bottomBarView !== existing.view {
+                    controller.sidebar.bottomBarView = existing.view
+                }
+                return
+            }
+            let host = UIHostingController(rootView: view)
+            host.view.backgroundColor = .clear
+            host.sizingOptions = [.intrinsicContentSize]
+            sidebarBottomHostingController = host
+            controller.sidebar.bottomBarView = host.view
+        }
+
+        fileprivate func reportSidebarVisibility(of controller: UITabBarController) {
+            let visible = UIDevice.current.userInterfaceIdiom == .pad
+                && controller.sidebar.isAvailable
+                && !controller.sidebar.isHidden
+            guard lastReportedSidebarVisible != visible else { return }
+            lastReportedSidebarVisible = visible
+            onSidebarVisibilityChange?(visible)
         }
 
         fileprivate static func groupSignature(_ groups: [FrontAMTabGroup<Tab>]) -> [GroupSignature] {
@@ -269,6 +324,9 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             guard let groupID = tabToGroupID[id],
                   let container = groupContainers[groupID],
                   let childVC = groupChildController(for: id) else { return }
+            if let group = builtGroups[groupID], let tab = builtTabs[id], group.selectedChild !== tab {
+                group.selectedChild = tab
+            }
             container.show(childVC)
         }
 
@@ -329,11 +387,13 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             guard let item = items[id] else { return nil }
             if let existing = builtTabs[id] {
                 if existing.title != item.title { existing.title = item.title }
+                if existing.image !== item.image { existing.image = item.image }
                 return existing
             }
             if item.isSearch {
                 let tab = UISearchTab { _ in item.makeController() }
                 tab.title = item.title
+                tab.image = item.image ?? UIImage(systemName: "magnifyingglass")
                 tab.preferredPlacement = .pinned
                 tab.automaticallyActivatesSearch = false
                 builtTabs[id] = tab
@@ -375,8 +435,15 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
                 return existing
             }
 
-            let group = UITabGroup(title: spec.title, image: spec.image, identifier: spec.identifier, children: childTabs) { [weak self] _ in
-                if let vc = self?.groupChildController(for: firstID) {
+            let group = UITabGroup(title: spec.title, image: spec.image, identifier: spec.identifier, children: childTabs) { [weak self] tab in
+                let activeID: Tab
+                if let selected = (tab as? UITabGroup)?.selectedChild,
+                   let match = self?.builtTabs.first(where: { $0.value === selected || $0.value.identifier == selected.identifier })?.key {
+                    activeID = match
+                } else {
+                    activeID = firstID
+                }
+                if let vc = self?.groupChildController(for: activeID) {
                     container.show(vc)
                 }
                 return container
@@ -455,7 +522,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             order.first { builtTabs[$0] != nil && !(builtTabs[$0] is UISearchTab) } ?? order.first
         }
 
-        func apply(_ order: [Tab], groups: [FrontAMTabGroup<Tab>], to controller: UITabBarController, animated: Bool) {
+        func apply(_ order: [Tab], groups: [FrontAMTabGroup<Tab>] = [], to controller: UITabBarController, animated: Bool) {
             let nextGroups = Self.groupSignature(groups)
             guard appliedOrder != order || appliedGroups != nextGroups else { return }
             let next = buildControllerTabs(order: order, groups: groups)
@@ -500,6 +567,59 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
                 staleSelectionsBeforePending.removeAll()
                 lastSyncedSelection = id
             }
+        }
+
+        // MARK: - UITabBarController.Sidebar.Delegate
+
+        public func tabBarController(_ tabBarController: UITabBarController,
+                                     sidebarAvailabilityDidChange sidebar: UITabBarController.Sidebar) {
+            reportSidebarVisibility(of: tabBarController)
+        }
+
+        public func tabBarController(_ tabBarController: UITabBarController,
+                                     sidebarVisibilityWillChange sidebar: UITabBarController.Sidebar,
+                                     animator: any UITabBarController.Sidebar.Animating) {
+            reportSidebarVisibility(of: tabBarController)
+            animator.addCompletion { [weak self, weak tabBarController] in
+                guard let self, let tabBarController else { return }
+                self.reportSidebarVisibility(of: tabBarController)
+            }
+        }
+
+        public func tabBarController(_ tabBarController: UITabBarController,
+                                     sidebar: UITabBarController.Sidebar,
+                                     update item: UITabSidebarItem) {
+            var content = item.defaultContentConfiguration()
+            var background = item.defaultBackgroundConfiguration()
+            let itemTab: UITab?
+            if case .tab(let tab) = item.content {
+                itemTab = tab
+            } else {
+                itemTab = nil
+            }
+            if itemTab is UISearchTab, content.image == nil {
+                content.image = UIImage(systemName: "magnifyingglass")
+            }
+            if !(itemTab is UITabGroup) {
+                content.imageProperties.reservedLayoutSize = CGSize(
+                    width: UIListContentConfiguration.ImageProperties.standardDimension,
+                    height: 0
+                )
+            }
+            let isSelected = item.configurationState.isSelected && !(itemTab is UITabGroup)
+            if isSelected {
+                background.backgroundColor = UIColor { traits in
+                    traits.userInterfaceStyle == .dark
+                        ? UIColor.white.withAlphaComponent(0.14)
+                        : UIColor.label.withAlphaComponent(0.08)
+                }
+                content.textProperties.color = .label
+                if itemTab?.image?.renderingMode != .alwaysOriginal {
+                    content.imageProperties.tintColor = tabBarController.view.tintColor
+                }
+            }
+            item.contentConfiguration = content
+            item.backgroundConfiguration = background
         }
     }
 }

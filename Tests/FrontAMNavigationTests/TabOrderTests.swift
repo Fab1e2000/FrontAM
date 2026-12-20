@@ -222,4 +222,46 @@ final class TabOrderTests: XCTestCase {
             XCTAssertEqual(tbc.selectedTab?.identifier, expectedID)
         }
     }
+
+    @MainActor func testSidebarGroupSelectionKeepsSelectedChild() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        var selection = "home"
+        let order = ["home", "search"]
+        let groups = [
+            FrontAMTabGroup(identifier: "sidebar.playlists", title: "播放列表",
+                            children: ["playlists", "favorites", "pl-1"], sidebarOnly: true),
+        ]
+        let binding = Binding(get: { selection }, set: { selection = $0 })
+        let items: [FrontAMTabItem<String>] = [
+            FrontAMTabItem(id: "home", identifier: "home", title: "Home", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "search", identifier: "search", title: "Search", isSearch: true, makeController: { UIViewController() }),
+            FrontAMTabItem(id: "playlists", identifier: "playlists", title: "All Playlists", makeController: {
+                let vc = UIViewController(); vc.title = "playlists"; return vc
+            }),
+            FrontAMTabItem(id: "favorites", identifier: "favorites", title: "Favorites", makeController: {
+                let vc = UIViewController(); vc.title = "favorites"; return vc
+            }),
+            FrontAMTabItem(id: "pl-1", identifier: "pl-1", title: "My Playlist", makeController: {
+                let vc = UIViewController(); vc.title = "pl-1"; return vc
+            }),
+        ]
+        let tabs = FrontAMTabs(selection: binding, order: { order }, sidebarGroups: { groups }) { _ in items }
+        let coordinator = tabs.makeCoordinator()
+        let controller = UITabBarController()
+        controller.delegate = coordinator
+        coordinator.updateItems(items, retaining: { _ in true })
+        coordinator.apply(order, groups: groups, to: controller, animated: false)
+
+        let playlistTab = try XCTUnwrap(coordinator.builtTabs["pl-1"])
+        let group = try XCTUnwrap(controller.tabs.compactMap { $0 as? UITabGroup }.first)
+        group.selectedChild = playlistTab
+
+        coordinator.syncSelection("pl-1", desired: order, in: controller)
+        XCTAssertTrue(controller.selectedTab === playlistTab)
+        XCTAssertTrue(group.selectedChild === playlistTab)
+
+        let container = try XCTUnwrap(group.viewController)
+        container.loadViewIfNeeded()
+        XCTAssertEqual(container.children.first?.title, "pl-1")
+    }
 }

@@ -107,6 +107,7 @@ public struct LibraryHomeView: View {
                 }
                 Section {
                     RecentlyAddedGrid(items: recentlyAdded,
+                                      showsHeader: sizeClass != .regular || !pinned.isEmpty,
                                       playSong: playSong, songForMenu: songForMenu)
                         .padding(.top, sizeClass == .regular ? 8 : 17)
                         .padding(.bottom, 16)
@@ -221,6 +222,7 @@ private struct LibraryCategoryRows: View {
 
 private struct RecentlyAddedGrid: View {
     let items: [LibraryShelfItem]
+    var showsHeader = true
     var playSong: (String) -> Void = { _ in }
     var songForMenu: (String) -> LibrarySongItem? = { _ in nil }
     @Environment(\.dynamicTypeSize) private var textSize
@@ -229,9 +231,11 @@ private struct RecentlyAddedGrid: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 13) {
-            Text(pageText("最近添加"))
-                .font(.title2.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
+            if showsHeader {
+                Text(pageText("最近添加"))
+                    .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
+            }
             if textSize.isAccessibilitySize {
                 LazyVStack(alignment: .leading, spacing: 20) {
                     ForEach(visibleItems) { item in
