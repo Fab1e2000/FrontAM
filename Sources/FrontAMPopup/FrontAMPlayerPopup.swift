@@ -44,7 +44,14 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     @Environment(PlayerActions.self) private var actions: PlayerActions?
     @State private var artwork: UIImage?
     @State private var artworkTrackID: String?
+    @State private var artworkLoadFailed = false
+    @State private var artworkRetryToken = 0
     @State private var interactionDelegate = PlayerPopupInteractionDelegate()
+
+    private struct ArtworkLoadKey: Equatable {
+        let track: PlayerTrack?
+        let retryToken: Int
+    }
     @State private var barMetrics = PopupBarLayoutMetrics()
     @State private var volumeHUDRefreshID = 0
     @State private var pageRequest: NowPlayingPageRequest?
@@ -128,7 +135,18 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
             .onChange(of: displayedTrack == nil, initial: true) { _, empty in
                 if empty { isPresented = false }
             }
-            .task(id: displayedTrack) {
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active, artworkLoadFailed, displayedTrack?.coverURL != nil {
+                    artworkRetryToken &+= 1
+                }
+            }
+            .onChange(of: isSuppressed) { _, suppressed in
+                if !suppressed, artworkLoadFailed, displayedTrack?.coverURL != nil {
+                    artworkRetryToken &+= 1
+                }
+            }
+            .task(id: ArtworkLoadKey(track: displayedTrack, retryToken: artworkRetryToken)) {
+                artworkLoadFailed = false
                 let track = displayedTrack
                 if artworkTrackID != track?.id {
                     artwork = track?.coverURL.flatMap { PlayerPopupArtwork.cached(for: $0, using: artworkProvider) }
@@ -143,9 +161,31 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
                     artwork = cached
                     return
                 }
-                guard let image = try? await artworkProvider.load(request),
-                      !Task.isCancelled else { return }
-                artwork = image
+                for attempt in 0..<2 {
+                    do {
+                        let image = try await artworkProvider.load(request)
+                        try Task.checkCancellation()
+                        artwork = image
+                        return
+                    } catch is CancellationError {
+                        return
+                    } catch {
+                        guard !Task.isCancelled else { return }
+                        if attempt == 0 {
+                            do {
+                                try await Task.sleep(for: .milliseconds(350))
+                            } catch {
+                                return
+                            }
+                            if let cached = artworkProvider.cached(request) {
+                                artwork = cached
+                                return
+                            }
+                            continue
+                        }
+                        artworkLoadFailed = true
+                    }
+                }
             }
     }
 
@@ -328,6 +368,12 @@ private struct PlayerPopupArtworkPrefetcher: View {
     let scenePhase: ScenePhase
     let artwork: PlayerArtworkProvider
     @Environment(PlayerState.self) private var player
+    @State private var foregroundRetryToken = 0
+
+    private struct ArtworkPreparationKey: Equatable {
+        let ids: [String]
+        let retryToken: Int
+    }
 
     private var prefetchURLs: [URL] {
         scenePhase == .active && (isPresented || player.isPlaying) ? player.adjacentArtworkURLs : []
@@ -343,7 +389,14 @@ private struct PlayerPopupArtworkPrefetcher: View {
         Color.clear
             .frame(width: 0, height: 0)
             .accessibilityHidden(true)
-            .task(id: artworkLoadIDs) {
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active,
+                      let track = player.currentTrack,
+                      track.coverURL == nil,
+                      track.artworkLoadID != nil else { return }
+                foregroundRetryToken &+= 1
+            }
+            .task(id: ArtworkPreparationKey(ids: artworkLoadIDs, retryToken: foregroundRetryToken)) {
                 for id in Set(artworkLoadIDs) { artwork.prepare(id) }
             }
             .task(id: prefetchURLs) {

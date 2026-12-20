@@ -16,6 +16,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
     @Environment(PlayerActions.self) private var actions
     @Environment(PlayerState.self) private var player
     @Environment(\.playerVisualsActive) private var visualsActive
+    @Environment(\.scenePhase) private var scenePhase
     @Environment(PlayerServices.self) private var services: PlayerServices?
     let entries: [PlayerQueueEntry]
     let version: PlayerQueueVersion
@@ -556,12 +557,23 @@ struct NowPlayingQueueList: UIViewRepresentable {
         private var contentRevision: UInt64 = 0
         private(set) var snapshotApplicationCount = 0
         private var prefetchedArtwork: [IndexPath: Task<Void, Never>] = [:]
-        private struct VisibleArtwork {
+        @MainActor
+        private final class VisibleArtwork {
             let identity: String
             let task: Task<Void, Never>?
             let prefetch: Task<Void, Never>?
+            var observer: Task<Void, Never>?
+            var isCompleted: Bool
+
+            init(identity: String, task: Task<Void, Never>?, prefetch: Task<Void, Never>?) {
+                self.identity = identity
+                self.task = task
+                self.prefetch = prefetch
+                self.isCompleted = (task == nil)
+            }
 
             func cancel() {
+                observer?.cancel()
                 task?.cancel()
                 prefetch?.cancel()
             }
@@ -717,6 +729,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 refreshed = true
             }
             let becameActive = !wasVisible
+            let becameSceneActive = previousList?.scenePhase != .active && list.scenePhase == .active
             let servicesChanged = previousList?.services !== list.services
             if servicesChanged { cancelArtworkRequests() }
             if !hasApplied || becameActive {
@@ -744,7 +757,9 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     }
                     scrollViewDidScroll(collectionView)
                 }
-                if becameActive || entriesChanged || historyChanged || trackChanged || servicesChanged { requestVisibleArtwork() }
+                if becameActive || becameSceneActive || entriesChanged || historyChanged || trackChanged || servicesChanged {
+                    requestVisibleArtwork(retryMissingCover: true)
+                }
             }
             if let nativeOrder {
                 currentItemIdentifiers = nativeOrder
@@ -942,12 +957,12 @@ struct NowPlayingQueueList: UIViewRepresentable {
             configure(cell, item: item)
         }
 
-        private func requestVisibleArtwork() {
+        private func requestVisibleArtwork(retryMissingCover: Bool = false) {
             guard latest?.visualsActive == true, let collectionView, let dataSource else { return }
             for indexPath in collectionView.indexPathsForVisibleItems {
                 guard let item = dataSource.itemIdentifier(for: indexPath),
                       let cell = collectionView.cellForItem(at: indexPath) else { continue }
-                requestVisibleArtwork(for: cell, item: item, at: indexPath)
+                requestVisibleArtwork(for: cell, item: item, at: indexPath, retryMissingCover: retryMissingCover)
             }
         }
 
@@ -969,25 +984,45 @@ struct NowPlayingQueueList: UIViewRepresentable {
             visibleArtwork.removeValue(forKey: ObjectIdentifier(cell))?.cancel()
         }
 
-        private func requestVisibleArtwork(for cell: UICollectionViewCell, item: Item, at indexPath: IndexPath) {
+        private func requestVisibleArtwork(
+            for cell: UICollectionViewCell,
+            item: Item,
+            at indexPath: IndexPath,
+            retryMissingCover: Bool = false
+        ) {
             guard let latest, latest.visualsActive else { return }
             let cellID = ObjectIdentifier(cell)
-            let identity = artworkIdentity(for: item)
-            guard visibleArtwork[cellID]?.identity != identity else { return }
+            let track = song(for: item)
+            let identity = track?.artworkLoadID
+            if let existing = visibleArtwork[cellID], existing.identity == identity {
+                let needsRetry = retryMissingCover && track?.coverURL == nil && existing.isCompleted
+                guard needsRetry else { return }
+            }
             visibleArtwork.removeValue(forKey: cellID)?.cancel()
             if let identity {
                 let task = latest.services?.artwork.prepareQueue(identity, foreground: true)
                 let prefetch = prefetchedArtwork.removeValue(forKey: indexPath)
-                visibleArtwork[cellID] = VisibleArtwork(identity: identity, task: task, prefetch: prefetch)
+                let entry = VisibleArtwork(identity: identity, task: task, prefetch: prefetch)
+                visibleArtwork[cellID] = entry
+                if let task {
+                    entry.observer = Task { @MainActor [weak entry] in
+                        await task.value
+                        entry?.isCompleted = true
+                    }
+                }
+            }
+        }
+
+        private func song(for item: Item) -> PlayerTrack? {
+            switch item {
+            case .track(let id): entriesByID[id]?.song
+            case .history(let id): historyByID[id]?.song
+            case .songHeader, .empty: nil
             }
         }
 
         private func artworkIdentity(for item: Item) -> String? {
-            switch item {
-            case .track(let id): entriesByID[id]?.song.artworkLoadID
-            case .history(let id): historyByID[id]?.song.artworkLoadID
-            case .songHeader, .empty: nil
-            }
+            song(for: item)?.artworkLoadID
         }
 
         private func cancelPrefetches() {

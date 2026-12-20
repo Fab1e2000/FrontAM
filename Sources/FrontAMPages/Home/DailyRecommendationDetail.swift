@@ -177,7 +177,7 @@ struct DailyFeaturedArtists: View {
                 }
             }.padding(.horizontal, horizontalMargin)
             ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 12) {
+                LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(artists, id: \.id) { artist in
                         Button { open(.artist(artist.id)) } label: {
                             VStack(spacing: 6) {

@@ -73,10 +73,26 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         _page = State(initialValue: initialPage)
         _geometryState = State(initialValue: geometry)
     }
+    private struct ArtworkPreparationKey: Equatable {
+        let isActive: Bool
+        let isSceneActive: Bool
+        let servicesID: ObjectIdentifier?
+        let ids: [String]
+    }
+
     private var artworkPreparationIDs: [String] {
         guard visualsActive else { return [] }
         return [player.currentTrack?.artworkLoadID, player.previousInOrder?.track.artworkLoadID,
                 player.nextInOrder?.track.artworkLoadID].compactMap { $0 }
+    }
+
+    private var artworkPreparationKey: ArtworkPreparationKey {
+        ArtworkPreparationKey(
+            isActive: isActive,
+            isSceneActive: scenePhase == .active,
+            servicesID: services.map(ObjectIdentifier.init),
+            ids: artworkPreparationIDs
+        )
     }
 
     private var lyricsLoadKey: NowPlayingLyricsModel.LoadKey? {
@@ -142,7 +158,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .environment(\.playerVisualsActive, foregroundVisualsActive)
         .environment(geometryState)
         .environment(progressInteraction)
-        .task(id: artworkPreparationIDs) {
+        .task(id: artworkPreparationKey) {
+            guard visualsActive, !artworkPreparationIDs.isEmpty else { return }
             for identity in Set(artworkPreparationIDs) { services?.artwork.prepare(identity) }
         }
         .task(id: lyricsLoadKey) {

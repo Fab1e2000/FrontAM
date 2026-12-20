@@ -11,16 +11,20 @@ struct ArtworkImage: View {
     var contentMode: ContentMode = .fill
     var fillsFrame = false
     @Environment(\.displayScale) private var displayScale
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.playerVisualsActive) private var visualsActive
     @Environment(PlayerServices.self) private var services: PlayerServices?
     @State private var displayedImage: UIImage?
     @State private var displayedContentID: String?
     @State private var displayedURL: URL?
     @State private var failed = false
+    @State private var retryToken = 0
 
     private struct LoadID: Equatable {
         let content: String?
         let artwork: String?
         let request: PlayerArtworkRequest?
+        let retryToken: Int
     }
 
     var body: some View {
@@ -31,7 +35,7 @@ struct ArtworkImage: View {
                     .overlay {
                         content(image: displayImage(for: request))
                     }
-                    .task(id: LoadID(content: contentID, artwork: artworkLoadID, request: request)) {
+                    .task(id: LoadID(content: contentID, artwork: artworkLoadID, request: request, retryToken: retryToken)) {
                         await loadArtwork(request: request)
                     }
             } else {
@@ -39,7 +43,7 @@ struct ArtworkImage: View {
                     let request = imageRequest(for: proxy.size)
                     content(image: displayImage(for: request))
                         .frame(width: proxy.size.width, height: proxy.size.height)
-                        .task(id: LoadID(content: contentID, artwork: artworkLoadID, request: request)) {
+                        .task(id: LoadID(content: contentID, artwork: artworkLoadID, request: request, retryToken: retryToken)) {
                             await loadArtwork(request: request)
                         }
                 }
@@ -48,6 +52,12 @@ struct ArtworkImage: View {
         .modifier(ArtworkAspectRatioModifier(aspectRatio: aspectRatio, enabled: !fillsFrame))
         .clipShape(.rect(cornerRadius: cornerRadius))
         .accessibilityHidden(true)
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active, failed, url != nil { retryToken &+= 1 }
+        }
+        .onChange(of: visualsActive) { _, active in
+            if active, failed, url != nil { retryToken &+= 1 }
+        }
     }
 
     private func loadArtwork(request: PlayerArtworkRequest?) async {
@@ -57,18 +67,38 @@ struct ArtworkImage: View {
             if url == nil && artworkLoadID == nil { remember(nil) }
             return
         }
-        do {
-            let image: UIImage
-            if let cached = provider.cached(request) {
-                image = cached
-            } else {
-                if retainedImage == nil, let fallback = provider.displayFallback(request) { remember(fallback) }
-                image = try await provider.load(request)
+        if let cached = provider.cached(request) {
+            remember(cached)
+            return
+        }
+        if retainedImage == nil, let fallback = provider.displayFallback(request) {
+            remember(fallback)
+        }
+        for attempt in 0..<2 {
+            do {
+                let image = try await provider.load(request)
+                try Task.checkCancellation()
+                remember(image)
+                return
+            } catch is CancellationError {
+                return
+            } catch {
+                guard !Task.isCancelled else { return }
+                if attempt == 0 {
+                    do {
+                        try await Task.sleep(for: .milliseconds(350))
+                    } catch {
+                        return
+                    }
+                    if let cached = provider.cached(request) {
+                        remember(cached)
+                        return
+                    }
+                    continue
+                }
+                failed = true
             }
-            try Task.checkCancellation()
-            remember(image)
-        } catch is CancellationError { }
-        catch { if !Task.isCancelled { failed = true } }
+        }
     }
 
     private func displayImage(for request: PlayerArtworkRequest?) -> UIImage? {
