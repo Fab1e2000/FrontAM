@@ -345,6 +345,7 @@ public struct SearchResultRow: View {
     @State private var sources = LibraryArtworkSources()
     @State private var coverSize: CGSize?
     @Environment(\.openLibraryRoute) private var openRoute
+    @Environment(\.artworkLoadAction) private var loadArtwork
     public var body: some View {
         if let song = item.song {
             SharedSongRow(
@@ -396,7 +397,7 @@ public struct SearchResultRow: View {
     }
     private func open() {
         guard let route = item.route else { model.onOpen?(item); return }
-        let preview = item.preview(ownerID: model.ownerID, route: route)
+        let preview = item.preview(ownerID: model.ownerID, route: route, provider: loadArtwork.provider)
         model.onPrepareNavigation?(preview)
         openRoute(route, preview: preview, sourceProvider: { [sources, id = item.id] in sources.view(for: id) })
     }
@@ -430,13 +431,14 @@ public struct SearchCategoryContent: View {
     public let subtitleLineLimit: Int?
     @State private var sources = LibraryArtworkSources()
     @Environment(\.openLibraryRoute) private var openRoute
+    @Environment(\.artworkLoadAction) private var loadArtwork
     public var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 24) {
                 ForEach(model.categoryItems) { item in
                     Button {
                         guard let route = item.route else { return }
-                        let preview = item.preview(ownerID: model.ownerID, route: route)
+                        let preview = item.preview(ownerID: model.ownerID, route: route, provider: loadArtwork.provider)
                         model.onPrepareNavigation?(preview)
                         openRoute(route, preview: preview, sourceProvider: { [sources, id = item.id] in sources.view(for: id) })
                     } label: {
@@ -491,11 +493,11 @@ private struct SearchInlineError: View {
 }
 
 private extension MusicSearchItem {
-    @MainActor func preview(ownerID: String?, route: LibraryRoute) -> LibraryNavigationPreview {
+    @MainActor func preview(ownerID: String?, route: LibraryRoute, provider: any FrontAMArtworkProvider) -> LibraryNavigationPreview {
         var cover = artwork
-        if case .file(let url) = cover, let image = FrontAMLocalArtworkProvider.shared.cached(url, pixels: 0),
+        if case .file(let url) = cover, let image = provider.cached(url, pixels: 0),
            image.size.width == image.size.height { cover = .image(Image(uiImage: image)) }
         return .init(route: route, ownerID: ownerID, title: title, subtitle: subtitle, artwork: cover,
-                     originalArtwork: artwork)
+                     originalArtwork: artwork, artworkProvider: provider)
     }
 }

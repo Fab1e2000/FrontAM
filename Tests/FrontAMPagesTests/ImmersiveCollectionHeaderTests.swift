@@ -104,7 +104,7 @@ struct ImmersiveCollectionHeaderTests {
         }
 
         let host = UIHostingController(rootView: makeRoot(detail: initial, awaiting: true))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 874)) as! UIWindow
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
@@ -191,7 +191,7 @@ struct ImmersiveCollectionHeaderTests {
         }
 
         let host = UIHostingController(rootView: makeRoot(detail: withoutCaption))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 402, height: 874))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 874)) as! UIWindow
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }

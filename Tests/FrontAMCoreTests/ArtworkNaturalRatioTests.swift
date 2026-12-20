@@ -3,6 +3,20 @@ import XCTest
 @testable import FrontAMCore
 
 @MainActor final class ArtworkNaturalRatioTests: XCTestCase {
+    // Pixel assertions require the decoded image to stay resident during the
+    // synchronous render, even if NSCache is purged under simulator pressure.
+    private final class FixtureProvider: FrontAMArtworkProvider {
+        let url: URL
+        let image: UIImage
+        init(url: URL, image: UIImage) { self.url = url; self.image = image }
+        func cached(_ url: URL, pixels: Int) -> UIImage? { url == self.url ? image : nil }
+        func load(_ url: URL, pixels: Int) async -> UIImage? { cached(url, pixels: pixels) }
+        func resolvedURL(for id: String) -> URL? { nil }
+        func registerResolvedArtwork(_ id: String, url: URL) {}
+        func cachedBackdrop(for artwork: Artwork) -> AlbumArtworkBackdrop? { nil }
+        func loadBackdrop(for url: URL) async -> AlbumArtworkBackdrop? { nil }
+    }
+
     /// Green ends and a red middle on the long axis: seeing both ends proves nothing was cropped.
     private func cover(width: Int, height: Int) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
@@ -22,8 +36,9 @@ import XCTest
         try XCTUnwrap(cover(width: width, height: height).pngData()).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
         let loaded = await FrontAMLocalArtworkProvider.shared.load(url, pixels: 512)
-        XCTAssertNotNil(loaded)
+        let provider = FixtureProvider(url: url, image: try XCTUnwrap(loaded))
         let renderer = ImageRenderer(content: ArtworkView(artwork: .file(url), cornerRadius: 0, showsBorder: false, fillsSlot: fillsSlot)
+            .environment(\.artworkLoadAction, ArtworkLoadAction(artworkProvider: provider))
             .frame(width: 100, height: 100))
         renderer.scale = 1
         let image = try XCTUnwrap(renderer.cgImage)

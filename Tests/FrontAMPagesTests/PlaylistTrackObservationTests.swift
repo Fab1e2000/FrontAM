@@ -340,7 +340,7 @@ final class PlaylistTrackObservationTests: XCTestCase {
         var song = LibrarySongItem(id: "current", title: "Current", artist: "Artist", album: "Album",
                                    albumArtist: "Artist", trackNumber: 1, artwork: .missing, displaySource: .init())
         let controller = PlaylistTracksController()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 820))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 393, height: 820)) as! UIWindow
         window.rootViewController = controller
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
@@ -387,8 +387,7 @@ final class PlaylistTrackObservationTests: XCTestCase {
         let host = UIHostingController(rootView: PlaylistDetailView(
             playlistID: library.item.id, library: library, songs: library.tracks,
             loadsOnlineDetailOnAppearance: false))
-        let window = UIWindow()
-        window.frame = CGRect(x: 0, y: 0, width: 393, height: 1_000)
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 393, height: 1_000)) as! UIWindow
         window.rootViewController = host
         window.makeKeyAndVisible()
         defer { window.isHidden = true }
@@ -516,7 +515,7 @@ final class PlaylistTrackObservationTests: XCTestCase {
         let expected = CollectionPagePalette(background: UIColor(red: 0.85, green: 0.25, blue: 0.45, alpha: 1), isDark: true)
         var observed: CollectionPagePalette?
         let controller = PlaylistTracksController()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 820))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 393, height: 820)) as! UIWindow
         window.rootViewController = controller
         window.makeKeyAndVisible()
         defer { window.isHidden = true }

@@ -5,17 +5,17 @@ repo_root=$PWD
 
 python3 scripts/check-boundaries.py
 
-simulator_id=$(python3 - <<'PY'
+simulator_id=${SIMULATOR_ID:-$(python3 - <<'PY'
 import json, subprocess
 devices = json.loads(subprocess.check_output(["xcrun", "simctl", "list", "devices", "available", "--json"]))["devices"]
-candidates = [d for runtime, group in devices.items() if runtime.endswith(".iOS-27-0")
+candidates = [d for runtime, group in devices.items() if ".iOS-" in runtime and int(runtime.split(".iOS-")[-1].split("-")[0]) >= 27
               for d in group if d.get("isAvailable") and d["name"].startswith("iPhone") and "Duo" not in d["name"]]
 if not candidates:
-    raise SystemExit("Requires an installed iOS 27.0 iPhone simulator")
+    raise SystemExit("Requires an installed iOS 27 or newer iPhone simulator")
 device = sorted(candidates, key=lambda d: (d["name"] != "iPhone 18 Pro", d["state"] != "Booted", d["name"], d["udid"]))[0]
 print(device["udid"])
 PY
-)
+)}
 
 mkdir -p build/ci
 

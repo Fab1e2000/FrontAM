@@ -88,7 +88,7 @@ struct AppleMusicLocalLyricsView: View {
     }
 }
 
-private struct NativeLyricsScrollContent: UIViewRepresentable {
+struct NativeLyricsScrollContent: UIViewRepresentable {
     let lyrics: PlayerLyrics
     let activeID: Int?
     let bottomOverlayHeight: CGFloat
@@ -146,44 +146,48 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     static let viewportOverscan: CGFloat = 160
     static let introInterludeLineID = -1
 
-    private let motion = AppleMusicLyricsMotionProfile.iOS26_6
-    private var input: NativeLyricsScrollContent?
-    private var sourceLines: [PlayerLyricLine] = []
-    private var renderedLines: [PlayerLyricLine] = []
-    private var lineIndices: [Int: Int] = [:]
-    private var interludeIntervals: [Int: LyricsInterludeInterval] = [:]
-    private var expandedInterludeRow: Int?
-    private var renderedFontSize: CGFloat = 0
-    private var renderedTranslationFontSize: CGFloat = 0
-    private var renderedShowsTranslation = false
-    private var hasAppliedLyricsInput = false
-    private var renderedForeground = Color.white
-    private var translationAnimator: UIViewPropertyAnimator?
-    private var holdsTranslationAnchor = false
+    let motion = AppleMusicLyricsMotionProfile.iOS26_6
+    var input: NativeLyricsScrollContent?
+    var sourceLines: [PlayerLyricLine] = []
+    var renderedLines: [PlayerLyricLine] = []
+    var lineIndices: [Int: Int] = [:]
+    var interludeIntervals: [Int: LyricsInterludeInterval] = [:]
+    var expandedInterludeRow: Int?
+    var renderedFontSize: CGFloat = 0
+    var renderedTranslationFontSize: CGFloat = 0
+    var renderedShowsTranslation = false
+    var hasAppliedLyricsInput = false
+    var renderedForeground = Color.white
+    var translationAnimator: UIViewPropertyAnimator?
+    var holdsTranslationAnchor = false
     var onUserInteractionChange: ((Bool) -> Void)?
-    private var lastVisualSize = CGSize.zero
-    private var visualHeight: CGFloat = 0
-    private var estimatedHeight: CGFloat = 56
-    private var focusedIndex: Int?
-    private var hasAlignedLayout = false
-    private var needsFocus = true
-    private var wasActive = false
-    private var wasPageVisible = false
-    private var positioning = false
-    private var deferringFocusAppearance = false
-    private let pendingAnimatedFocusCells = NSHashTable<NativeLyricCell>.weakObjects()
-    private var refreshing = false
-    private var browsing = false
-    private var reportsUserInteraction = false
-    private var resumeTask: Task<Void, Never>?
-    private var visibility = LyricsScrollInterfaceVisibilityTracker()
-    private var previousOffset: CGFloat = 0
-    private var animators: [UUID: RowAnimation] = [:]
-    private var displayLink: CADisplayLink?
-    private var scrollMotion: ScrollMotion?
-    private let fadeGuide = UIView()
-    private var fadeAnimator: UIViewPropertyAnimator?
-    private var fadeTargetHeight: CGFloat?
+    var lastVisualSize = CGSize.zero
+    var visualHeight: CGFloat = 0
+    var estimatedHeight: CGFloat = 56
+    var focusedIndex: Int?
+    var hasAlignedLayout = false
+    var needsFocus = true
+    var wasActive = false
+    var wasPageVisible = false
+    var positioning = false
+    var deferringFocusAppearance = false
+    let pendingAnimatedFocusCells = NSHashTable<NativeLyricCell>.weakObjects()
+    var refreshing = false
+    var browsing = false
+    var reportsUserInteraction = false
+    var resumeTask: Task<Void, Never>?
+    var visibility = LyricsScrollInterfaceVisibilityTracker()
+    var previousOffset: CGFloat = 0
+    var animators: [UUID: RowAnimation] = [:]
+    var displayLink: CADisplayLink?
+    var scrollMotion: ScrollMotion?
+    let fadeGuide = UIView()
+    var fadeAnimator: UIViewPropertyAnimator?
+    var fadeTargetHeight: CGFloat?
+    var suppressedPreSeekActiveID: Int??
+    var pendingStartTransforms: [ObjectIdentifier: CGAffineTransform] = [:]
+    var fadePendingStartHeight: CGFloat?
+    var pendingTransformCommitObserver: CFRunLoopObserver?
     private var backgroundTapDelegate: BackgroundTapDelegate?
 
     private final class BackgroundTapDelegate: NSObject, UIGestureRecognizerDelegate {
@@ -203,12 +207,12 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         }
     }
 
-    private struct RowAnimation {
+    struct RowAnimation {
         weak var cell: NativeLyricCell?
         let animator: UIViewPropertyAnimator
     }
 
-    private struct ScrollMotion {
+    struct ScrollMotion {
         var row: Int
         let spring: Spring
         var timestamp: CFTimeInterval
@@ -251,7 +255,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         resumeTask = nil
     }
 
-    private func isInHiddenControlsZone(_ locationInTable: CGPoint) -> Bool {
+    func isInHiddenControlsZone(_ locationInTable: CGPoint) -> Bool {
         guard let input, visualHeight > 0, input.bottomOverlayHeight > 0 else { return false }
         let viewportY = locationInTable.y - contentOffset.y - Self.viewportOverscan
         // The landscape lyric viewport begins below the song header at 28% of the screen.
@@ -266,12 +270,11 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         input.onInterfaceInteraction?()
     }
 
-    private var visibleRows: [NativeLyricCell] {
+    var visibleRows: [NativeLyricCell] {
         visibleCells.compactMap { $0 as? NativeLyricCell }
     }
 
-
-    fileprivate func update(_ value: NativeLyricsScrollContent) {
+    func update(_ value: NativeLyricsScrollContent) {
         let previous = input
         let replaced = sourceLines != value.lyrics.lines
             || renderedFontSize != value.fontSize
@@ -448,33 +451,33 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         return (rendered, indices, intervals)
     }
 
-    private func isInterludeRow(_ row: Int) -> Bool {
+    func isInterludeRow(_ row: Int) -> Bool {
         guard renderedLines.indices.contains(row) else { return false }
         return interludeIntervals[renderedLines[row].id] != nil
     }
 
-    private func isCollapsedInterludeRow(_ row: Int) -> Bool {
+    func isCollapsedInterludeRow(_ row: Int) -> Bool {
         isInterludeRow(row) && row != expandedInterludeRow
     }
 
-    private var expandedInterludeRowHeight: CGFloat {
+    var expandedInterludeRowHeight: CGFloat {
         let fontSize = renderedFontSize > 0
             ? renderedFontSize
             : (input?.fontSize ?? CGFloat(AppleMusicLyricsTypographyProfile.iOS26_6.primaryFontSize))
         return LyricsFontMetrics.boldLineHeight(size: max(fontSize, 1)) + motion.lineSpacing
     }
 
-    private func desiredExpandedInterludeRow(for activeIndex: Int?) -> Int? {
+    func desiredExpandedInterludeRow(for activeIndex: Int?) -> Int? {
         guard let activeIndex, isInterludeRow(activeIndex) else { return nil }
         return activeIndex
     }
 
-    private func layoutAnchorIndex(for activeIndex: Int?) -> Int? {
+    func layoutAnchorIndex(for activeIndex: Int?) -> Int? {
         if let activeIndex, renderedLines.indices.contains(activeIndex) { return activeIndex }
         return renderedLines.isEmpty ? nil : 0
     }
 
-    private func visualRowOffset(from anchor: Int, to row: Int) -> Int {
+    func visualRowOffset(from anchor: Int, to row: Int) -> Int {
         guard !interludeIntervals.isEmpty, anchor != row else { return row - anchor }
         let step = row > anchor ? 1 : -1
         var count = 0
@@ -487,7 +490,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         }
         return count
     }
-
 
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         renderedLines.count
@@ -533,7 +535,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         }
     }
 
-    private func configure(_ cell: NativeLyricCell, at index: Int) {
+    func configure(_ cell: NativeLyricCell, at index: Int) {
         guard let input, renderedLines.indices.contains(index) else { return }
         if isCollapsedInterludeRow(index) {
             pendingAnimatedFocusCells.remove(cell)
@@ -668,7 +670,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         contentOffset.y += delta
     }
 
-
     override func layoutSubviews() {
         let residentCells = subviews.compactMap { $0 as? NativeLyricCell }
         let rowTransforms = residentCells.map(\.transform)
@@ -707,7 +708,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         correctSettledFocusIfNeeded()
     }
 
-    private func updateMetricsIfNeeded() {
+    func updateMetricsIfNeeded() {
         let visualSize = CGSize(width: bounds.width,
                                 height: max(bounds.height - 2 * Self.viewportOverscan, 0))
         guard lastVisualSize == .zero else { return }
@@ -715,7 +716,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         updateMetrics()
     }
 
-    private func updateMetrics() {
+    func updateMetrics() {
         visualHeight = max(bounds.height - 2 * Self.viewportOverscan, 0)
         let footerHeight = max(visualHeight + Self.viewportOverscan, 1)
         if let footer = tableFooterView, abs(footer.frame.height - footerHeight) < 0.5 {
@@ -736,1032 +737,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         if fadeGuide.superview == nil { addSubview(fadeGuide) }
     }
 
-    private var suppressedPreSeekActiveID: Int??
-    private var pendingStartTransforms: [ObjectIdentifier: CGAffineTransform] = [:]
-    private var fadePendingStartHeight: CGFloat?
-    private var pendingTransformCommitObserver: CFRunLoopObserver?
-
-    private func activeRowIndex(for activeID: Int?, updatingSuppression: Bool) -> Int? {
-        if let suppressed = suppressedPreSeekActiveID {
-            if activeID != suppressed {
-                if updatingSuppression { suppressedPreSeekActiveID = nil }
-                return resolvedRowIndex(for: activeID)
-            }
-            return focusedIndex ?? resolvedRowIndex(for: activeID)
-        }
-        return resolvedRowIndex(for: activeID)
-    }
-
-    private func resolvedRowIndex(for activeID: Int?) -> Int? {
-        if let activeID { return lineIndices[activeID] }
-        return renderedLines.first?.id == Self.introInterludeLineID ? 0 : nil
-    }
-
-    private func targetOffset(for index: Int, activeID: Int? = nil,
-                              interfaceHidden: Bool? = nil) -> CGFloat {
-        guard renderedLines.indices.contains(index) else { return contentOffset.y }
-        let focus = focusTop(forActiveID: activeID, interfaceHidden: interfaceHidden)
-        let topInset = max(focus, motion.firstLineStartOffset) + Self.viewportOverscan
-        let rowTop = rectForRow(at: IndexPath(row: index, section: 0)).minY
-        return clampedOffset(rowTop - focus - Self.viewportOverscan, topInset: topInset)
-    }
-
-    private func clampedOffset(_ offset: CGFloat, topInset: CGFloat) -> CGFloat {
-        let maxOffset = max(contentSize.height - bounds.height, 0)
-        return max(-topInset, min(offset, maxOffset))
-    }
-
-    private func materializeRow(_ index: Int, focus: CGFloat, topInset: CGFloat,
-                                target: inout CGFloat) -> NativeLyricCell? {
-        var cell = displayedCell(forRow: index)
-        if cell == nil {
-            scrollToRow(at: IndexPath(row: index, section: 0), at: .top, animated: false)
-            setNeedsLayout()
-            layoutIfNeeded()
-            cell = displayedCell(forRow: index)
-            target = contentOffset.y
-        }
-        var attempts = 0
-        while cell == nil, attempts < 6 {
-            guard let (nearRow, nearCell) = nearestVisibleRow(to: index) else { break }
-            let heights = visibleRows.map(\.bounds.height)
-            let average = max(heights.reduce(0, +) / CGFloat(max(heights.count, 1)), 1)
-            let step = CGFloat(index - nearRow) * average
-            let next = clampedOffset(
-                modelTop(of: nearCell) + step - focus - Self.viewportOverscan,
-                topInset: topInset
-            )
-            attempts += 1
-            guard abs(next - target) > 0.5 else { break }
-            target = next
-            setContentOffset(CGPoint(x: 0, y: target), animated: false)
-            setNeedsLayout()
-            layoutIfNeeded()
-            cell = displayedCell(forRow: index)
-        }
-        return cell
-    }
-
-    private func nearestVisibleRow(to index: Int) -> (row: Int, cell: NativeLyricCell)? {
-        var best: (row: Int, cell: NativeLyricCell)?
-        for cell in visibleRows {
-            guard let row = indexPath(for: cell)?.row else { continue }
-            if best == nil || abs(row - index) < abs(best!.row - index) {
-                best = (row, cell)
-            }
-        }
-        return best
-    }
-
-    private var focusTop: CGFloat {
-        focusTop(forActiveID: input?.activeID)
-    }
-
-    private func focusTop(forActiveID activeID: Int?, interfaceHidden: Bool? = nil,
-                          rowHeight: CGFloat? = nil) -> CGFloat {
-        guard let input else { return 0 }
-        let effectiveHeight = max(visualHeight - input.topOverlayHeight, 1)
-        let bottom = max(visualHeight - input.bottomOverlayHeight, 1)
-        let shownVisible = max(bottom - input.topOverlayHeight, 1)
-        let lineHeight = LyricsFontMetrics.boldLineHeight(size: input.fontSize)
-        let height = rowHeight ?? activeRowHeight(for: activeID) ?? lineHeight
-        if input.hasSeparateControls {
-            // Keep the active text block centered on the player as controls fade.
-            let center = effectiveHeight * NowPlayingColumns.lyricsMidpointFraction
-            return input.topOverlayHeight + max(0, center - height / 2)
-        }
-        let preferredOffset = effectiveHeight * (motion.selectedLineTopRelativePercent / 100) - lineHeight / 2
-        return input.topOverlayHeight + min(max(preferredOffset, shownVisible * 0.08),
-                                            max(shownVisible * 0.08, shownVisible * 0.84 - height))
-    }
-
-    private func activeRowHeight(for activeID: Int?) -> CGFloat? {
-        guard let activeID else { return nil }
-        if let index = lineIndices[activeID], let cell = displayedCell(forRow: index) {
-            return textHeight(of: cell)
-        }
-        return input?.rowGeometry.height(for: activeID)
-    }
-
-    private func textHeight(of cell: NativeLyricCell) -> CGFloat {
-        max(cell.bounds.height - motion.lineSpacing, 1)
-    }
-
-    private func modelTop(of cell: UIView) -> CGFloat {
-        cell.center.y - cell.bounds.height / 2
-    }
-
-    private func visibleCell(forRow row: Int) -> NativeLyricCell? {
-        guard renderedLines.indices.contains(row) else { return nil }
-        return cellForRow(at: IndexPath(row: row, section: 0)) as? NativeLyricCell
-    }
-
-    private func displayedCell(forRow row: Int) -> NativeLyricCell? {
-        guard let cell = visibleCell(forRow: row) else { return nil }
-        return visibleRows.contains { $0 === cell } ? cell : nil
-    }
-
-    private func updateAppearances(activeIndex: Int?, animated: Bool) {
-        guard let input else { return }
-        let unblurred = browsing || input.isScrubbing
-        for cell in visibleRows {
-            guard let row = indexPath(for: cell)?.row else { continue }
-            if isCollapsedInterludeRow(row) {
-                pendingAnimatedFocusCells.remove(cell)
-                continue
-            }
-            let appearance = cell.appearance
-            let isInterlude = isInterludeRow(row)
-            let desiredFocused = row == activeIndex
-            let focused = (!isInterlude && animated && desiredFocused && pendingAnimatedFocusCells.contains(cell))
-                ? false : desiredFocused
-            if !desiredFocused || isInterlude {
-                pendingAnimatedFocusCells.remove(cell)
-            }
-            let focusChanged = appearance.focused != focused
-            let browsingChanged = appearance.browsing != unblurred
-            if !animated || focusChanged || browsingChanged {
-                appearance.animated = animated && !isInterlude
-            }
-            if focusChanged { appearance.focused = focused }
-            if browsingChanged { appearance.browsing = unblurred }
-            if appearance.reducesMotion != input.reducesMotion {
-                appearance.reducesMotion = input.reducesMotion
-            }
-            if appearance.increasedContrast != input.increasedContrast {
-                appearance.increasedContrast = input.increasedContrast
-            }
-            if appearance.isPageActive != input.isActive {
-                appearance.isPageActive = input.isActive
-            }
-            if isInterlude {
-                let interval = interludeIntervals[renderedLines[row].id]
-                if appearance.interludeInterval != interval {
-                    appearance.interludeInterval = interval
-                }
-                if appearance.timelineAnchor != input.timelineAnchor {
-                    appearance.timelineAnchor = input.timelineAnchor
-                }
-                appearance.progressInteraction = input.progressInteraction
-            }
-        }
-    }
-
-    private func schedulePendingFocusPromotion(expectedIndex: Int) {
-        guard pendingAnimatedFocusCells.count > 0 else { return }
-        DispatchQueue.main.async { [weak self] in
-            guard let self, let input = self.input, input.isActive,
-                  self.focusedIndex == expectedIndex else { return }
-            let animated = !input.reducesMotion
-            for cell in self.pendingAnimatedFocusCells.allObjects {
-                guard self.indexPath(for: cell)?.row == expectedIndex else { continue }
-                self.pendingAnimatedFocusCells.remove(cell)
-                cell.appearance.animated = animated
-                if !cell.appearance.focused {
-                    cell.appearance.focused = true
-                }
-            }
-        }
-    }
-
-    private static let scrubbingSpring = Spring(stiffness: 676, damping: 52)
-    private static let longJumpSpring = Spring(duration: 0.55, bounce: 0)
-
-    private func applyExpandedInterludeRow(_ nextExpandedRow: Int?) -> (previous: Int?, changed: Bool) {
-        let previous = expandedInterludeRow
-        guard previous != nextExpandedRow else { return (previous, false) }
-        expandedInterludeRow = nextExpandedRow
-        if let previous, let cell = displayedCell(forRow: previous) {
-            configure(cell, at: previous)
-        }
-        if let nextExpandedRow, let cell = displayedCell(forRow: nextExpandedRow) {
-            configure(cell, at: nextExpandedRow)
-        }
-        UIView.performWithoutAnimation {
-            performBatchUpdates(nil)
-        }
-        return (previous, true)
-    }
-
-    private func rowHeightShift(forRow row: Int, previousExpanded: Int?, nextExpanded: Int?) -> CGFloat {
-        var shift: CGFloat = 0
-        if let previousExpanded, previousExpanded != nextExpanded, row > previousExpanded {
-            shift -= expandedInterludeRowHeight
-        }
-        if let nextExpanded, nextExpanded != previousExpanded, row > nextExpanded {
-            shift += expandedInterludeRowHeight
-        }
-        return shift
-    }
-
-    private func followScrollTarget(to index: Int?, animated: Bool) {
-        guard let anchorIndex = layoutAnchorIndex(for: index), input != nil else { return }
-        if !animators.isEmpty {
-            freezeRows()
-            cancelAllAnimations()
-        }
-        let anchorID = renderedLines[anchorIndex].id
-        focusedIndex = index
-        hasAlignedLayout = true
-        needsFocus = false
-        let nextExpandedRow = desiredExpandedInterludeRow(for: index)
-        if nextExpandedRow != expandedInterludeRow {
-            let anchorShift = rowHeightShift(
-                forRow: anchorIndex,
-                previousExpanded: expandedInterludeRow,
-                nextExpanded: nextExpandedRow
-            )
-            positioning = true
-            _ = applyExpandedInterludeRow(nextExpandedRow)
-            if abs(anchorShift) > 0.5, animated {
-                let focus = focusTop(forActiveID: anchorID)
-                let topInset = max(focus, motion.firstLineStartOffset) + Self.viewportOverscan
-                let compensated = clampedOffset(contentOffset.y + anchorShift, topInset: topInset)
-                setContentOffset(CGPoint(x: 0, y: compensated), animated: false)
-            }
-            positioning = false
-        }
-        let focus = focusTop(forActiveID: anchorID)
-        let topInset = max(focus, motion.firstLineStartOffset) + Self.viewportOverscan
-        if abs(contentInset.top - topInset) > 0.5 {
-            contentInset.top = topInset
-        }
-        input?.rowGeometry.focus(on: anchorID)
-        updateAppearances(activeIndex: index, animated: animated)
-        if !animated {
-            pendingAnimatedFocusCells.removeAllObjects()
-            scrollMotion = nil
-            let target = targetOffset(for: anchorIndex, activeID: anchorID)
-            setContentOffset(CGPoint(x: 0, y: target), animated: false)
-            refreshVisualGeometry()
-            stopDisplayLinkIfIdle()
-            return
-        }
-        startScroll(to: anchorIndex, spring: scrollMotion?.spring ?? Self.scrubbingSpring)
-    }
-
-    private func startScroll(to row: Int, spring: Spring) {
-        if scrollMotion?.spring == spring {
-            scrollMotion?.row = row
-        } else {
-            scrollMotion = ScrollMotion(row: row, spring: spring, timestamp: CACurrentMediaTime())
-        }
-        startDisplayLink()
-    }
-
-    private func stepScroll(timestamp: CFTimeInterval) {
-        guard var scroll = scrollMotion, renderedLines.indices.contains(scroll.row), let input, input.isActive else {
-            scrollMotion = nil
-            stopDisplayLinkIfIdle()
-            return
-        }
-        let row = scroll.row
-        let elapsed = min(max(timestamp - scroll.timestamp, 1.0 / 240.0), 1.0 / 20.0)
-        scroll.timestamp = timestamp
-
-        if focusedIndex == row, let cell = displayedCell(forRow: row), !cell.appearance.focused,
-           isRowVisibleInViewport(row) {
-            pendingAnimatedFocusCells.remove(cell)
-            cell.appearance.animated = !input.reducesMotion
-            cell.appearance.focused = true
-        }
-
-        let activeID = renderedLines[row].id
-        let focus = focusTop(forActiveID: activeID)
-        let topInset = max(focus, motion.firstLineStartOffset) + Self.viewportOverscan
-        if abs(contentInset.top - topInset) > 0.5 {
-            contentInset.top = topInset
-        }
-        let target: CGFloat
-        if let cell = displayedCell(forRow: row) {
-            target = clampedOffset(modelTop(of: cell) - focus - Self.viewportOverscan, topInset: topInset)
-        } else {
-            target = targetOffset(for: row, activeID: activeID)
-        }
-        let offset = contentOffset.y
-        let position = offset + scroll.offsetRemainder
-        if abs(position - target) <= 0.5 && abs(scroll.velocity) <= 10.0 {
-            setContentOffset(CGPoint(x: 0, y: target), animated: false)
-            scroll.velocity = 0
-            scroll.offsetRemainder = 0
-            scrollMotion = input.isScrubbing ? scroll : nil
-            if focusedIndex == row, let cell = displayedCell(forRow: row), !cell.appearance.focused {
-                if pendingAnimatedFocusCells.contains(cell) {
-                    schedulePendingFocusPromotion(expectedIndex: row)
-                } else {
-                    cell.appearance.animated = !input.reducesMotion
-                    cell.appearance.focused = true
-                }
-            }
-            if !input.isScrubbing {
-                stopDisplayLinkIfIdle()
-                setNeedsLayout()
-            }
-            return
-        }
-        let next = scroll.spring.value(fromValue: position, toValue: target,
-                                       initialVelocity: scroll.velocity, time: elapsed)
-        scroll.velocity = scroll.spring.velocity(fromValue: position, toValue: target,
-                                                  initialVelocity: scroll.velocity, time: elapsed)
-        scrollMotion = scroll
-        let nextOffset = clampedOffset(next, topInset: topInset)
-        if abs(nextOffset - offset) > 0.01 {
-            setContentOffset(CGPoint(x: 0, y: nextOffset), animated: false)
-        }
-        let remainder = nextOffset - contentOffset.y
-        let pixel = 1 / max(traitCollection.displayScale, 1)
-        scrollMotion?.offsetRemainder = abs(remainder) <= pixel ? remainder : 0
-    }
-
-    private func align(to index: Int?, cascade: Bool, animated: Bool = false,
-                       spring: LyricPhysicalSpringParameters? = nil,
-                       interfaceHidden: Bool? = nil,
-                       appearanceAnimated: Bool = false,
-                       endsBrowsing: Bool = false) {
-        guard let anchorIndex = layoutAnchorIndex(for: index), input != nil else { return }
-        freezeRows()
-        let anchorID = renderedLines[anchorIndex].id
-        let oldOffset = contentOffset.y
-        let estimatedFocus = focusTop(forActiveID: anchorID, interfaceHidden: interfaceHidden)
-        let estimatedTarget = targetOffset(for: anchorIndex, activeID: anchorID, interfaceHidden: interfaceHidden)
-        let wantsAnimation = cascade || animated
-        let scrollsWholeList = wantsAnimation
-            && (scrollMotion != nil || abs(estimatedTarget - oldOffset) > visualHeight)
-        var oldScreenTops: [Int: CGFloat] = [:]
-        if wantsAnimation && !scrollsWholeList {
-            oldScreenTops.reserveCapacity(visibleRows.count)
-            for cell in visibleRows {
-                guard let row = indexPath(for: cell)?.row, !isCollapsedInterludeRow(row) else { continue }
-                oldScreenTops[row] = modelTop(of: cell) + cell.transform.ty - oldOffset
-            }
-        }
-        if focusedIndex != index { holdsTranslationAnchor = false }
-        focusedIndex = index
-        hasAlignedLayout = true
-        needsFocus = false
-
-        positioning = true
-        deferringFocusAppearance = appearanceAnimated && !scrollsWholeList
-        let nextExpandedRow = desiredExpandedInterludeRow(for: index)
-        let (previousExpandedRow, expandedRowChanged) = applyExpandedInterludeRow(nextExpandedRow)
-        var focus: CGFloat = expandedRowChanged
-            ? focusTop(forActiveID: anchorID, interfaceHidden: interfaceHidden)
-            : estimatedFocus
-        if scrollsWholeList {
-            UIView.performWithoutAnimation {
-                for cell in visibleRows where cell.transform != .identity { cell.transform = .identity }
-            }
-            if endsBrowsing { browsing = false }
-            input?.rowGeometry.focus(on: anchorID)
-            updateAppearances(activeIndex: index, animated: appearanceAnimated)
-            contentInset.top = max(focus, motion.firstLineStartOffset) + Self.viewportOverscan
-            startScroll(to: anchorIndex, spring: Self.longJumpSpring)
-            positioning = false
-            setNeedsLayout()
-            return
-        }
-        if scrollMotion != nil {
-            scrollMotion = nil
-            stopDisplayLinkIfIdle()
-        }
-        var topInset: CGFloat = max(focus, motion.firstLineStartOffset) + Self.viewportOverscan
-        var target: CGFloat = expandedRowChanged
-            ? targetOffset(for: anchorIndex, activeID: anchorID, interfaceHidden: interfaceHidden)
-            : estimatedTarget
-        contentInset.top = topInset
-        setContentOffset(CGPoint(x: 0, y: target), animated: false)
-        setNeedsLayout()
-        layoutIfNeeded()
-
-        if let cell = materializeRow(anchorIndex, focus: focus, topInset: topInset, target: &target) {
-            convergeMeasuredTarget(for: cell, activeID: anchorID, interfaceHidden: interfaceHidden,
-                                   focus: &focus, topInset: &topInset, target: &target)
-        }
-
-        positioning = false
-        setNeedsLayout()
-        layoutIfNeeded()
-        if let cell = displayedCell(forRow: anchorIndex) {
-            positioning = true
-            convergeMeasuredTarget(for: cell, activeID: anchorID, interfaceHidden: interfaceHidden,
-                                   focus: &focus, topInset: &topInset, target: &target)
-        }
-        target = contentOffset.y
-        positioning = true
-        let delta = target - oldOffset
-        let cells = visibleRows
-        var anyCellDisplaced = false
-        UIView.performWithoutAnimation {
-            for cell in cells {
-                guard wantsAnimation, let row = indexPath(for: cell)?.row, !isCollapsedInterludeRow(row) else {
-                    cell.transform = .identity
-                    continue
-                }
-                if expandedRowChanged, row == nextExpandedRow {
-                    cell.transform = .identity
-                    continue
-                }
-                let startTy: CGFloat
-                if let oldScreenTop = oldScreenTops[row] {
-                    let newScreenTop = modelTop(of: cell) - target
-                    startTy = oldScreenTop - newScreenTop
-                } else {
-                    let shift = rowHeightShift(
-                        forRow: row,
-                        previousExpanded: previousExpandedRow,
-                        nextExpanded: nextExpandedRow
-                    )
-                    startTy = delta - shift
-                }
-                if abs(startTy) >= 0.5 {
-                    cell.transform = CGAffineTransform(translationX: 0, y: startTy)
-                    anyCellDisplaced = true
-                } else {
-                    cell.transform = .identity
-                }
-            }
-        }
-        let animates = wantsAnimation && anyCellDisplaced
-        positioning = false
-        deferringFocusAppearance = false
-        if endsBrowsing { browsing = false }
-        input?.rowGeometry.focus(on: anchorID)
-        updateAppearances(activeIndex: index, animated: appearanceAnimated)
-        if appearanceAnimated, let index {
-            schedulePendingFocusPromotion(expectedIndex: index)
-        }
-        updateVisualGeometry(presentation: animates)
-        guard animates else {
-            setNeedsLayout()
-            return
-        }
-        let timingSpring = spring ?? motion.lineChangeSpring
-        var animatedEntries: [(cell: NativeLyricCell, row: Int)] = []
-        animatedEntries.reserveCapacity(cells.count)
-        for cell in cells {
-            guard let row = indexPath(for: cell)?.row,
-                  !isCollapsedInterludeRow(row),
-                  abs(cell.transform.ty) >= 0.5 else {
-                cell.transform = .identity
-                continue
-            }
-            let destination = cell.center.y - cell.bounds.height / 2 - target - Self.viewportOverscan
-            let current = destination + cell.transform.ty
-            guard max(current, destination) + cell.bounds.height > -NativeLyricCell.horizontalBleed,
-                  min(current, destination) < visualHeight + NativeLyricCell.horizontalBleed else {
-                cell.transform = .identity
-                continue
-            }
-            animatedEntries.append((cell, row))
-        }
-        guard !animatedEntries.isEmpty else {
-            setNeedsLayout()
-            return
-        }
-        let fade = currentFade()
-        let visibleFadeRows = animatedEntries.compactMap { entry -> Int? in
-            let top = entry.cell.center.y - entry.cell.bounds.height / 2 + entry.cell.transform.ty
-                - target - Self.viewportOverscan
-            let height = textHeight(of: entry.cell)
-            return (top + height > fade.topStart && top < fade.bottomEnd) ? entry.row : nil
-        }
-        let movingUp: Bool = if abs(delta) >= 0.5 {
-            delta >= 0
-        } else {
-            (animatedEntries.first?.cell.transform.ty ?? 0) >= 0
-        }
-        let cascadeAnchorRow: Int = if movingUp {
-            visibleFadeRows.min() ?? animatedEntries.map(\.row).min() ?? anchorIndex
-        } else {
-            min(visibleFadeRows.max() ?? animatedEntries.map(\.row).max() ?? anchorIndex, anchorIndex + 2)
-        }
-        let stepDelay: TimeInterval = movingUp ? motion.cascadeDelay : 0.035
-        let maxCascadeDelay: TimeInterval = movingUp ? 0.30 : 0.14
-        var createdAnimator = false
-        for (cell, row) in animatedEntries {
-            pendingStartTransforms[ObjectIdentifier(cell)] = cell.transform
-            let animator = UIViewPropertyAnimator(duration: motion.lineChangeDuration, timingParameters:
-                UISpringTimingParameters(mass: timingSpring.mass, stiffness: timingSpring.stiffness,
-                                         damping: timingSpring.damping, initialVelocity: .zero))
-            let id = UUID()
-            animators[id] = RowAnimation(cell: cell, animator: animator)
-            createdAnimator = true
-            cell.isMoving = true
-            animator.addAnimations { [weak cell] in cell?.transform = .identity }
-            animator.addCompletion { [weak self, weak cell] _ in
-                cell?.isMoving = false
-                self?.animators.removeValue(forKey: id)
-                self?.refreshVisualGeometry()
-                self?.stopDisplayLinkIfIdle()
-                self?.settleFocusAfterAnimationIfNeeded()
-            }
-            let offset = visualRowOffset(from: cascadeAnchorRow, to: row)
-            let rank = movingUp ? max(offset, 0) : max(-offset, 0)
-            let delay = cascade ? min(Double(rank) * stepDelay, maxCascadeDelay) : 0
-            animator.startAnimation(afterDelay: delay)
-        }
-        if createdAnimator {
-            schedulePendingTransformClear()
-            startDisplayLink()
-        }
-        updateVisualGeometry(presentation: createdAnimator)
-        setNeedsLayout()
-    }
-
-    private func convergeMeasuredTarget(for cell: NativeLyricCell, activeID: Int,
-                                        interfaceHidden: Bool?, focus: inout CGFloat,
-                                        topInset: inout CGFloat, target: inout CGFloat) {
-        for _ in 0..<4 {
-            let height = textHeight(of: cell)
-            let measuredFocus = focusTop(forActiveID: activeID, interfaceHidden: interfaceHidden,
-                                         rowHeight: height)
-            let measuredTopInset = max(measuredFocus, motion.firstLineStartOffset)
-                + Self.viewportOverscan
-            let desired = modelTop(of: cell) - measuredFocus - Self.viewportOverscan
-            let clamped = clampedOffset(desired, topInset: measuredTopInset)
-            let insetDelta = abs(measuredTopInset - contentInset.top)
-            let offsetDelta = abs(clamped - contentOffset.y)
-            focus = measuredFocus
-            topInset = measuredTopInset
-            target = clamped
-            guard insetDelta > 0.5 || offsetDelta > 0.5 else { break }
-            contentInset.top = topInset
-            setContentOffset(CGPoint(x: 0, y: target), animated: false)
-            setNeedsLayout()
-            layoutIfNeeded()
-        }
-    }
-
-    private func freezeRows() {
-        let preCommit = pendingStartTransforms
-        pendingStartTransforms.removeAll()
-        schedulePendingTransformClear()
-        guard !animators.isEmpty else { return }
-        let cells = visibleRows
-        let transforms = cells.map {
-            preCommit[ObjectIdentifier($0)]
-                ?? $0.layer.presentation()?.affineTransform()
-                ?? $0.transform
-        }
-        for animation in animators.values { animation.animator.stopAnimation(true) }
-        animators.removeAll()
-        UIView.performWithoutAnimation {
-            for (cell, transform) in zip(cells, transforms) {
-                cell.isMoving = false
-                cell.transform = transform
-            }
-        }
-    }
-
-    private func cancelAnimations(for cell: NativeLyricCell?) {
-        guard let cell else { return }
-        let matching = animators.filter { $0.value.cell === cell }
-        for (id, animation) in matching {
-            animation.animator.stopAnimation(true)
-            animators.removeValue(forKey: id)
-        }
-        pendingStartTransforms.removeValue(forKey: ObjectIdentifier(cell))
-        cell.isMoving = false
-        cell.transform = .identity
-        if animators.isEmpty { stopDisplayLinkIfIdle() }
-    }
-
-    private func cancelAllAnimations() {
-        translationAnimator?.stopAnimation(true)
-        translationAnimator = nil
-        for animation in animators.values { animation.animator.stopAnimation(true) }
-        animators.removeAll()
-        pendingStartTransforms.removeAll()
-        for cell in visibleRows {
-            cell.isMoving = false
-            cell.transform = .identity
-        }
-    }
-
-    private func schedulePendingTransformClear() {
-        guard !pendingStartTransforms.isEmpty || fadePendingStartHeight != nil else {
-            cancelPendingTransformCommitObserver()
-            return
-        }
-        guard pendingTransformCommitObserver == nil else { return }
-        let observer = CFRunLoopObserverCreateWithHandler(
-            kCFAllocatorDefault,
-            CFRunLoopActivity.beforeWaiting.rawValue,
-            false,
-            CFIndex.max
-        ) { [weak self] _, _ in
-            self?.pendingTransformCommitObserver = nil
-            self?.pendingStartTransforms.removeAll()
-            self?.fadePendingStartHeight = nil
-        }
-        pendingTransformCommitObserver = observer
-        if let observer {
-            CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
-        }
-    }
-
-    private func cancelPendingTransformCommitObserver() {
-        guard let observer = pendingTransformCommitObserver else { return }
-        CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes)
-        pendingTransformCommitObserver = nil
-    }
-
-    private func currentFade() -> LyricsViewportFade {
-        let bottom = fadeBottom
-        let shownBottom = max(visualHeight - (input?.bottomOverlayHeight ?? 0), 1)
-        return LyricsViewportFade(
-            height: visualHeight,
-            referenceHeight: bottom,
-            shownReferenceHeight: shownBottom,
-            topOverlayHeight: input?.topOverlayHeight ?? 0,
-            isInterfaceHidden: false
-        )
-    }
-
-    private func updateFade(animated: Bool, interfaceHidden: Bool? = nil) {
-        guard let input else { return }
-        let hidden = interfaceHidden ?? input.isInterfaceHidden
-        let height = hidden ? visualHeight
-            : max(visualHeight - input.bottomOverlayHeight, 1)
-        if animated, fadeAnimator != nil, let fadeTargetHeight, abs(fadeTargetHeight - height) < 0.5 {
-            return
-        }
-        let current = fadeBottom
-        fadeAnimator?.stopAnimation(true)
-        fadeGuide.bounds.size.height = current
-        if animated, abs(current - height) >= 0.5 {
-            fadeTargetHeight = height
-            fadePendingStartHeight = current
-            let interfaceSpec = NowPlayingMotionSpec.appleMusic26.interface
-            let duration = hidden ? interfaceSpec.coreHide.duration : interfaceSpec.coreShow.duration
-            let spring = Spring.smooth(duration: duration)
-            let timing = UISpringTimingParameters(
-                mass: spring.mass,
-                stiffness: spring.stiffness,
-                damping: spring.damping,
-                initialVelocity: .zero
-            )
-            let animator = UIViewPropertyAnimator(duration: spring.settlingDuration, timingParameters: timing)
-            animator.addAnimations {
-                self.fadeGuide.bounds.size.height = height
-            }
-            fadeAnimator = animator
-            animator.addCompletion { [weak self] _ in
-                self?.fadeAnimator = nil
-                self?.fadeTargetHeight = nil
-                self?.fadePendingStartHeight = nil
-                self?.refreshVisualGeometry()
-                self?.stopDisplayLinkIfIdle()
-            }
-            animator.startAnimation()
-            schedulePendingTransformClear()
-            startDisplayLink()
-        } else {
-            fadeAnimator = nil
-            fadeTargetHeight = nil
-            fadePendingStartHeight = nil
-            schedulePendingTransformClear()
-            fadeGuide.bounds.size.height = height
-        }
-    }
-
-    private func startDisplayLink() {
-        guard displayLink == nil else { return }
-        let link = CADisplayLink(
-            target: LyricsDisplayLinkTarget(owner: self),
-            selector: #selector(LyricsDisplayLinkTarget.step(_:))
-        )
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-        link.add(to: .main, forMode: .common)
-        displayLink = link
-    }
-    private func stopDisplayLinkIfIdle() {
-        if animators.isEmpty && fadeAnimator == nil && scrollMotion == nil {
-            displayLink?.invalidate()
-            displayLink = nil
-        }
-    }
-
-    fileprivate func handleDisplayLinkTick(_ link: CADisplayLink) {
-        if scrollMotion != nil {
-            stepScroll(timestamp: link.timestamp)
-        }
-        refreshVisualGeometry()
-    }
-
-    @objc fileprivate func refreshVisualGeometry() {
-        updateVisualGeometry(presentation: !animators.isEmpty)
-    }
-
-    private var fadeBottom: CGFloat {
-        if let pending = fadePendingStartHeight {
-            return pending
-        }
-        if fadeAnimator != nil, let presentation = fadeGuide.layer.presentation() {
-            return presentation.bounds.height
-        }
-        return fadeGuide.bounds.height
-    }
-
-    private func visualMinY(for cell: NativeLyricCell, presentation: Bool) -> CGFloat {
-        if presentation && cell.isMoving {
-            if let pending = pendingStartTransforms[ObjectIdentifier(cell)] {
-                return cell.center.y - cell.bounds.height / 2 + pending.ty
-            }
-            if let layerMinY = cell.layer.presentation()?.frame.minY {
-                return layerMinY
-            }
-        }
-        return cell.frame.minY
-    }
-
-    private func updateVisualGeometry(presentation: Bool) {
-        guard let input, input.isActive, visualHeight > 0, !positioning, !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
-        let fade = currentFade()
-        let cells = visibleRows
-        let lineHeight = LyricsFontMetrics.boldLineHeight(size: input.fontSize)
-        let tableFade = fade.shifted(by: Self.viewportOverscan)
-        for cell in cells {
-            guard let row = indexPath(for: cell)?.row, renderedLines.indices.contains(row) else { continue }
-            let id = renderedLines[row].id
-            if isCollapsedInterludeRow(row) {
-                cell.setContentHidden(true)
-                input.rowGeometry.discardPosition(for: id)
-                continue
-            }
-            let top = visualMinY(for: cell, presentation: presentation)
-            let viewportTop = top - contentOffset.y - Self.viewportOverscan
-            let bleed = NativeLyricCell.horizontalBleed
-            let height = textHeight(of: cell)
-            let intersectsFade = viewportTop + height >= fade.topStart - bleed
-                && viewportTop <= fade.bottomEnd + bleed
-            if cell.isContentHidden == intersectsFade { cell.setContentHidden(!intersectsFade) }
-            if intersectsFade {
-                if !cell.appearance.focused, !isInterludeRow(row) {
-                    let radius = if let blurAnchor = layoutAnchorIndex(for: focusedIndex) {
-                        motion.blurRadius(rowOffset: visualRowOffset(from: blurAnchor, to: row))
-                    } else {
-                        motion.blurRadius(
-                            verticalDistance: Double(top - (contentOffset.y + Self.viewportOverscan + focusTop)),
-                            lineHeight: Double(lineHeight)
-                        )
-                    }
-                    if cell.appearance.distanceBlurRadius != radius {
-                        cell.appearance.distanceBlurRadius = radius
-                    }
-                }
-                input.rowGeometry.record(
-                    .init(height: height, top: viewportTop), for: id
-                )
-                cell.applyEdgeFade(
-                    tableFade, viewportTop: viewportTop + Self.viewportOverscan,
-                    in: self, presentation: presentation
-                )
-            } else {
-                input.rowGeometry.discardPosition(for: id)
-            }
-        }
-    }
-
-    private func correctSettledFocusIfNeeded() {
-        guard let input, input.isActive, !browsing, !input.isScrubbing, scrollMotion == nil,
-              animators.isEmpty, translationAnimator == nil,
-              !holdsTranslationAnchor,
-              let index = layoutAnchorIndex(for: focusedIndex) else { return }
-        let id = renderedLines[index].id
-        let cell = displayedCell(forRow: index)
-        let height = cell.map(textHeight(of:)) ?? input.rowGeometry.height(for: id)
-        let focus = focusTop(forActiveID: id, rowHeight: height)
-        let topInset = max(focus, motion.firstLineStartOffset) + Self.viewportOverscan
-        let maxOffset = max(contentSize.height - bounds.height, 0)
-        let rowTop: CGFloat
-        if let cell {
-            rowTop = modelTop(of: cell)
-        } else if let (nearRow, nearCell) = nearestVisibleRow(to: index) {
-            let heights = visibleRows.map(\.bounds.height)
-            let average = max(heights.reduce(0, +) / CGFloat(max(heights.count, 1)), 1)
-            rowTop = modelTop(of: nearCell) + CGFloat(index - nearRow) * average
-        } else {
-            rowTop = rectForRow(at: IndexPath(row: index, section: 0)).minY
-        }
-        let desired = rowTop - focus - Self.viewportOverscan
-        let clamped = max(-topInset, min(desired, maxOffset))
-        guard abs(clamped - contentOffset.y) > 0.5 else { return }
-        positioning = true
-        UIView.performWithoutAnimation {
-            contentInset.top = topInset
-            setContentOffset(CGPoint(x: 0, y: clamped), animated: false)
-        }
-        positioning = false
-        input.rowGeometry.focus(on: id)
-        updateVisualGeometry(presentation: false)
-        setNeedsLayout()
-    }
-
-    private func settleFocusAfterAnimationIfNeeded() {
-        guard animators.isEmpty else { return }
-        setNeedsLayout()
-        layoutIfNeeded()
-        correctSettledFocusIfNeeded()
-    }
-
-
-    func seek(_ index: Int) {
-        guard let input, input.isActive, renderedLines.indices.contains(index) else { return }
-        resumeTask?.cancel()
-        visibility.end()
-        endUserInteractionIfNeeded()
-        needsFocus = false
-        input.isInterfaceHidden = false
-        input.onSeek(renderedLines[index].time)
-        let animates = wasActive && !input.reducesMotion && lastVisualSize != .zero
-        if bounds.width > 0, bounds.height > 0 {
-            let tappedID = renderedLines[index].id
-            suppressedPreSeekActiveID = input.activeID != tappedID ? .some(input.activeID) : nil
-            updateFade(animated: animates, interfaceHidden: false)
-            align(to: index, cascade: animates, animated: animates,
-                  spring: motion.lineChangeSpring, interfaceHidden: false,
-                  appearanceAnimated: animates, endsBrowsing: true)
-        } else {
-            browsing = false
-            suppressedPreSeekActiveID = nil
-            needsFocus = true
-            setNeedsLayout()
-        }
-    }
-
-    func performSeek(row: Int) {
-        seek(row)
-    }
-
-    var visibleLineIDs: [Int] {
-        visibleRows.compactMap { cell in
-            guard let row = indexPath(for: cell)?.row,
-                  renderedLines.indices.contains(row) else { return nil }
-            return renderedLines[row].id
-        }
-    }
-
-    var renderedLineCount: Int { renderedLines.count }
-
-    var interfaceFadeHeight: CGFloat { fadeBottom }
-    var isInterfaceFadeAnimating: Bool { fadeAnimator != nil }
-    var isScrollSpringAnimating: Bool { scrollMotion != nil }
-    var isRowTransitionAnimating: Bool { !animators.isEmpty }
-    func transitionViewportTop(forRow row: Int) -> CGFloat? {
-        guard let cell = displayedCell(forRow: row) else { return nil }
-        return cell.center.y - cell.bounds.height / 2 + cell.transform.ty
-            - contentOffset.y - Self.viewportOverscan
-    }
-
-    func pendingTransitionViewportTop(forRow row: Int) -> CGFloat? {
-        guard let cell = displayedCell(forRow: row),
-              let transform = pendingStartTransforms[ObjectIdentifier(cell)] else { return nil }
-        return cell.center.y - cell.bounds.height / 2 + transform.ty
-            - contentOffset.y - Self.viewportOverscan
-    }
-
-    func rowDistanceBlurRadius(forRow row: Int) -> Double? {
-        displayedCell(forRow: row)?.appearance.distanceBlurRadius
-    }
-
-    func isRowBrowsingAppearanceActive(forRow row: Int) -> Bool? {
-        displayedCell(forRow: row)?.appearance.browsing
-    }
-
-    func isRowFocused(forRow row: Int) -> Bool? {
-        displayedCell(forRow: row)?.appearance.focused
-    }
-
-    func presentationViewportTop(forRow row: Int) -> CGFloat? {
-        guard let cell = displayedCell(forRow: row) else { return nil }
-        return visualMinY(for: cell, presentation: !animators.isEmpty)
-            - contentOffset.y - Self.viewportOverscan
-    }
-
-    var focusLineHeight: CGFloat {
-        LyricsFontMetrics.boldLineHeight(size: input?.fontSize ?? 0)
-    }
-
-    var expandedInterludeRowIndex: Int? { expandedInterludeRow }
-
-    private func settleRunningAnimationsForDrag() {
-        guard !animators.isEmpty else { return }
-        freezeRows()
-        UIView.performWithoutAnimation {
-            for cell in visibleRows where cell.transform != .identity {
-                cell.transform = .identity
-            }
-        }
-        stopDisplayLinkIfIdle()
-    }
-
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        scrollMotion = nil
-        settleRunningAnimationsForDrag()
-        stopDisplayLinkIfIdle()
-        suppressedPreSeekActiveID = nil
-        browsing = true
-        resumeTask?.cancel()
-        if !reportsUserInteraction {
-            reportsUserInteraction = true
-            onUserInteractionChange?(true)
-        }
-        visibility.begin(isInterfaceVisible: !(input?.isInterfaceHidden ?? false))
-        previousOffset = contentOffset.y
-        updateAppearances(activeIndex: focusedIndex, animated: true)
-    }
-    func scrollViewDidScroll(_ scrollView: UIScrollView) {
-        guard !positioning else { return }
-        if isDragging || isDecelerating {
-            if let visible = visibility.update(offsetDelta: contentOffset.y - previousOffset, hideThreshold: 120) {
-                input?.isInterfaceHidden = !visible
-            }
-            previousOffset = contentOffset.y
-        }
-        setNeedsLayout()
-    }
-    func scrollViewWillEndDragging(
-        _ scrollView: UIScrollView,
-        withVelocity velocity: CGPoint,
-        targetContentOffset: UnsafeMutablePointer<CGPoint>
-    ) {
-        guard !positioning else { return }
-        if visibility.shouldRevealOnEndDragging(velocityY: velocity.y) {
-            input?.isInterfaceHidden = false
-        }
-    }
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate {
-            endUserInteractionIfNeeded()
-            stopDisplayLinkIfIdle()
-            resumeFollowing()
-        }
-    }
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        endUserInteractionIfNeeded()
-        stopDisplayLinkIfIdle()
-        resumeFollowing()
-    }
-    private func endUserInteractionIfNeeded() {
-        guard reportsUserInteraction else { return }
-        reportsUserInteraction = false
-        onUserInteractionChange?(false)
-    }
-    private func isRowVisibleInViewport(_ row: Int) -> Bool {
-        let fade = currentFade()
-        if isCollapsedInterludeRow(row) {
-            let rowRect = rectForRow(at: IndexPath(row: row, section: 0))
-            let top = rowRect.minY - contentOffset.y - Self.viewportOverscan
-            return top >= fade.topStart && top <= fade.bottomEnd
-        }
-        guard let cell = displayedCell(forRow: row) else { return false }
-        let top = visualMinY(for: cell, presentation: !animators.isEmpty)
-            - contentOffset.y - Self.viewportOverscan
-        let height = textHeight(of: cell)
-        return top + height > fade.topStart && top < fade.bottomEnd
-    }
-
-    private func resumeFollowing() {
-        visibility.end()
-        guard browsing, input?.isPlaying != false else { return }
-        resumeTask?.cancel()
-        resumeTask = Task { @MainActor [weak self] in
-            do { try await Task.sleep(for: .seconds(3)) } catch { return }
-            guard let self, let input = self.input, input.isActive, input.isPlaying, self.browsing else { return }
-            guard let activeRow = self.layoutAnchorIndex(
-                      for: self.activeRowIndex(for: input.activeID, updatingSuppression: false)
-                  ),
-                  self.isRowVisibleInViewport(activeRow) else {
-                return
-            }
-            self.suppressedPreSeekActiveID = nil
-            self.browsing = false
-            self.needsFocus = true
-            self.update(input)
-        }
-    }
-    func stop() {
-        for cell in visibleRows {
-            cell.appearance.isPageActive = false
-        }
-        pendingAnimatedFocusCells.removeAllObjects()
-        scrollMotion = nil
-        resumeTask?.cancel()
-        endUserInteractionIfNeeded()
-        fadePendingStartHeight = nil
-        fadeTargetHeight = nil
-        freezeRows()
-        cancelAllAnimations()
-        fadeAnimator?.stopAnimation(true)
-        fadeAnimator = nil
-        displayLink?.invalidate()
-        displayLink = nil
-        visibility.end()
-    }
-
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         guard let hit = super.hitTest(point, with: event) else { return nil }
         if let input, input.isActive, input.isInterfaceHidden,
@@ -1778,22 +753,5 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         return super.point(inside: point, with: event)
             && point.y >= visualTop + input.topOverlayHeight
             && point.y <= visualTop + bottom
-    }
-}
-
-@MainActor
-private final class LyricsDisplayLinkTarget {
-    private weak var owner: NativeLyricsScrollView?
-
-    init(owner: NativeLyricsScrollView) {
-        self.owner = owner
-    }
-
-    @objc func step(_ displayLink: CADisplayLink) {
-        guard let owner else {
-            displayLink.invalidate()
-            return
-        }
-        owner.handleDisplayLinkTick(displayLink)
     }
 }

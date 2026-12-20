@@ -14,6 +14,7 @@ public struct LibraryArtistDetailView: View {
 
     @Environment(\.collectionMenuActions) private var actions
     @Environment(\.openLibraryRoute) private var openRoute
+    @Environment(\.artworkLoadAction) private var loadArtwork
     @Environment(\.dynamicTypeSize) private var textSize
     @State private var layout = LibraryLayout.grid
     @State private var sort = Sort.name
@@ -158,7 +159,8 @@ public struct LibraryArtistDetailView: View {
         if downloadedOnly { route = .downloadedAlbum(album.id) }
         else { route = offline ? .libraryArtistAlbum(artist.id, album.id) : .album(album.id) }
         return .init(route: route, ownerID: album.sourceOwnerID, title: album.title,
-                     subtitle: album.subtitle, artwork: album.artwork, albumBackdrop: album.albumBackdrop)
+                     subtitle: album.subtitle, artwork: album.artwork, albumBackdrop: album.albumBackdrop,
+                     artworkProvider: loadArtwork.provider)
     }
 
     private func openAlbum(_ album: LibraryShelfItem) {

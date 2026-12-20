@@ -30,15 +30,19 @@ public enum FrontAMArtworkSize {
         self.init(resolvedGenerationSize: resolvedGenerationSize, decode: ArtworkDecoder.load)
     }
 
-    init(resolvedGenerationSize: Int = 1024, decode: @escaping @Sendable (URL, ImageSourceThumbnail.Size) async -> ImageSourceThumbnail.Decoded?) {
+    init(resolvedGenerationSize: Int = 1024,
+         backdropGenerationSize: Int = 2048,
+         imageCacheCostLimit: Int = 192 * 1_024 * 1_024,
+         decode: @escaping @Sendable (URL, ImageSourceThumbnail.Size) async -> ImageSourceThumbnail.Decoded? = ArtworkDecoder.load) {
         self.resolvedGenerationSize = max(1, resolvedGenerationSize)
+        self.backdropGenerationSize = max(1, backdropGenerationSize)
         self.decode = decode
+        images.totalCostLimit = max(1, imageCacheCostLimit)
     }
 
     private final class Variants {
         var images: [Int: UIImage] = [:]
         var sourceSize: CGSize?
-        var backdrop: AlbumArtworkBackdrop?
         var cost: Int { images.values.reduce(0) { $0 + ($1.cgImage?.bytesPerRow ?? 0) * ($1.cgImage?.height ?? 0) } }
 
         func requiredPixels(for size: ImageSourceThumbnail.Size) -> Int {
@@ -54,11 +58,7 @@ public enum FrontAMArtworkSize {
             return allowingSmaller ? images.keys.max().flatMap { images[$0] } : nil
         }
     }
-    private let images: NSCache<NSURL, Variants> = {
-        let cache = NSCache<NSURL, Variants>()
-        cache.totalCostLimit = 192 * 1_024 * 1_024
-        return cache
-    }()
+    private let images = NSCache<NSURL, Variants>()
     private struct Request: Hashable {
         let url: URL
         let size: ImageSourceThumbnail.Size
@@ -110,9 +110,35 @@ public enum FrontAMArtworkSize {
         return url
     }
 
+    // Lightweight palette colors live in their own bounded two-generation table so
+    // eviction of large decoded UIImages from NSCache never discards computed backdrops.
+    private let backdropGenerationSize: Int
+    private var recentBackdrops: [URL: AlbumArtworkBackdrop] = [:]
+    private var olderBackdrops: [URL: AlbumArtworkBackdrop] = [:]
+
+    private func cachedBackdrop(for url: URL) -> AlbumArtworkBackdrop? {
+        if let backdrop = recentBackdrops[url] { return backdrop }
+        guard let backdrop = olderBackdrops[url] else { return nil }
+        storeBackdrop(backdrop, for: url)
+        return backdrop
+    }
+
+    private func storeBackdrop(_ backdrop: AlbumArtworkBackdrop, for url: URL) {
+        if recentBackdrops[url] == nil, recentBackdrops.count >= backdropGenerationSize {
+            olderBackdrops = recentBackdrops
+            recentBackdrops = [:]
+        }
+        olderBackdrops.removeValue(forKey: url)
+        recentBackdrops[url] = backdrop
+    }
+
+    func evictCachedImages() {
+        images.removeAllObjects()
+    }
+
     public func cachedBackdrop(for artwork: Artwork) -> AlbumArtworkBackdrop? {
         guard let url = artwork.resolvedFileURL(using: self) else { return nil }
-        return images.object(forKey: url as NSURL)?.backdrop
+        return cachedBackdrop(for: url)
     }
 
     public func loadBackdrop(for url: URL) async -> AlbumArtworkBackdrop? {
@@ -122,11 +148,9 @@ public enum FrontAMArtworkSize {
     public func loadBackdrop(for url: URL,
                              prepare: @MainActor (URL) async -> AlbumArtworkBackdrop?) async -> AlbumArtworkBackdrop? {
         guard !Task.isCancelled else { return nil }
-        if let cached = images.object(forKey: url as NSURL)?.backdrop { return cached }
+        if let cached = cachedBackdrop(for: url) { return cached }
         guard let backdrop = await prepare(url), !Task.isCancelled else { return nil }
-        let variants = images.object(forKey: url as NSURL) ?? Variants()
-        variants.backdrop = backdrop
-        images.setObject(variants, forKey: url as NSURL, cost: variants.cost)
+        storeBackdrop(backdrop, for: url)
         return backdrop
     }
 

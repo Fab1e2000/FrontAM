@@ -65,6 +65,7 @@ public struct FrontAMRecentPlaylistMove: Equatable {
     func removeSong(at index: Int, from id: String, expectedSongIDs: [String]) -> Bool
     func savePlaylist(_ id: String, title: String, description: String, showsOnProfile: Bool, artwork: Artwork, songs: [LibrarySongItem])
     func toggleFavorite(_ id: String)
+    func toggleFavoriteSaving(_ id: String) async throws -> Bool
     func togglePin(_ id: String)
     func folder(_ id: String) -> PlaylistFolder?
     func folders(in parentID: String?) -> [PlaylistFolder]
@@ -92,5 +93,11 @@ extension FrontAMPlaylistSource {
         guard expectedSongIDs.firstIndex(of: songID) == expectedSongIDs.lastIndex(of: songID) else { return false }
         removeSong(songID, from: id)
         return true
+    }
+
+    public func toggleFavoriteSaving(_ id: String) async throws -> Bool {
+        guard let before = playlist(id)?.isFavorite else { return false }
+        toggleFavorite(id)
+        return playlist(id)?.isFavorite ?? before
     }
 }

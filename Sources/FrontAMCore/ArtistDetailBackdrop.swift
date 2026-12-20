@@ -45,9 +45,10 @@ public struct ArtistDetailBackdrop: View {
 
             let displayed = ready ?? (shown?.backdrop.request == request && shown?.artwork == artwork ? shown?.backdrop : nil)
             let currentMask = fadeMask?.size == maskSize ? fadeMask?.image : nil
+            let blurOpacity = Self.blurCrossfadeOpacity(for: metrics, reduceMotion: reducesMotion)
             ZStack(alignment: .top) {
-                // Once the header has fully faded, drop the blurred layer instead of
-                // compositing an invisible 60pt blur on every scroll frame.
+                // Once the header has fully faded, drop the backdrop layers instead of
+                // compositing an invisible header on every scroll frame.
                 if metrics.opacity <= 0.001 {
                     Color.clear
                 } else {
@@ -58,15 +59,21 @@ public struct ArtistDetailBackdrop: View {
                             .transition(.opacity.animation(.easeOut(duration: 0.3).delay(0.3)))
                     }
                     // Wait for the real fade mask so the photo's lower edge never jumps between two fade curves.
+                    // Crossfading a pre-blurred texture avoids recalculating a variable-radius Gaussian blur at 120Hz.
                     if let displayed, currentMask != nil {
-                        Image(uiImage: displayed.image).resizable()
-                            .transition(.opacity)
+                        ZStack(alignment: .top) {
+                            Image(uiImage: displayed.image).resizable()
+                            if blurOpacity > 0.001 {
+                                Image(uiImage: displayed.blurredImage).resizable()
+                                    .opacity(blurOpacity)
+                            }
+                        }
+                        .transition(.opacity)
                     }
                 }
             }
             .frame(width: geometry.size.width, height: extent, alignment: .top)
             .compositingGroup()
-            .blur(radius: metrics.blurRadius)
             .mask {
                 if let currentMask {
                     Image(uiImage: currentMask).resizable()
@@ -142,7 +149,8 @@ public struct ArtistDetailBackdrop: View {
         if let image, let prepared = await Self.preparer.prepare(image, request: request, color: color) {
             guard !Task.isCancelled else { return }
             if let url = request.url, let cgImage = prepared.image.cgImage {
-                Self.cache.setObject(prepared, forKey: url as NSURL, cost: cgImage.bytesPerRow * cgImage.height)
+                let blurredBytes = prepared.blurredImage.cgImage.map { $0.bytesPerRow * $0.height } ?? 0
+                Self.cache.setObject(prepared, forKey: url as NSURL, cost: cgImage.bytesPerRow * cgImage.height + blurredBytes)
             }
             // Cross-fade the photo over the theme gradient instead of popping it in.
             withAnimation(reducesMotion ? nil : .easeOut(duration: 0.3)) { shown = (artwork, prepared) }
@@ -157,6 +165,13 @@ public struct ArtistDetailBackdrop: View {
         view.menuCenter = center
         view.pageFill = fill
         return view
+    }
+
+    nonisolated package static func blurCrossfadeOpacity(for metrics: ImmersiveHeaderScrollMetrics, reduceMotion: Bool) -> Double {
+        guard !reduceMotion else { return 0 }
+        let progress = min(1, max(0, Double(metrics.fadeProgress)))
+        let remaining = 1 - progress
+        return 1 - remaining * remaining
     }
 
     public init(artwork: Artwork?,
@@ -259,13 +274,15 @@ private struct ArtistMenuSamples: Sendable {
 private final class PreparedArtistBackdrop: Sendable {
     let menuSamples: ArtistMenuSamples?
     let image: UIImage
+    let blurredImage: UIImage
     let color: ArtistBackdropColor?
 
     let request: ArtistBackdropRequest
 
-    init(image: UIImage, color: ArtistBackdropColor?, request: ArtistBackdropRequest) {
+    init(image: UIImage, blurredImage: UIImage, color: ArtistBackdropColor?, request: ArtistBackdropRequest) {
         self.request = request
         self.image = image
+        self.blurredImage = blurredImage
         self.menuSamples = image.cgImage.flatMap(ArtistMenuSamples.init)
         self.color = color
     }
@@ -302,6 +319,25 @@ private actor ArtistBackdropPreparer {
         guard width > 0, !Task.isCancelled else { return nil }
         guard let rendered = ArtworkGradientBlur.render(image, width: width, coverHeight: 400, height: 520,
                                                         scale: displayScale, context: artworkContext) else { return nil }
-        return PreparedArtistBackdrop(image: rendered, color: color, request: request)
+        let blurred = renderScrollBlur(from: rendered, pointSize: CGSize(width: width, height: 520), scale: displayScale) ?? rendered
+        return PreparedArtistBackdrop(image: rendered, blurredImage: blurred, color: color, request: request)
+    }
+
+    private func renderScrollBlur(from image: UIImage, pointSize: CGSize, scale: CGFloat) -> UIImage? {
+        guard !Task.isCancelled, let cgImage = image.cgImage,
+              pointSize.width > 0, pointSize.height > 0, scale > 0 else { return nil }
+        // A 60pt Gaussian blur contains no frequencies near 1px/pt Nyquist, so pre-rendering
+        // at 1x point resolution keeps identical visual softness at ~11% of @3x texture cost.
+        let downsample = 1 / max(scale, 1)
+        let targetExtent = CGRect(x: 0, y: 0, width: ceil(pointSize.width), height: ceil(pointSize.height))
+        let base = CIImage(cgImage: cgImage)
+            .transformed(by: CGAffineTransform(scaleX: downsample, y: downsample))
+            .cropped(to: targetExtent)
+        let output = base
+            .clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: ImmersiveHeaderScrollMetrics.maxBlurRadius])
+            .cropped(to: targetExtent)
+        guard let rendered = artworkContext.createCGImage(output, from: targetExtent), !Task.isCancelled else { return nil }
+        return UIImage(cgImage: rendered, scale: 1, orientation: .up)
     }
 }

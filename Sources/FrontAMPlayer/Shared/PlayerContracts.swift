@@ -311,6 +311,26 @@ public extension PlayerPlaybackSource {
         guard let destination = visualHandoff?.destination else { return currentTrackTransitionKey }
         return "\(destination.track.id):\(destination.queueIndex):\(destination.playbackGeneration)"
     }
+    var presentedProgressMatchesCurrentTrack: Bool {
+        guard let destination = visualHandoff?.destination else { return true }
+        return destination.track.id == currentTrack?.id && destination.queueIndex == currentQueueIndex
+    }
+    var presentedProgressTrackToken: PresentedProgressTrackToken {
+        if let destination = visualHandoff?.destination {
+            return PresentedProgressTrackToken(
+                trackID: destination.track.id,
+                queueIndex: destination.queueIndex,
+                playbackGeneration: destination.playbackGeneration,
+                isAutoMixDestination: true
+            )
+        }
+        return PresentedProgressTrackToken(
+            trackID: currentTrack?.id ?? "",
+            queueIndex: currentQueueIndex,
+            playbackGeneration: playbackGeneration,
+            isAutoMixDestination: false
+        )
+    }
     func seekPresentedProgress(to value: Double) { source.seekPresentedProgress(to: value) }
     public var isLoading: Bool { source.isLoading }
     public var issue: String? { source.issue }
@@ -352,4 +372,21 @@ public extension PlayerPlaybackSource {
 public enum PlayerInteraction {
     public static let trackSwipeGestureName = "FullScreenPlayer.TrackSwipe"
     public static let queueScrollGestureName = "FullScreenPlayer.QueueScroll"
+}
+
+struct PresentedProgressTrackToken: Equatable, Sendable {
+    let trackID: String
+    let queueIndex: Int
+    let playbackGeneration: UInt64
+    let isAutoMixDestination: Bool
+
+    func shouldResetInteraction(transitioningTo next: Self) -> Bool {
+        if trackID != next.trackID || queueIndex != next.queueIndex {
+            return true
+        }
+        if isAutoMixDestination || next.isAutoMixDestination {
+            return false
+        }
+        return playbackGeneration != next.playbackGeneration
+    }
 }

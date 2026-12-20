@@ -55,6 +55,14 @@ final class ShowcasePlaylists: FrontAMPlaylistSource {
         contents[id]?.removeAll { $0.id == songID }
     }
 
+    func removeSong(at index: Int, from id: String, expectedSongIDs: [String]) -> Bool {
+        guard canDelete(id), var tracks = contents[id], tracks.indices.contains(index),
+              tracks.map(\.id) == expectedSongIDs else { return false }
+        tracks.remove(at: index)
+        contents[id] = tracks
+        return true
+    }
+
     func updateFavorite(_ favorite: Bool, songID: String) {
         for id in Array(contents.keys) {
             guard let index = contents[id]?.firstIndex(where: { $0.id == songID }) else { continue }

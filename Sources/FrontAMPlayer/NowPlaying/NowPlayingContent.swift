@@ -146,11 +146,13 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             showsLyricsControls = true
             lyricsControlTouchCount = 0
         }
-        .onChange(of: player.currentTrackTransitionKey) { _, _ in
+        .onChange(of: player.currentTrack?.id) { _, _ in
             lyricsControlTouchCount = 0
         }
-        .onChange(of: player.presentedProgressTrackKey) { _, _ in
-            progressInteraction.resetForTrackChange()
+        .onChange(of: player.presentedProgressTrackToken) { previous, current in
+            if previous.shouldResetInteraction(transitioningTo: current) {
+                progressInteraction.resetForTrackChange()
+            }
         }
         .onChange(of: lyricsAvailability, initial: true) { _, availability in
             guard page == .lyrics else { return }
@@ -578,7 +580,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 if active { lyricsControlTouchBegan() } else { lyricsControlTouchEnded() }
             }
         )
-        .environment(player.currentTrackTransitionKey == player.presentedProgressTrackKey ? progressInteraction : nil)
+        .environment(player.presentedProgressMatchesCurrentTrack ? progressInteraction : nil)
         .accessibilityAction(named: lyricsInterfaceAccessibilityActionName) {
             handleLyricsInterfaceInteraction()
         }

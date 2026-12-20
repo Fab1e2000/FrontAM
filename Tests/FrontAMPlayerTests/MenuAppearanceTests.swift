@@ -5,7 +5,7 @@ import XCTest
 @MainActor final class MenuAppearanceTests: XCTestCase {
     func testMenuUsesItsCurrentPositionInThePlayerBackdrop() {
         let geometry = NowPlayingGeometry()
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 800))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 400, height: 800)) as! UIWindow
         let surface = UIView(frame: window.bounds)
         let control = UIView(frame: CGRect(x: 330, y: 0, width: 44, height: 44))
         window.addSubview(surface)

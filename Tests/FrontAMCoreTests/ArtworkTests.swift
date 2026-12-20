@@ -157,6 +157,76 @@ final class ArtworkTests: XCTestCase {
         XCTAssertNil(cancelledImage)
         XCTAssertNil(provider.cached(url, pixels: 80))
     }
+
+    @MainActor func testBackdropPaletteCacheSurvivesDecodedImageEvictionAndBoundsGenerations() async throws {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        func writeImage(_ color: UIColor) throws -> URL {
+            let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".image")
+            let data = UIGraphicsImageRenderer(size: CGSize(width: 128, height: 128), format: format).pngData { context in
+                color.setFill()
+                context.fill(CGRect(x: 0, y: 0, width: 128, height: 128))
+            }
+            try data.write(to: url)
+            return url
+        }
+
+        let firstURL = try writeImage(.systemRed)
+        let secondURL = try writeImage(.systemGreen)
+        let thirdURL = try writeImage(.systemBlue)
+        let fourthURL = try writeImage(.systemPurple)
+        defer {
+            for url in [firstURL, secondURL, thirdURL, fourthURL] {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+
+        // Limit decoded UIImage cache to less than two 80x80 RGBA bitmaps (25,600 bytes each).
+        let provider = FrontAMLocalArtworkProvider(
+            resolvedGenerationSize: 4,
+            backdropGenerationSize: 2,
+            imageCacheCostLimit: 30_000
+        )
+
+        let loadedBackdrop = await provider.loadBackdrop(for: firstURL)
+        let firstBackdrop = try XCTUnwrap(loadedBackdrop)
+        let firstImage = await provider.load(firstURL, pixels: 80)
+        XCTAssertNotNil(firstImage)
+        XCTAssertEqual(provider.cachedBackdrop(for: .file(firstURL)), firstBackdrop)
+
+        // Loading additional decoded bitmaps + explicit image cache eviction wipes UIImage entries
+        // while keeping the lightweight computed AlbumArtworkBackdrop intact.
+        _ = await provider.load(secondURL, pixels: 80)
+        _ = await provider.load(thirdURL, pixels: 80)
+        provider.evictCachedImages()
+        XCTAssertNil(provider.cached(firstURL, pixels: 80))
+        XCTAssertEqual(provider.cachedBackdrop(for: .file(firstURL)), firstBackdrop)
+
+        let reused = await provider.loadBackdrop(for: firstURL) { _ in
+            XCTFail("Evicting decoded UIImage bitmaps must not force backdrop palette recomputation")
+            return nil
+        }
+        XCTAssertEqual(reused, firstBackdrop)
+
+        // Verify two-generation rotation on the decoupled backdrop table remains bounded.
+        _ = await provider.loadBackdrop(for: secondURL)
+        _ = await provider.loadBackdrop(for: thirdURL)
+        // Promote firstURL from olderBackdrops back into recentBackdrops before fourthURL rotates generations.
+        XCTAssertEqual(provider.cachedBackdrop(for: .file(firstURL)), firstBackdrop)
+        _ = await provider.loadBackdrop(for: fourthURL)
+        XCTAssertEqual(provider.cachedBackdrop(for: .file(firstURL)), firstBackdrop)
+        XCTAssertNil(provider.cachedBackdrop(for: .file(secondURL)))
+    }
+
+    func testArtistBackdropBlurCrossfadeOpacityReplacesDynamicBlurSmoothly() {
+        let rest = ImmersiveHeaderScrollMetrics(scrollDistance: 0, reduceMotion: false)
+        let mid = ImmersiveHeaderScrollMetrics(scrollDistance: 315, reduceMotion: false)
+        let full = ImmersiveHeaderScrollMetrics(scrollDistance: 480, reduceMotion: false)
+        XCTAssertEqual(ArtistDetailBackdrop.blurCrossfadeOpacity(for: rest, reduceMotion: false), 0, accuracy: 0.0001)
+        XCTAssertEqual(ArtistDetailBackdrop.blurCrossfadeOpacity(for: mid, reduceMotion: false), 0.75, accuracy: 0.0001)
+        XCTAssertEqual(ArtistDetailBackdrop.blurCrossfadeOpacity(for: full, reduceMotion: false), 1, accuracy: 0.0001)
+        XCTAssertEqual(ArtistDetailBackdrop.blurCrossfadeOpacity(for: mid, reduceMotion: true), 0, accuracy: 0.0001)
+    }
 }
 
 @MainActor private final class ThumbnailDecodeGate {

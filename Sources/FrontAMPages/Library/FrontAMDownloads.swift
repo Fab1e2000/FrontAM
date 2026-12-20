@@ -75,6 +75,69 @@ extension EnvironmentValues {
     @Entry public var libraryDownloads: (any FrontAMDownloadSource)?
 }
 
+struct CollectionDownloadAnimationTracker: Equatable {
+    enum Phase: Equatable {
+        case idle
+        case awaitingStart
+        case downloadingHere
+        case completedHere
+    }
+
+    private(set) var phase: Phase = .idle
+
+    var animatesCompletion: Bool { phase == .completedHere }
+
+    mutating func beginTap(isOffline: Bool = false) {
+        phase = isOffline ? .idle : .awaitingStart
+    }
+
+    mutating func cancelRequest() {
+        if phase == .awaitingStart || phase == .downloadingHere {
+            phase = .idle
+        }
+    }
+
+    mutating func reset() {
+        phase = .idle
+    }
+
+    mutating func expireUnstartedRequest() {
+        if phase == .awaitingStart {
+            phase = .idle
+        }
+    }
+
+    mutating func observe(active: Bool, completed: Bool, failed: Bool) {
+        if active {
+            if phase == .awaitingStart {
+                phase = .downloadingHere
+            }
+            return
+        }
+        if completed {
+            if phase == .awaitingStart || phase == .downloadingHere {
+                phase = .completedHere
+            }
+            return
+        }
+        switch phase {
+        case .completedHere, .downloadingHere:
+            phase = .idle
+        case .awaitingStart where failed:
+            phase = .idle
+        case .idle, .awaitingStart:
+            break
+        }
+    }
+}
+
+private struct CollectionDownloadStatusSnapshot: Equatable {
+    let route: LibraryRoute
+    let active: Bool
+    let completed: Bool
+    let failed: Bool
+}
+
 public struct CollectionDownloadButton: View {
     public let route: LibraryRoute
     public let songs: [LibrarySongItem]
@@ -82,18 +145,20 @@ public struct CollectionDownloadButton: View {
     @Environment(\.libraryDownloads) private var downloads
     @Environment(\.collectionMenuActions) private var actions
     @Environment(\.collectionPagePalette) private var palette
-    @State private var downloadedHere = false
+    @State private var animationTracker = CollectionDownloadAnimationTracker()
+    @State private var startAttemptID = 0
 
     public var body: some View {
         let summary = downloads?.collectionState(of: route)
         let completed = summary?.isComplete ?? actions.isDownloaded(route)
         let active = summary?.isActive ?? downloads?.isDownloading(songs) ?? false
         let failed = (summary?.failedCount ?? 0) > 0
+        let snapshot = CollectionDownloadStatusSnapshot(route: route, active: active, completed: completed, failed: failed)
         let label = Group {
                 if active {
                     if summary?.isResolving == true { ProgressView().tint(.primary) }
                     else { DownloadProgressRing(progress: summary?.progress ?? downloads?.progress(of: songs) ?? 0) }
-                } else if completed { DrawnCheckmark(animates: downloadedHere) }
+                } else if completed { DrawnCheckmark(animates: animationTracker.animatesCompletion) }
                 else { Image(systemName: failed ? "arrow.clockwise" : "arrow.down").font(.system(size: compact ? 20 : 17, weight: .semibold)) }
             }
             .frame(width: compact ? 32 : 48, height: compact ? 32 : 48)
@@ -108,12 +173,20 @@ public struct CollectionDownloadButton: View {
                 Button {
                     guard active || actions.canDownload(route) || (completed && actions.canRemoveDownload(route)) else { return }
                     if active {
+                        animationTracker.cancelRequest()
                         actions.stopDownload(route)
                     } else if completed {
+                        animationTracker.reset()
                         actions.removeDownload(route)
                     } else {
-                        downloadedHere = true
+                        animationTracker.beginTap(isOffline: LibraryNetworkAccess.isOffline)
+                        startAttemptID &+= 1
                         actions.download(route)
+                        let nextSummary = downloads?.collectionState(of: route)
+                        let nextCompleted = nextSummary?.isComplete ?? actions.isDownloaded(route)
+                        let nextActive = nextSummary?.isActive ?? downloads?.isDownloading(songs) ?? false
+                        let nextFailed = (nextSummary?.failedCount ?? 0) > 0
+                        animationTracker.observe(active: nextActive, completed: nextCompleted, failed: nextFailed)
                     }
                 } label: { label }
                 .buttonStyle(PlainButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
@@ -122,6 +195,18 @@ public struct CollectionDownloadButton: View {
             }
         }
         .accessibilityValue(summary?.accessibilityValue ?? "")
+        .onChange(of: snapshot, initial: true) { previous, current in
+            if previous.route != current.route {
+                animationTracker.reset()
+            }
+            animationTracker.observe(active: current.active, completed: current.completed, failed: current.failed)
+        }
+        .task(id: animationTracker.phase == .awaitingStart ? startAttemptID : 0) {
+            guard animationTracker.phase == .awaitingStart else { return }
+            do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            guard !Task.isCancelled else { return }
+            animationTracker.expireUnstartedRequest()
+        }
     }
 
     public init(route: LibraryRoute,

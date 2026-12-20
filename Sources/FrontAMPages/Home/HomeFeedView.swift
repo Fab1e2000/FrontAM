@@ -510,13 +510,14 @@ private struct HomeSongRecommendationRow: View {
     let prepareNavigation: (LibraryNavigationPreview) -> Void
     let play: () -> Void
     @Environment(\.openLibraryRoute) private var openRoute
+    @Environment(\.artworkLoadAction) private var loadArtwork
     @State private var coverSize: CGSize?
     @Environment(\.dynamicTypeSize) private var textSize
     var body: some View {
         Button {
             switch item.action {
             case .navigate(let route):
-                let preview = LibraryNavigationPreview(route: route, ownerID: ownerID, title: item.title, subtitle: item.subtitle, artwork: item.artwork)
+                let preview = LibraryNavigationPreview(route: route, ownerID: ownerID, title: item.title, subtitle: item.subtitle, artwork: item.artwork, artworkProvider: loadArtwork.provider)
                 prepareNavigation(preview)
                 openRoute(route, preview: preview, sourceProvider: { nil })
             case .playSong: play()
@@ -549,6 +550,7 @@ private struct HomeContentCard: View {
     let prepareNavigation: (LibraryNavigationPreview) -> Void
     let play: () -> Void
     @Environment(\.openLibraryRoute) private var openRoute
+    @Environment(\.artworkLoadAction) private var loadArtwork
     @Environment(\.displayScale) private var displayScale
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -556,7 +558,7 @@ private struct HomeContentCard: View {
         Button {
             switch item.action {
             case .navigate(let route):
-                let preview = LibraryNavigationPreview(route: route, ownerID: ownerID, title: item.title, subtitle: item.subtitle, artwork: item.artwork)
+                let preview = LibraryNavigationPreview(route: route, ownerID: ownerID, title: item.title, subtitle: item.subtitle, artwork: item.artwork, artworkProvider: loadArtwork.provider)
                 prepareNavigation(preview)
                 openRoute(route, preview: preview, sourceProvider: { [sources, sourceID] in sources.view(for: sourceID) })
             case .playSong: play()

@@ -106,7 +106,8 @@ public struct LibraryNavigationPreview: Equatable {
     public var contentID: String { "\(ownerID ?? "public"):\(route)" }
 
     @MainActor public init(route: LibraryRoute, ownerID: String?, title: String, subtitle: String? = nil,
-                    artwork: Artwork, albumBackdrop: AlbumArtworkBackdrop? = nil, originalArtwork: Artwork? = nil) {
+                    artwork: Artwork, albumBackdrop: AlbumArtworkBackdrop? = nil, originalArtwork: Artwork? = nil,
+                    artworkProvider: (any FrontAMArtworkProvider)? = nil) {
         self.route = route
         self.ownerID = ownerID
         self.title = title
@@ -115,8 +116,9 @@ public struct LibraryNavigationPreview: Equatable {
         switch route {
         case .album, .libraryArtistAlbum, .playlist, .downloadedAlbum, .downloadedPlaylist:
             let source = originalArtwork ?? artwork
-            self.albumBackdrop = albumBackdrop ?? FrontAMLocalArtworkProvider.shared.cachedBackdrop(for: source)
-            self.backdropFile = source.resolvedFileURL
+            let provider = artworkProvider ?? FrontAMLocalArtworkProvider.shared
+            self.albumBackdrop = albumBackdrop ?? provider.cachedBackdrop(for: source)
+            self.backdropFile = source.resolvedFileURL(using: provider)
         default: self.albumBackdrop = nil
         }
     }
@@ -132,6 +134,7 @@ public struct OpenLibraryRouteAction {
     public var sourceHandler: ((LibraryRoute, UIView?) -> Void)?
     public var sourceProviderHandler: ((LibraryRoute, @escaping () -> UIView?) -> Void)?
     public var previewSourceHandler: ((LibraryRoute, LibraryNavigationPreview, @escaping () -> UIView?) -> Void)?
+    public var artworkProvider: (any FrontAMArtworkProvider)?
     public func callAsFunction(_ route: LibraryRoute, source: UIView? = nil) {
         if let sourceHandler { sourceHandler(route, source) } else { handler(route) }
     }
@@ -143,16 +146,19 @@ public struct OpenLibraryRouteAction {
         if let previewSourceHandler { previewSourceHandler(route, preview, sourceProvider) }
         else { callAsFunction(route, sourceProvider: sourceProvider) }
     }
-    @MainActor public func callAsFunction(_ item: LibraryShelfItem, sourceProvider: @escaping () -> UIView?) {
+    @MainActor public func callAsFunction(_ item: LibraryShelfItem,
+                                          artworkProvider: (any FrontAMArtworkProvider)? = nil,
+                                          sourceProvider: @escaping () -> UIView?) {
         guard let route = item.route else { return }
+        let provider = artworkProvider ?? self.artworkProvider ?? FrontAMLocalArtworkProvider.shared
         var artwork = item.artwork
-        if case .file(let url) = artwork, let image = FrontAMLocalArtworkProvider.shared.cached(url, pixels: 0),
+        if case .file(let url) = artwork, let image = provider.cached(url, pixels: 0),
            image.size.width == image.size.height {
             artwork = .image(Image(uiImage: image))
         }
         let preview = LibraryNavigationPreview(route: route, ownerID: item.sourceOwnerID,
             title: item.title, subtitle: item.albumArtist ?? item.subtitle, artwork: artwork,
-            albumBackdrop: item.albumBackdrop, originalArtwork: item.artwork)
+            albumBackdrop: item.albumBackdrop, originalArtwork: item.artwork, artworkProvider: provider)
         callAsFunction(route, preview: preview, sourceProvider: sourceProvider)
     }
 
@@ -160,17 +166,29 @@ public struct OpenLibraryRouteAction {
                 previewHandler: ((LibraryRoute, LibraryNavigationPreview) -> Void)? = nil,
                 sourceHandler: ((LibraryRoute, UIView?) -> Void)? = nil,
                 sourceProviderHandler: ((LibraryRoute, @escaping () -> UIView?) -> Void)? = nil,
-                previewSourceHandler: ((LibraryRoute, LibraryNavigationPreview, @escaping () -> UIView?) -> Void)? = nil) {
+                previewSourceHandler: ((LibraryRoute, LibraryNavigationPreview, @escaping () -> UIView?) -> Void)? = nil,
+                artworkProvider: (any FrontAMArtworkProvider)? = nil) {
         self.handler = handler
         self.previewHandler = previewHandler
         self.sourceHandler = sourceHandler
         self.sourceProviderHandler = sourceProviderHandler
         self.previewSourceHandler = previewSourceHandler
+        self.artworkProvider = artworkProvider
     }
 }
 
 extension EnvironmentValues {
-    @Entry public var openLibraryRoute = OpenLibraryRouteAction { _ in }
+    @Entry private var storedOpenLibraryRoute = OpenLibraryRouteAction { _ in }
+    public var openLibraryRoute: OpenLibraryRouteAction {
+        get {
+            var action = storedOpenLibraryRoute
+            if action.artworkProvider == nil {
+                action.artworkProvider = artworkLoadAction.artworkProvider
+            }
+            return action
+        }
+        set { storedOpenLibraryRoute = newValue }
+    }
     @Entry public var libraryNavigationPreview: LibraryNavigationPreview?
 }
 
@@ -221,7 +239,7 @@ public struct TitleSection<Item>: Identifiable {
         }
         return grouped.keys
             .sorted { lhs, rhs in lhs == "#" ? false : rhs == "#" ? true : lhs < rhs }
-            .map { TitleSection(letter: $0, items: grouped[$0]!.map(\.item)) }
+            .map { TitleSection(letter: $0, items: (grouped[$0] ?? []).map(\.item)) }
     }
 }
 

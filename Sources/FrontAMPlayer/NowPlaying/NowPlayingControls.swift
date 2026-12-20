@@ -326,10 +326,13 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
             interaction.isPressed = highlighted
         }
         slider.maximumValue = Float(maximum)
-        let trackKey = player.presentedProgressTrackKey
-        if context.coordinator.lastTrackTransitionKey != trackKey {
-            context.coordinator.lastTrackTransitionKey = trackKey
-            context.coordinator.resetForTrackChange(slider: slider)
+        let trackToken = player.presentedProgressTrackToken
+        if context.coordinator.lastTrackToken != trackToken {
+            let shouldReset = context.coordinator.lastTrackToken.shouldResetInteraction(transitioningTo: trackToken)
+            context.coordinator.lastTrackToken = trackToken
+            if shouldReset {
+                context.coordinator.resetForTrackChange(slider: slider)
+            }
         }
         let liveProgress = player.presentedProgressTimeline.elapsed()
         if !slider.isTracking && !context.coordinator.isEditing {
@@ -345,7 +348,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject {
         var player: PlayerState
         var interaction: NowPlayingProgressInteraction
-        var lastTrackTransitionKey: String
+        var lastTrackToken: PresentedProgressTrackToken
         private let scrub = NowPlayingProgressScrub()
         private var hasDraggedValue = false
         private var pendingSeekTarget: Double?
@@ -355,7 +358,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
         init(player: PlayerState, interaction: NowPlayingProgressInteraction) {
             self.player = player
             self.interaction = interaction
-            self.lastTrackTransitionKey = player.presentedProgressTrackKey
+            self.lastTrackToken = player.presentedProgressTrackToken
         }
 
         func resetForTrackChange(slider: NowPlayingScrubbingSlider) {
@@ -430,7 +433,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
 
         func accessibilityProgress() -> TimeInterval {
             let live = player.presentedProgressTimeline.elapsed()
-            guard lastTrackTransitionKey == player.presentedProgressTrackKey else { return live }
+            guard !lastTrackToken.shouldResetInteraction(transitioningTo: player.presentedProgressTrackToken) else { return live }
             if let scrubbingProgress = interaction.scrubbingProgress { return scrubbingProgress }
             return resolvedExternalProgress(from: live)
         }

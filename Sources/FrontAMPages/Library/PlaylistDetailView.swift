@@ -67,6 +67,7 @@ public struct PlaylistDetailView: View {
     @State private var pendingAddition: FrontAMPendingPlaylistAddition?
     @State private var loadedOnlinePlaylistID: String?
     @State private var pendingPlayback: PlaylistTrackSelection?
+    @State private var isSavingFavorite = false
 
     private static let coverSize: CGFloat = 266
     private static let coverTopInset: CGFloat = 14
@@ -293,12 +294,17 @@ public struct PlaylistDetailView: View {
             rowCornerRadius: 5,
             headerSeparatorInset: 20,
             lastSongSeparatorLeading: 20,
-            swipeMode: !playlist.canEditTracks
+            swipeMode: !playlist.canEditTracks || (playlist.isAccountEditable && library.accountWriter == nil)
                 ? .standard(animateFavoriteRemoval: false)
                 : .editablePlaylist(remove: { song in
-                    if let writer = library.accountWriter, playlist.isAccountEditable {
-                        submission.perform { try await writer.apply(.remove(song.id), to: playlistID, draft: submission.draft) }
-                    }
+                    Self.removeSongFromEditablePlaylist(
+                        song,
+                        playlist: playlist,
+                        playlistID: playlistID,
+                        in: library,
+                        submission: submission,
+                        animateLocalRemoval: !reducesMotion
+                    )
                 }),
             pendingPlaybackSongID: pendingPlayback?.songID,
             footerContentID: !hasFeaturedHeader ? summary : summary.map {
@@ -687,19 +693,18 @@ public struct PlaylistDetailView: View {
         ControlGroup {
             collectionDownloadMenuAction()
             Button(playlist.isFavorite ? pageText("撤销") : pageText("喜爱"), systemImage: playlist.isFavorite ? "star.slash.fill" : "star.fill") {
-                LibraryHaptics.success()
-                let removing = playlist.isFavorite
-                library.toggleFavorite(playlistID)
-                collectionActions.notify(removing ? .unfavorited : .favorited)
+                togglePlaylistFavorite(previous: playlist.isFavorite)
             }
+            .disabled(isSavingFavorite)
             Button(pageText("共享"), systemImage: "square.and.arrow.up.fill") {}.disabled(true)
         }
         Section {
             Button(playlist.isPinned ? pageText("取消置顶播放列表") : pageText("置顶播放列表"), systemImage: playlist.isPinned ? "pin.slash" : "pin") {
-                LibraryHaptics.success()
-                let removing = playlist.isPinned
+                let previous = playlist.isPinned
                 library.togglePin(playlistID)
-                collectionActions.notify(removing ? .unpinned : .pinned)
+                guard library.playlist(playlistID)?.isPinned == !previous else { return }
+                LibraryHaptics.success()
+                collectionActions.notify(previous ? .unpinned : .pinned)
             }
             Button(pageText("添加到播放列表"), systemImage: "text.badge.plus") {
                 if let prepareAddition { prepareAddition { pendingAddition = .init(songs: $0) } }
@@ -755,6 +760,63 @@ public struct PlaylistDetailView: View {
         self.externalActions = externalActions
         self.externalArtwork = externalArtwork
         self.recentlyPlayedSongs = recentlyPlayedSongs
+    }
+
+    private func togglePlaylistFavorite(previous: Bool) {
+        guard !isSavingFavorite else { return }
+        isSavingFavorite = true
+        Task {
+            defer { isSavingFavorite = false }
+            await Self.performFavoriteToggle(
+                playlistID: playlistID,
+                previous: previous,
+                in: library,
+                onSuccess: { LibraryHaptics.success() },
+                notify: collectionActions.notify
+            )
+        }
+    }
+
+    @MainActor
+    static func removeSongFromEditablePlaylist(
+        _ song: LibrarySongItem,
+        playlist: LibraryPlaylistItem,
+        playlistID: String,
+        in library: any FrontAMPlaylistSource,
+        submission: PlaylistSubmission,
+        animateLocalRemoval: Bool = true
+    ) {
+        guard playlist.canEditTracks else { return }
+        if playlist.isAccountEditable {
+            guard let writer = library.accountWriter else { return }
+            submission.perform { try await writer.apply(.remove(song.id), to: playlistID, draft: submission.draft) }
+        } else {
+            withAnimation(animateLocalRemoval ? .default : nil) {
+                let ids = library.songs(in: playlistID).map(\.id)
+                guard let index = ids.firstIndex(of: song.id), ids.lastIndex(of: song.id) == index else { return }
+                _ = library.removeSong(at: index, from: playlistID, expectedSongIDs: ids)
+            }
+        }
+    }
+
+    @MainActor
+    static func performFavoriteToggle(
+        playlistID: String,
+        previous: Bool,
+        in library: any FrontAMPlaylistSource,
+        onSuccess: () -> Void = { LibraryHaptics.success() },
+        notify: (LibraryToast) -> Void
+    ) async {
+        do {
+            let updated = try await library.toggleFavoriteSaving(playlistID)
+            guard updated != previous, library.playlist(playlistID)?.isFavorite == updated else { return }
+            onSuccess()
+            notify(previous ? .unfavorited : .favorited)
+        } catch is CancellationError {
+        } catch {
+            let message = error.localizedDescription
+            if !message.isEmpty { notify(.error(message)) }
+        }
     }
 }
 
