@@ -110,6 +110,10 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
                     onSidebarVisibilityChange: onSidebarVisibilityChange)
     }
 
+    static func preferredTabBarMinimizeBehavior(for idiom: UIUserInterfaceIdiom) -> UITabBarController.MinimizeBehavior {
+        idiom == .pad ? .never : .onScrollDown
+    }
+
     public func makeUIViewController(context: Context) -> UITabBarController {
         let coordinator = context.coordinator
         coordinator.updateItems(items(context.environment), retaining: retainsHiddenTab)
@@ -117,7 +121,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         controller.delegate = coordinator
         controller.mode = .tabSidebar
         controller.sidebar.delegate = coordinator
-        controller.tabBarMinimizeBehavior = .onScrollDown
+        controller.tabBarMinimizeBehavior = Self.preferredTabBarMinimizeBehavior(for: UIDevice.current.userInterfaceIdiom)
         if let customizationIdentifier {
             controller.customizationIdentifier = customizationIdentifier
         }

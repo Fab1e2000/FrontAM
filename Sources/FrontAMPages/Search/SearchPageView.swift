@@ -6,7 +6,11 @@ public struct SearchPageView: View {
     @Bindable public var model: SearchPageModel
     @Environment(\.openLibraryRoute) private var openRoute
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var mountedResultKinds: Set<MusicSearchKind> = [.combined]
+    private var horizontalMargin: CGFloat { sizeClass == .regular ? 28 : DesignTokens.Spacing.pageMargin }
+    private var bottomClearance: CGFloat { sizeClass == .regular ? 96 : 24 }
+    private var listBottomClearance: CGFloat { sizeClass == .regular ? 96 : 0 }
     public var body: some View {
         Group {
             if !model.isSearching && !model.submitted { browse }
@@ -57,7 +61,7 @@ public struct SearchPageView: View {
                     .accessibilityIdentifier("search.browse.history")
                 }
             }
-            .padding(.horizontal, DesignTokens.Spacing.pageMargin).padding(.top, 8).padding(.bottom, 24)
+            .padding(.horizontal, horizontalMargin).padding(.top, 8).padding(.bottom, bottomClearance)
         }
         .overlay {
             if model.history.isEmpty {
@@ -91,6 +95,7 @@ public struct SearchPageView: View {
                                 .padding(.trailing, -12)
                                 .accessibilityLabel(pageText("移除\(value)"))
                             }.padding(.vertical, 6)
+                                .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin))
                         }
                     } header: {
                         HStack {
@@ -104,8 +109,10 @@ public struct SearchPageView: View {
                             .padding(.vertical, -10)
                         }
                             .textCase(nil)
+                            .listRowInsets(EdgeInsets(top: 0, leading: horizontalMargin, bottom: 0, trailing: horizontalMargin))
                     }
                 }.listStyle(.plain)
+                    .contentMargins(.bottom, listBottomClearance, for: .scrollContent)
             }
         }
     }
@@ -120,11 +127,19 @@ public struct SearchPageView: View {
                         .padding(.vertical, 7)
                         .contentShape(.rect)
                 }.buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin))
             }
-            ForEach(model.suggestions) { item in SearchResultRow(item: item, model: model) }
-            if let error = model.error { SearchInlineError(message: error) { model.onRetry?() } }
+            ForEach(model.suggestions) { item in
+                SearchResultRow(item: item, model: model)
+                    .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin))
+            }
+            if let error = model.error {
+                SearchInlineError(message: error) { model.onRetry?() }
+                    .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin))
+            }
         }
         .listStyle(.plain).scrollDismissesKeyboard(.interactively)
+        .contentMargins(.bottom, listBottomClearance, for: .scrollContent)
         .overlay { if model.isLoading && model.keywords.isEmpty && model.suggestions.isEmpty { ProgressView() } }
     }
 
@@ -140,7 +155,7 @@ public struct SearchPageView: View {
                                 .background(model.kind == kind ? Color.accentColor : .clear, in: .capsule)
                         }.buttonStyle(.plain).accessibilityAddTraits(model.kind == kind ? [.isSelected] : [])
                     }
-                }.padding(.horizontal, DesignTokens.Spacing.pageMargin).padding(.vertical, 8)
+                }.padding(.horizontal, horizontalMargin).padding(.vertical, 8)
             }.scrollIndicators(.hidden)
             Divider()
             ZStack {
@@ -202,6 +217,9 @@ private struct SearchResultList: View {
     let query: String
     let submitted: Bool
     let model: SearchPageModel
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var horizontalMargin: CGFloat { sizeClass == .regular ? 28 : DesignTokens.Spacing.pageMargin }
+    private var listBottomClearance: CGFloat { sizeClass == .regular ? 96 : 0 }
 
     var body: some View {
         List {
@@ -224,17 +242,25 @@ private struct SearchResultList: View {
                                 .accessibilityLabel(pageText("查看全部\(group.kind.title)"))
                             }
                         }.textCase(nil).padding(.top, 8)
+                            .listRowInsets(EdgeInsets(top: 0, leading: horizontalMargin, bottom: 0, trailing: horizontalMargin))
                     }
                 } else { ForEach(group.items) { item in row(item) } }
             }
-            if active, let error, !groups.isEmpty { SearchInlineError(message: error) { model.onRetry?() } }
-            if active, let moreError { SearchInlineError(message: moreError) { model.onMore?() } }
+            if active, let error, !groups.isEmpty {
+                SearchInlineError(message: error) { model.onRetry?() }
+                    .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin))
+            }
+            if active, let moreError {
+                SearchInlineError(message: moreError) { model.onMore?() }
+                    .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin))
+            }
             else if active, hasMore {
                 HStack { Spacer(); ProgressView(); Spacer() }.listRowSeparator(.hidden)
                     .onAppear { model.onMore?() }
             }
         }
         .listStyle(.plain).scrollDismissesKeyboard(.interactively)
+        .contentMargins(.bottom, listBottomClearance, for: .scrollContent)
         .accessibilityIdentifier(kind.resultsScrollIdentifier)
         .overlay { if active, groups.allSatisfy({ $0.items.isEmpty }) { availability } }
         .refreshable { if active { await model.onRefresh?() } }
@@ -246,7 +272,7 @@ private struct SearchResultList: View {
                 FrontAMSearchResultsScrollMarker(identifier: kind.resultsScrollIdentifier)
                     .frame(width: 0, height: 0)
             }
-            .listRowInsets(EdgeInsets(top: 6, leading: 20, bottom: 6, trailing: 20))
+            .listRowInsets(EdgeInsets(top: 6, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin))
             .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 68 }
         if let song = item.song {
             base.songListRow(song, mode: .standard(), swipeBackground: Color(.systemBackground))
@@ -442,6 +468,9 @@ public struct SearchCategoryContent: View {
     @State private var sources = LibraryArtworkSources()
     @Environment(\.openLibraryRoute) private var openRoute
     @Environment(\.artworkLoadAction) private var loadArtwork
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    private var horizontalMargin: CGFloat { sizeClass == .regular ? 28 : DesignTokens.Spacing.pageMargin }
+    private var bottomClearance: CGFloat { sizeClass == .regular ? 96 : DesignTokens.Spacing.pageMargin }
     public var body: some View {
         ScrollView {
             LazyVGrid(columns: columns, spacing: 24) {
@@ -461,12 +490,18 @@ public struct SearchCategoryContent: View {
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.buttonStyle(.plain)
                 }
-            }.padding(DesignTokens.Spacing.pageMargin)
+            }.padding(.horizontal, horizontalMargin)
+                .padding(.top, DesignTokens.Spacing.pageMargin)
+                .padding(.bottom, bottomClearance)
             if let error = model.categoryError, !model.categoryItems.isEmpty {
-                SearchInlineError(message: error) { Task { await model.onCategoryRefresh?() } }.padding(DesignTokens.Spacing.pageMargin)
+                SearchInlineError(message: error) { Task { await model.onCategoryRefresh?() } }
+                    .padding(.horizontal, horizontalMargin)
+                    .padding(.vertical, 12)
             }
             if let error = model.categoryMoreError {
-                SearchInlineError(message: error) { model.onCategoryMore?() }.padding(DesignTokens.Spacing.pageMargin)
+                SearchInlineError(message: error) { model.onCategoryMore?() }
+                    .padding(.horizontal, horizontalMargin)
+                    .padding(.vertical, 12)
             } else if model.categoryHasMore {
                 ProgressView().padding().onAppear { model.onCategoryMore?() }
             }

@@ -295,4 +295,25 @@ final class TabOrderTests: XCTestCase {
         let searchTab = try XCTUnwrap(coordinator.builtTabs["search"] as? UISearchTab)
         XCTAssertNotNil(searchTab.image)
     }
+
+    @MainActor func testPadDisablesNavigationAndTabBarScrollMinimization() {
+        let chrome = FrontAMNavigationChrome(isRoot: true, title: "主页", mode: .always)
+        let controller = UIViewController()
+        chrome.attach(controller)
+        chrome.apply()
+
+        let minimization = controller.navigationItem.navigationBarMinimization
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            XCTAssertEqual(minimization.minimizationBehavior, .never)
+            XCTAssertEqual(minimization.restorationBehavior, .automatic)
+            XCTAssertEqual(minimization.safeAreaAdjustment, .automatic)
+        } else {
+            XCTAssertEqual(minimization.minimizationBehavior, .onScrollDown)
+            XCTAssertEqual(minimization.restorationBehavior, .atScrollEdge)
+            XCTAssertEqual(minimization.safeAreaAdjustment, .disabled)
+        }
+
+        XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .pad), .never)
+        XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .phone), .onScrollDown)
+    }
 }
