@@ -21,13 +21,14 @@ public struct PlaylistDetailView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.scenePhase) private var scenePhase
     public let playlistID: String
     @Environment(\.musicAppName) private var musicAppName
     @Environment(\.isHotChartDetail) private var isHotChart
     @Environment(\.featuredPlaylistDetailStyle) private var featuredStyle
     private var hasFeaturedHeader: Bool { isHotChart || featuredByline != nil || featuredStyle != nil }
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
-    private var usesSplitHeader: Bool { sizeClass == .regular && !textSize.isAccessibilitySize && !hasFeaturedHeader }
+    private var usesSplitHeader: Bool { sizeClass == .regular && !textSize.isAccessibilitySize }
     private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && !usesSplitHeader }
     @Environment(\.dailyRecommendationByline) private var featuredByline
     private var isDailyRecommendation: Bool { featuredByline != nil && !isHotChart && featuredStyle == nil }
@@ -276,7 +277,7 @@ public struct PlaylistDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, usesSplitHeader ? 28 : 20)
                     .padding(.top, 14)
-                    .padding(.bottom, usesSplitHeader ? 96 : 30)
+                    .padding(.bottom, artists.isEmpty ? (usesSplitHeader ? 96 : 30) : 20)
                 if !artists.isEmpty {
                     DailyFeaturedArtists(sectionBackground: artistsBackground, artists: artists, owner: playlist.sourceOwnerID, open: openRoute)
                 }
@@ -320,9 +321,9 @@ public struct PlaylistDetailView: View {
                 Task { await library.loadMoreOnlinePlaylist?(playlistID) }
             }
         )
-        list.scrollDistance = (hasFeaturedHeader || usesImmersiveHeader) ? dailyScroll : nil
+        list.scrollDistance = (!usesSplitHeader && (hasFeaturedHeader || usesImmersiveHeader)) ? dailyScroll : nil
         list.usesDetailInk = true
-        list.snapsBackToHeader = hasFeaturedHeader || usesImmersiveHeader
+        list.snapsBackToHeader = !usesSplitHeader && (hasFeaturedHeader || usesImmersiveHeader)
         list.footerContinuationColor = artists.isEmpty ? nil : UIColor(artistsBackground)
         list.rowPositions = awaitingDetail ? [] : displayed.rowPositions
         list.pendingPlaybackPosition = pendingPlayback.map { .init(songID: $0.songID, occurrence: $0.occurrence) }
@@ -388,37 +389,104 @@ public struct PlaylistDetailView: View {
 
     private func splitPlaylistHeader(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
         HStack(alignment: .bottom, spacing: 28) {
-            LibraryArtworkSurface(content: Group {
-                if matchingPreview?.usesPlaceholderCover == true {
-                    Rectangle().fill(.white.opacity(0.14))
-                        .overlay { Image(systemName: "music.note.list").font(.system(size: 48)).foregroundStyle(.white.opacity(0.8)) }
-                        .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
-                } else if let externalArtwork {
-                    externalArtwork.clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+            Group {
+                if let featuredStyle {
+                    if let ribbonAction = featuredStyle.featuredRibbonAction {
+                        HomeRibbonBackdrop(action: ribbonAction, isActive: scenePhase != .background)
+                            .overlay {
+                                Text(playlist.title)
+                                    .font(.title2.bold())
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 16)
+                                    .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+                            }
+                            .frame(width: 240, height: 240)
+                            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover, style: .continuous))
+                    } else {
+                        featuredStyle.headerArtwork
+                            .frame(width: 240, height: 240)
+                            .clipped()
+                            .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+                    }
+                } else if hasFeaturedHeader {
+                    HomeRibbonBackdrop(action: isHotChart ? .hotSongs : .dailySongs, isActive: scenePhase != .background)
+                        .overlay {
+                            Text(isHotChart ? HomeQuickAction.hotSongs.title : playlist.title)
+                                .font(.title2.bold())
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .padding(.horizontal, 16)
+                                .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+                        }
+                        .frame(width: 240, height: 240)
+                        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover, style: .continuous))
                 } else {
-                    detailArtwork(playlist)
+                    LibraryArtworkSurface(content: Group {
+                        if matchingPreview?.usesPlaceholderCover == true {
+                            Rectangle().fill(.white.opacity(0.14))
+                                .overlay { Image(systemName: "music.note.list").font(.system(size: 48)).foregroundStyle(.white.opacity(0.8)) }
+                                .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+                        } else if let externalArtwork {
+                            externalArtwork.clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
+                        } else {
+                            detailArtwork(playlist)
+                        }
+                    }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
                 }
-            }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
-                .frame(width: 240, height: 240)
-                .detailCoverShadow(on: pageBackground, coverSize: externalArtwork == nil ? coverSize : nil)
-                .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
+            }
+            .frame(width: 240, height: 240)
+            .detailCoverShadow(on: pageBackground, coverSize: (featuredStyle == nil && !hasFeaturedHeader && externalArtwork == nil) ? coverSize : nil)
+            .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
             VStack(alignment: .leading, spacing: 0) {
-                Text(playlist.title)
+                Text(isHotChart ? HomeQuickAction.hotSongs.title : playlist.title)
                     .font(.title.bold())
                     .multilineTextAlignment(.leading)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.top, 24)
-                Text(playlist.subtitle ?? pageText("我"))
+                Text(featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? (isHotChart ? musicAppName : pageText("我")))
                     .font(.title3)
                     .padding(.top, 4)
-                if externalActions == nil, let updatedAt = playlist.updatedAt {
+                if let featuredStyle {
+                    if let caption = featuredStyle.updateCaption {
+                        Text(caption)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.secondaryColor)
+                            .padding(.top, 6)
+                    } else if let updatedAt = playlist.updatedAt {
+                        if featuredStyle.usesRelativeUpdateDate {
+                            Text("更新于 \(updatedAt, format: .relative(presentation: .named))")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.secondaryColor)
+                                .padding(.top, 6)
+                        } else {
+                            Text(DailyRecommendationDate.caption(updatedAt))
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(palette.secondaryColor)
+                                .padding(.top, 6)
+                        }
+                    }
+                    if let accessory = featuredStyle.headerAccessory {
+                        accessory.padding(.top, 10)
+                    }
+                } else if hasFeaturedHeader {
+                    let dateCaption = isHotChart
+                        ? playlist.updatedAt.map { DailyRecommendationDate.caption($0) }
+                        : playlist.subtitle.map { DailyRecommendationDate.caption($0) }
+                    if let dateCaption {
+                        Text(dateCaption)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(palette.secondaryColor)
+                            .padding(.top, 6)
+                    }
+                } else if externalActions == nil, let updatedAt = playlist.updatedAt {
                     Text("更新于 \(updatedAt, format: .relative(presentation: .named))")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(palette.secondaryColor)
                         .padding(.top, 6)
                 }
                 Spacer(minLength: 20)
-                if !tracks.isEmpty || library.canCollectPreview(playlist) {
+                if hasFeaturedHeader || !tracks.isEmpty || library.canCollectPreview(playlist) {
                     HStack(spacing: 14) {
                         Button {
                             guard !self.tracks.isEmpty else { return }
@@ -446,7 +514,12 @@ public struct PlaylistDetailView: View {
                         }
                         .buttonStyle(PlainButtonStyle().preparingFeedback { LibraryHaptics.prepareImpact() })
                         .disabled(tracks.isEmpty)
-                        if library.canCollectPreview(playlist) {
+                        if hasFeaturedHeader, featuredStyle?.allowsCollectAndDownload != true, let externalActions {
+                            Button(action: externalActions.addSongs) { Image(systemName: "plus") }
+                                .buttonStyle(CollectionCircleButtonStyle())
+                                .accessibilityLabel(pageText("添加到播放列表"))
+                                .disabled(tracks.isEmpty)
+                        } else if library.canCollectPreview(playlist) {
                             Button {
                                 externalActions?.collect?()
                             } label: {
@@ -458,7 +531,7 @@ public struct PlaylistDetailView: View {
                             CollectionDownloadButton(route: route, songs: tracks).foregroundStyle(.primary)
                         }
                     }
-                    if !library.canCollectPreview(playlist) {
+                    if (!hasFeaturedHeader || featuredStyle?.allowsCollectAndDownload == true) && !library.canCollectPreview(playlist) {
                         CollectionDownloadSummary(route: route)
                     }
                 }

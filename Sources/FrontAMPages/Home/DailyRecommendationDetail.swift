@@ -159,7 +159,10 @@ struct DailyFeaturedArtists: View {
     let owner: String?
     let open: OpenLibraryRouteAction
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var showsAll = false
+
+    private var horizontalMargin: CGFloat { sizeClass == .regular ? 28 : 20 }
 
     private var chevronColor: Color {
         CollectionPagePalette(background: UIColor(sectionBackground), isDark: colorScheme == .dark).iconColor
@@ -172,7 +175,7 @@ struct DailyFeaturedArtists: View {
                     Text(pageText("精选艺人")).font(.headline)
                     Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(chevronColor)
                 }
-            }.padding(.horizontal, 20)
+            }.padding(.horizontal, horizontalMargin)
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 12) {
                     ForEach(artists, id: \.id) { artist in
@@ -184,9 +187,10 @@ struct DailyFeaturedArtists: View {
                         }
                     }
                 }
-            }.contentMargins(.horizontal, 20).scrollIndicators(.hidden)
+            }.contentMargins(.horizontal, horizontalMargin).scrollIndicators(.hidden)
         }
-        .padding(.vertical, 24)
+        .padding(.top, 24)
+        .padding(.bottom, sizeClass == .regular ? 96 : 24)
         .background(sectionBackground)
         .buttonStyle(.plain)
         .sheet(isPresented: $showsAll) {
