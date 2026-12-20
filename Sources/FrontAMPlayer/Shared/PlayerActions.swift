@@ -236,6 +236,7 @@ struct FavoriteButton: View {
     var playerStyle = false
     @Environment(PlayerActions.self) private var actions
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.nowPlayingControlScale) private var controlScale
     private var liked: Bool { actions.isFavorite(track) }
     var body: some View {
         if playerStyle {
@@ -243,14 +244,14 @@ struct FavoriteButton: View {
                 Image(systemName: liked ? "star.fill" : "star")
                     .resizable().scaledToFit()
                     .fontWeight(.medium)
-                    .frame(width: 22.5, height: 22.5)
-                    .offset(x: -0.333, y: -1)
+                    .frame(width: 22.5 * controlScale, height: 22.5 * controlScale)
+                    .offset(x: -0.333 * controlScale, y: -1 * controlScale)
                     .nowPlayingPrimary()
                     .contentTransition(.identity)
             }
             .buttonStyle(NowPlayingTransportButtonStyle(
                 reducesMotion: reducesMotion,
-                diameter: 44,
+                diameter: 44 * controlScale,
                 showsHighlight: false
             ).preparingFeedback(actions.prepareFavoriteFeedback))
             .accessibilityLabel(liked ? "取消喜欢" : "喜欢")

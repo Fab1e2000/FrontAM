@@ -11,10 +11,12 @@ struct ReferenceAirPlayButton: View {
     @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
     @Environment(\.playerVisualsActive) private var visualsActive
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.nowPlayingControlScale) private var controlScale
 
     private var isVisible: Bool { visualsActive && scenePhase == .active }
 
     var body: some View {
+        let s = controlScale
         let scheme = center.flatMap { geometry?.scheme(at: $0) } ?? .dark
         let ink: UIColor = scheme == .dark ? .white : .black
         ReferenceAirPlayRoutePicker(tint: ink.withAlphaComponent(route.symbol == nil ? opacity : 0), scheme: scheme)
@@ -24,7 +26,7 @@ struct ReferenceAirPlayButton: View {
                     Image(systemName: symbol)
                         .resizable()
                         .scaledToFit()
-                        .frame(width: 70.0 / 3, height: 53.0 / 3)
+                        .frame(width: (70.0 / 3) * s, height: (53.0 / 3) * s)
                         .foregroundStyle(Color(uiColor: ink).opacity(opacity))
                         .allowsHitTesting(false)
                 }
@@ -33,12 +35,12 @@ struct ReferenceAirPlayButton: View {
             .overlay(alignment: .top) {
                 if route.output.isExternal {
                     Text(route.output.name)
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 13 * s, weight: .semibold))
                         .foregroundStyle(Color(uiColor: ink).opacity(opacity))
                         .blendMode(scheme == .dark ? .plusLighter : .normal)
                         .lineLimit(1)
-                        .frame(width: 180, height: Self.outputLabelHeight)
-                        .offset(y: 47)
+                        .frame(width: 180 * s, height: Self.outputLabelHeight * s)
+                        .offset(y: 44 * s)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }

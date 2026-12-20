@@ -109,7 +109,7 @@ extension NativeLyricsScrollView {
     }
 
     func textHeight(of cell: NativeLyricCell) -> CGFloat {
-        max(cell.bounds.height - motion.lineSpacing, 1)
+        max(cell.bounds.height - effectiveLineSpacing, 1)
     }
 
     func modelTop(of cell: UIView) -> CGFloat {

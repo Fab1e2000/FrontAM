@@ -104,6 +104,7 @@ struct NowPlayingPageSelector: View {
 
 struct NowPlayingPadBottomBar: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.nowPlayingControlScale) private var controlScale
 
     let page: NowPlayingPage
     let usesCornerLayout: Bool
@@ -113,20 +114,21 @@ struct NowPlayingPadBottomBar: View {
     let hasLyrics: Bool
 
     var body: some View {
+        let s = controlScale
         Group {
             if usesCornerLayout {
-                HStack(spacing: 20) {
+                HStack(spacing: 20 * s) {
                     ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity)
-                        .frame(width: 44, height: 44)
-                        .padding(.leading, -10)
-                    Spacer(minLength: 24)
-                    HStack(spacing: 20) {
+                        .frame(width: 44 * s, height: 44 * s)
+                        .padding(.leading, -10 * s)
+                    Spacer(minLength: 24 * s)
+                    HStack(spacing: 20 * s) {
                         padPageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
                             .disabled(!hasLyrics && page != .lyrics)
                             .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
                         padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
                     }
-                    .padding(.trailing, -6)
+                    .padding(.trailing, -6 * s)
                 }
                 .frame(width: splitTotalWidth)
             } else {
@@ -136,14 +138,14 @@ struct NowPlayingPadBottomBar: View {
                         .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
                     Spacer()
                     ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity)
-                        .frame(width: 44, height: 44)
+                        .frame(width: 44 * s, height: 44 * s)
                     Spacer()
                     padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
                 }
-                .frame(width: min(columnWidth, 300))
+                .frame(width: min(columnWidth, 300 * s))
             }
         }
-        .frame(height: 48)
+        .frame(height: 48 * s)
         .animation(accessibilityReduceMotion ? nil : .smooth(duration: 0.25), value: hasLyrics)
     }
 
@@ -152,6 +154,7 @@ struct NowPlayingPadBottomBar: View {
         systemImage: String,
         accessibilityLabel: String
     ) -> some View {
+        let s = controlScale
         let isSelected = page == destination
         return Button {
             onPageTap(destination)
@@ -161,33 +164,33 @@ struct NowPlayingPadBottomBar: View {
                     ZStack {
                         Circle()
                             .fill(.white.opacity(NowPlayingVisualHierarchy.bottomButtonSelectedFillOpacity))
-                            .frame(width: 38, height: 38)
+                            .frame(width: 38 * s, height: 38 * s)
                         Image(systemName: systemImage)
                             .resizable()
                             .symbolVariant(.fill)
                             .fontWeight(.medium)
                             .scaledToFit()
-                            .frame(width: destination == .queue ? 20 : 21,
-                                   height: destination == .queue ? 15 : 21.5)
+                            .frame(width: (destination == .queue ? 20 : 21) * s,
+                                   height: (destination == .queue ? 15 : 21.5) * s)
                             .blendMode(.destinationOut)
                     }
                     .compositingGroup()
                     .blendMode(.plusLighter)
-                    .frame(width: 44, height: 44)
+                    .frame(width: 44 * s, height: 44 * s)
                 } else {
                     Image(systemName: systemImage)
                         .resizable()
                         .symbolVariant(.none)
                         .fontWeight(.medium)
                         .scaledToFit()
-                        .frame(width: destination == .queue ? 20 : 21,
-                               height: destination == .queue ? 15 : 21.5)
-                        .frame(width: 44, height: 44)
+                        .frame(width: (destination == .queue ? 20 : 21) * s,
+                               height: (destination == .queue ? 15 : 21.5) * s)
+                        .frame(width: 44 * s, height: 44 * s)
                         .nowPlayingPlusLighter(NowPlayingVisualHierarchy.bottomButtonUnselectedOpacity)
                 }
             }
-            .offset(y: isSelected && destination == .lyrics ? 1 : 0)
-            .frame(width: 44, height: 44)
+            .offset(y: isSelected && destination == .lyrics ? 1 * s : 0)
+            .frame(width: 44 * s, height: 44 * s)
             .contentShape(.circle)
             .animation(accessibilityReduceMotion ? nil : .easeOut(duration: 0.1), value: isSelected)
         }
@@ -195,7 +198,7 @@ struct NowPlayingPadBottomBar: View {
             NowPlayingTransportButtonStyle(
                 reducesMotion: accessibilityReduceMotion,
                 springsBack: true,
-                diameter: 44,
+                diameter: 44 * s,
                 showsHighlight: !isSelected
             )
         )

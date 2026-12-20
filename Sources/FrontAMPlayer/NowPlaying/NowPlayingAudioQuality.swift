@@ -357,25 +357,27 @@ private struct PlayerQualityDialogButton: UIViewRepresentable {
 
 struct NowPlayingAudioQualityBadge: View {
     let quality: PlayerAudioQuality
+    @Environment(\.nowPlayingControlScale) private var controlScale
     @ScaledMetric(relativeTo: .caption2) private var fontSize = 12
     @ScaledMetric(relativeTo: .caption2) private var symbolWidth = 15
     @ScaledMetric(relativeTo: .caption2) private var lineHeight = 18
 
     var body: some View {
-        HStack(spacing: 4) {
+        let s = controlScale
+        HStack(spacing: 4 * s) {
             PlayerQualitySymbol(kind: quality.kind)
-                .frame(width: symbolWidth, height: symbolWidth * 2 / 3)
+                .frame(width: symbolWidth * s, height: symbolWidth * s * 2 / 3)
                 .id(quality.kind)
                 .transition(.opacity)
             Text(quality.title)
-                .font(.system(size: fontSize, weight: .medium))
+                .font(.system(size: fontSize * s, weight: .medium))
                 .contentTransition(.opacity)
         }
         .nowPlayingPlusLighter(NowPlayingVisualHierarchy.audioQualityTextOpacity)
-        .padding(.horizontal, 6)
-        .frame(minHeight: lineHeight)
+        .padding(.horizontal, 6 * s)
+        .frame(minHeight: lineHeight * s)
         .background {
-            RoundedRectangle(cornerRadius: 4)
+            RoundedRectangle(cornerRadius: 4 * s)
                 .fill(.white.opacity(NowPlayingVisualHierarchy.audioQualityBackgroundOpacity))
                 .blendMode(.plusLighter)
         }

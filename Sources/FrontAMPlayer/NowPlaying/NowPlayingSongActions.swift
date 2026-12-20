@@ -5,11 +5,13 @@ import UIKit
 struct NowPlayingSongActions: View {
     let track: PlayerTrack
     var onImportLyrics: (() -> Void)? = nil
+    @Environment(\.nowPlayingControlScale) private var controlScale
     var body: some View {
         SongMenuHost(track: track, extras: extras) { configuration in
-            HStack(spacing: 4.25) {
+            HStack(spacing: 4.25 * controlScale) {
                 FavoriteButton(track: track, playerStyle: true)
-                NowPlayingMenuButton(track: track) { configuration.nativeItems }.frame(width: 44, height: 44)
+                NowPlayingMenuButton(track: track) { configuration.nativeItems }
+                    .frame(width: 44 * controlScale, height: 44 * controlScale)
             }
         }
     }
@@ -31,6 +33,7 @@ class PlayerBackdropMenuButton: UIButton {
 
 struct NowPlayingMenuButton: UIViewRepresentable {
     @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
+    @Environment(\.nowPlayingControlScale) private var controlScale
     var track: PlayerTrack? = nil
     var iconColor: UIColor = NowPlayingVisualHierarchy.primaryUIColor
     @Environment(PlayerActions.self) private var actions
@@ -47,12 +50,12 @@ struct NowPlayingMenuButton: UIViewRepresentable {
     func makeUIView(context: Context) -> PlayerBackdropMenuButton {
         let button = PlayerBackdropMenuButton(type: .system)
         button.setImage(
-            UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16, weight: .semibold)),
+            UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16 * controlScale, weight: .semibold)),
             for: .normal
         )
         button.tintColor = iconColor
         button.backgroundColor = .clear
-        button.layer.cornerRadius = 22
+        button.layer.cornerRadius = 22 * controlScale
         button.showsMenuAsPrimaryAction = true
         button.accessibilityLabel = String(localized: "更多")
         context.coordinator.artists.bind(track: track, actions: actions)
@@ -66,6 +69,11 @@ struct NowPlayingMenuButton: UIViewRepresentable {
     func updateUIView(_ button: PlayerBackdropMenuButton, context: Context) {
         button.geometry = geometry
         button.tintColor = iconColor
+        button.setImage(
+            UIImage(systemName: "ellipsis", withConfiguration: UIImage.SymbolConfiguration(pointSize: 16 * controlScale, weight: .semibold)),
+            for: .normal
+        )
+        button.layer.cornerRadius = 22 * controlScale
         context.coordinator.items = items
         if context.coordinator.artists.bind(track: track, actions: actions) {
             button.contextMenuInteraction?.dismissMenu()

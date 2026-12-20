@@ -238,12 +238,18 @@ struct NowPlayingPadStage {
 
     func artworkSide(isSplit: Bool) -> CGFloat {
         if isSplit {
-            return min(size.height * 0.50, size.width * 0.37, 460)
+            return min(size.height * 0.50, size.width * 0.37, 680)
         }
         if !allowsSplit {
             return min(size.width - max(112, size.width * 0.15), size.height * 0.59, 860)
         }
-        return min(size.height * 0.51, size.width * 0.44, 460)
+        return min(size.height * 0.52, size.width * 0.44, 700)
+    }
+
+    var controlsScale: CGFloat {
+        guard allowsSplit else { return 1 }
+        let raw = min(size.width / 1194, size.height / 834)
+        return min(max(raw, 1), 1.40)
     }
 
     func playerColumnWidth(isSplit: Bool) -> CGFloat {
@@ -255,16 +261,32 @@ struct NowPlayingPadStage {
     }
 
     var columnSpacing: CGFloat {
-        min(64, max(44, size.width * 0.05))
+        min(120, max(48, size.width * 0.062))
     }
 
     var horizontalMargin: CGFloat {
-        min(56, max(36, size.width * 0.045))
+        min(140, max(44, size.width * 0.055))
     }
 
     func sidePanelWidth() -> CGFloat {
         let left = playerColumnWidth(isSplit: true)
-        return min(660, max(380, size.width - left - columnSpacing - horizontalMargin * 2))
+        let available = size.width - left - columnSpacing - horizontalMargin * 2
+        let balancedMax = min(740, max(560, (left * 1.22).rounded()))
+        return min(balancedMax, max(380, available))
+    }
+
+    var lyricsPrimaryFontSize: CGFloat {
+        let target: CGFloat
+        if allowsSplit {
+            target = min(size.height * 0.050, sidePanelWidth() * 0.075)
+        } else {
+            target = min(size.height * 0.036, portraitContentWidth * 0.062)
+        }
+        return min(max(target.rounded(), allowsSplit ? 42 : 40), 54)
+    }
+
+    var lyricsFontScale: CGFloat {
+        lyricsPrimaryFontSize / CGFloat(AppleMusicLyricsTypographyProfile.iOS26_6.primaryFontSize)
     }
 
     var splitTotalWidth: CGFloat {
@@ -311,6 +333,7 @@ extension EnvironmentValues {
     @Entry public var playerVolumeHUDRefreshID = 0
     @Entry public var playerArtworkTransitionTargetVisible = true
     @Entry var nowPlayingControlsOverflow: CGFloat = 0
+    @Entry var nowPlayingControlScale: CGFloat = 1
 
     var nowPlayingLayout: ReferenceNowPlayingLayout {
         get { self[NowPlayingLayoutKey.self] }

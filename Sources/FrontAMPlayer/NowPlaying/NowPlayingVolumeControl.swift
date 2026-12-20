@@ -69,9 +69,11 @@ struct NowPlayingVolumeControl: View {
     var isInterfaceHidden = false
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.nowPlayingLayout) private var layout
+    @Environment(\.nowPlayingControlScale) private var controlScale
     @State private var volumeState = NowPlayingVolumeState()
 
     var body: some View {
+        let s = controlScale
         let isPressed = volumeState.isPressed
         let expandsSpatially = isPressed && !accessibilityReduceMotion
         let spatialAnimation: Animation? = accessibilityReduceMotion
@@ -79,10 +81,11 @@ struct NowPlayingVolumeControl: View {
             : (isPressed ? NowPlayingProgressFeedbackSpec.pressSpring : NowPlayingProgressFeedbackSpec.releaseSpring)
 
         GeometryReader { proxy in
-            let leadingIconX: CGFloat = layout.hasSeparateControls ? 4 : layout.x(38.25)
-            let trailingIconX: CGFloat = layout.hasSeparateControls ? max(40, proxy.size.width - 9) : layout.x(358.5)
-            let trackStart: CGFloat = 8 + 14
-            let trackEnd: CGFloat = max(trackStart + 40, proxy.size.width - 18 - 14)
+            let centerY = proxy.size.height / 2
+            let leadingIconX: CGFloat = layout.hasSeparateControls ? 4 * s : layout.x(38.25)
+            let trailingIconX: CGFloat = layout.hasSeparateControls ? max(40 * s, proxy.size.width - 9 * s) : layout.x(358.5)
+            let trackStart: CGFloat = 22 * s
+            let trackEnd: CGFloat = max(trackStart + 40, proxy.size.width - 32 * s)
             let trackWidth: CGFloat = layout.hasSeparateControls ? (trackEnd - trackStart) : layout.width(279)
             let trackCenterX: CGFloat = layout.hasSeparateControls ? (trackStart + trackEnd) / 2 : layout.x(196.5)
 
@@ -91,12 +94,12 @@ struct NowPlayingVolumeControl: View {
                     ZStack {
                         Image(systemName: "speaker.fill")
                             .resizable().scaledToFit()
-                            .frame(width: 8, height: 13)
-                            .position(x: leadingIconX, y: 21)
+                            .frame(width: 8 * s, height: 13 * s)
+                            .position(x: leadingIconX, y: centerY)
                         Image(systemName: "speaker.wave.3.fill")
                             .resizable().scaledToFit()
-                            .frame(width: 18, height: 14)
-                            .position(x: trailingIconX, y: 21)
+                            .frame(width: 18 * s, height: 14 * s)
+                            .position(x: trailingIconX, y: centerY)
                     }
                     .nowPlayingPlusLighter(
                         isPressed ? NowPlayingVisualHierarchy.volumeIconActiveOpacity : NowPlayingVisualHierarchy.volumeIconOpacity
@@ -119,7 +122,7 @@ struct NowPlayingVolumeControl: View {
                         filledOpacity: NowPlayingVisualHierarchy.volumeFilledOpacity,
                         filledActiveOpacity: NowPlayingVisualHierarchy.volumeFilledActiveOpacity
                     )
-                    .position(x: trackCenterX, y: 21)
+                    .position(x: trackCenterX, y: centerY)
                 }
                 .animation(
                     NowPlayingInterfaceTransition.controlOpacityAnimation(
@@ -131,12 +134,12 @@ struct NowPlayingVolumeControl: View {
                 }
 
                 SystemVolumeSlider(volumeState: volumeState)
-                    .frame(width: trackWidth, height: 43)
-                    .position(x: trackCenterX, y: 21)
+                    .frame(width: trackWidth, height: max(43, proxy.size.height))
+                    .position(x: trackCenterX, y: centerY)
                     .accessibilityLabel(playerText("系统音量"))
             }
         }
-        .frame(height: 42)
+        .frame(height: 42 * controlScale)
     }
 }
 

@@ -228,6 +228,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let isSplit = stage.allowsSplit && page != .artwork
         let isPortraitSubpage = !stage.allowsSplit && page != .artwork
         let usesImmersiveArtwork = immersiveEnabled
+        let scale = stage.controlsScale
         let columnWidth = stage.playerColumnWidth(isSplit: isSplit)
         let artworkSide = stage.artworkSide(isSplit: isSplit)
         let sideWidth = stage.sidePanelWidth()
@@ -273,14 +274,15 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 
                         ZStack(alignment: .topLeading) {
                             // 1. Resident Lyrics & Queue (always mounted below compact header slot).
+                            // Each resident page handles its own clipping so lyrics preserve horizontalBleed.
                             ZStack {
                                 residentQueuePage(for: song, wide: true, collapseDistance: 0,
                                                   usesCompactPadHeader: true, usesVerticalSlide: false)
                                 residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: 0,
-                                                             usesVerticalSlide: false)
+                                                             usesVerticalSlide: false,
+                                                             lyricsFontScale: stage.lyricsFontScale)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .clipped()
                             .padding(.top, 106)
                             .padding(.bottom, 12)
                             .allowsHitTesting(isPortraitSubpage)
@@ -417,7 +419,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 song: song,
                                 isArtworkPage: true,
                                 decodeSize: nil,
-                                cornerRadius: 14,
+                                cornerRadius: (14 * scale).rounded(),
                                 fillsFrame: false,
                                 showsShadow: true
                             )
@@ -426,31 +428,35 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                             .animation(animatesPageChanges ? .smooth(duration: 0.48) : nil, value: player.isPlaying)
                             .modifier(artworkTransition)
                             .environment(\.playerArtworkTransitionTargetVisible, true)
-                            .padding(.bottom, 18)
+                            .padding(.bottom, (18 * scale).rounded())
                         }
 
-                        HStack(spacing: 12) {
+                        HStack(spacing: (12 * scale).rounded()) {
                             NowPlayingTrackSwipe(song: song) { track, active in
                                 NowPlayingMarqueeText(text: track.title, isActive: active)
-                                    .font(.title3.weight(.bold))
+                                    .font(.system(size: (20 * scale).rounded(), weight: .bold))
                             } artist: { track, interactive in
-                                NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 22, fontSize: 17)
+                                NowPlayingArtistButton(track: track, interactive: interactive,
+                                                       lineHeight: (22 * scale).rounded(),
+                                                       fontSize: (17 * scale).rounded(),
+                                                       fontSizeIsScaled: scale > 1.01)
                             }
                             NowPlayingSongActions(track: song, onImportLyrics: importLyricsAction(for: song))
                                 .fixedSize()
-                                .padding(.trailing, -13)
+                                .padding(.trailing, -13 * scale)
                         }
-                        .padding(.bottom, 14)
+                        .padding(.bottom, (14 * scale).rounded())
 
                         NowPlayingProgressControl(song: song)
-                            .padding(.bottom, 8)
+                            .padding(.bottom, (8 * scale).rounded())
 
                         NowPlayingPadTransportControls()
-                            .padding(.bottom, 6)
+                            .padding(.bottom, (6 * scale).rounded())
 
                         NowPlayingVolumeControl(isInterfaceHidden: false)
-                            .frame(height: 40)
+                            .frame(height: (40 * scale).rounded())
                     }
+                    .padding(.top, usesImmersiveArtwork ? 0 : (24 * scale).rounded())
                     .padding(.bottom, usesImmersiveArtwork ? (isSplit ? 16 : 12) : 0)
                     .frame(width: columnWidth)
                     .frame(maxHeight: usesImmersiveArtwork ? .infinity : nil)
@@ -463,7 +469,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 .padding(.top, usesImmersiveArtwork ? 36 : 48)
                                 .padding(.bottom, 12)
                             residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: 24,
-                                                         usesVerticalSlide: false)
+                                                         usesVerticalSlide: false,
+                                                         lyricsFontScale: stage.lyricsFontScale)
                                 .padding(.top, usesImmersiveArtwork ? 36 : 48)
                                 .padding(.bottom, 12)
                         }
@@ -488,8 +495,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 onPageTap: { selectPage(page == $0 ? .artwork : $0) },
                 hasLyrics: lyricsAvailability.canOpenPage
             )
-            .padding(.bottom, 22)
+            .padding(.bottom, (24 * scale).rounded())
         }
+        .environment(\.nowPlayingControlScale, scale)
         .background {
             if usesImmersiveArtwork {
                 padImmersiveArtworkBackdrop(
@@ -1000,7 +1008,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
     }
 
-    private func lyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat) -> some View {
+    private func lyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, lyricsFontScale: CGFloat = 1) -> some View {
         NowPlayingLyricsPage(
             song: song, lyrics: lyricsContent.lyrics, errorMessage: lyricsContent.error,
             isActive: lyricsActive,
@@ -1010,6 +1018,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             artworkNamespace: pageArtworkNamespace, showsSongHeader: false,
             showsTranslation: true,
             bottomOverlayExtension: bottomExtension,
+            fontScale: lyricsFontScale,
             onRetry: { lyricsModel.retry(trackID: song.id) },
             onInterfaceInteraction: handleLyricsInterfaceInteraction,
             onInterfaceVisibilityChange: { visible in
@@ -1025,11 +1034,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
     }
 
-    private func residentAppleMusicLyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, usesVerticalSlide: Bool = true) -> some View {
+    private func residentAppleMusicLyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, usesVerticalSlide: Bool = true, lyricsFontScale: CGFloat = 1) -> some View {
         let isVisible = page == .lyrics
         // Include the lyric rows' horizontal drawing area inside the page transition's clip.
         let clipPadding = wide ? NativeLyricsScrollView.horizontalBleed : portraitHorizontalPadding
-        return lyricsPage(for: song, wide: wide, bottomExtension: bottomExtension)
+        return lyricsPage(for: song, wide: wide, bottomExtension: bottomExtension, lyricsFontScale: lyricsFontScale)
             .id(song.id)
             .padding(.horizontal, clipPadding)
             .modifier(NowPlayingPagePresentation(

@@ -16,6 +16,7 @@ struct AppleMusicLocalLyricsView: View {
     @Binding var isInterfaceHidden: Bool
     let onSeek: (Double) -> Void
     var fixedFontSize: CGFloat? = nil
+    var fontScale: CGFloat = 1
     var foreground: Color = .white
     var showsTranslation: Bool = false
     var onInterfaceInteraction: (() -> Void)? = nil
@@ -31,6 +32,7 @@ struct AppleMusicLocalLyricsView: View {
     init(lyrics: PlayerLyrics, activeID: Int?, bottomOverlayHeight: CGFloat,
          isActive: Bool, isPageVisible: Bool? = nil, isInterfaceHidden: Binding<Bool>, onSeek: @escaping (Double) -> Void,
          topOverlayHeight: CGFloat = 0, fixedFontSize: CGFloat? = nil,
+         fontScale: CGFloat = 1,
          foreground: Color = .white, showsTranslation: Bool = false,
          isPlaying: Bool = true, isScrubbing: Bool = false,
          timelineAnchor: PlayerTimelineAnchor = .zero,
@@ -51,6 +53,7 @@ struct AppleMusicLocalLyricsView: View {
         _isInterfaceHidden = isInterfaceHidden
         self.onSeek = onSeek
         self.fixedFontSize = fixedFontSize
+        self.fontScale = fontScale
         self.foreground = foreground
         self.showsTranslation = showsTranslation
         self.onInterfaceInteraction = onInterfaceInteraction
@@ -58,12 +61,16 @@ struct AppleMusicLocalLyricsView: View {
         _rowGeometry = State(initialValue: rowGeometry)
     }
 
+    private var resolvedFontSize: CGFloat {
+        fixedFontSize ?? (scaledFontSize * fontScale)
+    }
+
     private var translationFontSize: CGFloat {
         if let fixedFontSize {
             let profile = AppleMusicLyricsTypographyProfile.iOS26_6
             return fixedFontSize * profile.translationFontSize / profile.primaryFontSize
         }
-        return scaledTranslationFontSize
+        return scaledTranslationFontSize * fontScale
     }
 
     var body: some View {
@@ -76,7 +83,7 @@ struct AppleMusicLocalLyricsView: View {
             timelineAnchor: timelineAnchor,
             progressInteraction: progressInteraction,
             isInterfaceHidden: $isInterfaceHidden, onSeek: onSeek,
-            fontSize: fixedFontSize ?? scaledFontSize, translationFontSize: translationFontSize,
+            fontSize: resolvedFontSize, translationFontSize: translationFontSize,
             showsTranslation: showsTranslation,
             onInterfaceInteraction: onInterfaceInteraction,
             onUserInteractionChange: onUserInteractionChange,
@@ -460,11 +467,18 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         isInterludeRow(row) && row != expandedInterludeRow
     }
 
+    var effectiveLineSpacing: CGFloat {
+        let base = CGFloat(AppleMusicLyricsTypographyProfile.iOS26_6.primaryFontSize)
+        let fontSize = input?.fontSize ?? base
+        let scale = max(1, fontSize / base)
+        return (CGFloat(motion.lineSpacing) * scale).rounded()
+    }
+
     var expandedInterludeRowHeight: CGFloat {
         let fontSize = renderedFontSize > 0
             ? renderedFontSize
             : (input?.fontSize ?? CGFloat(AppleMusicLyricsTypographyProfile.iOS26_6.primaryFontSize))
-        return LyricsFontMetrics.boldLineHeight(size: max(fontSize, 1)) + motion.lineSpacing
+        return LyricsFontMetrics.boldLineHeight(size: max(fontSize, 1)) + effectiveLineSpacing
     }
 
     func desiredExpandedInterludeRow(for activeIndex: Int?) -> Int? {
@@ -521,7 +535,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             return row == expandedInterludeRow ? expandedInterludeRowHeight : 0
         }
         if let height = input?.rowGeometry.height(for: renderedLines[row].id) {
-            return height + motion.lineSpacing
+            return height + effectiveLineSpacing
         }
         return estimatedHeight
     }
@@ -563,7 +577,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         cell.configure(
             line: line, fontSize: renderedFontSize, translationFontSize: renderedTranslationFontSize,
             showsTranslation: renderedShowsTranslation, foreground: renderedForeground,
-            spacing: motion.lineSpacing, focused: focused,
+            spacing: effectiveLineSpacing, focused: focused,
             browsing: browsing || input.isScrubbing, reducesMotion: input.reducesMotion,
             increasedContrast: input.increasedContrast,
             isPageActive: input.isActive,
@@ -729,7 +743,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             tableFooterView = footer
         }
         let lineHeight = LyricsFontMetrics.boldLineHeight(size: max(renderedFontSize, 1))
-        let estimate = max(lineHeight + motion.lineSpacing, 1)
+        let estimate = max(lineHeight + effectiveLineSpacing, 1)
         if abs(estimatedHeight - estimate) > 0.5 {
             estimatedHeight = estimate
             estimatedRowHeight = estimate

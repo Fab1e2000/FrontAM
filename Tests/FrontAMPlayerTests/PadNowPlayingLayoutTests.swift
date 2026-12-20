@@ -19,6 +19,12 @@ struct PadNowPlayingLayoutTests {
                 #expect(stage.artworkSide(isSplit: true) >= 410)
                 #expect(stage.splitTotalWidth <= size.width)
                 #expect(stage.immersiveLeftBleedWidth(leadingSafeArea: 0) > stage.playerColumnWidth(isSplit: true))
+                #expect((42...48).contains(stage.lyricsPrimaryFontSize))
+                if size.width == 1194 {
+                    #expect(stage.controlsScale == 1)
+                } else if size.width == 1366 {
+                    #expect(stage.controlsScale > 1.1)
+                }
             }
         }
     }
@@ -31,6 +37,25 @@ struct PadNowPlayingLayoutTests {
             #expect(!stage.allowsSplit)
             #expect(stage.portraitContentWidth <= 834)
             #expect(stage.artworkSide(isSplit: false) >= 680)
+            #expect(stage.lyricsPrimaryFontSize >= 40)
+            #expect(stage.controlsScale == 1)
+        }
+    }
+
+    @Test("Ultra-wide Mac full-screen expands split columns and lyrics typography")
+    func ultraWideMacFullScreen() {
+        let size = CGSize(width: 1920, height: 1200)
+        let stage = NowPlayingPadStage(size: size)
+        #expect(stage != nil)
+        if let stage {
+            #expect(stage.allowsSplit)
+            #expect(stage.splitTotalWidth > 1350)
+            #expect(stage.splitTotalWidth < size.width * 0.85)
+            #expect(stage.sidePanelWidth() <= stage.playerColumnWidth(isSplit: true) * 1.25)
+            #expect(stage.artworkSide(isSplit: true) >= 590)
+            #expect(stage.columnSpacing >= 100)
+            #expect(stage.lyricsPrimaryFontSize >= 50)
+            #expect(stage.controlsScale >= 1.35)
         }
     }
 }

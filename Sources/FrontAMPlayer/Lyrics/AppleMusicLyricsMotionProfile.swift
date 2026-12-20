@@ -114,8 +114,9 @@ nonisolated struct AppleMusicLyricsMotionProfile: Equatable, Sendable {
             + (maximumNonFocusedBlurRadius - nonFocusedBlurRadius) * farCurve
     }
 
-    func blurRadius(verticalDistance: Double, lineHeight: Double) -> Double {
-        let distance = abs(verticalDistance) / max(lineHeight + lineSpacing, 1)
+    func blurRadius(verticalDistance: Double, lineHeight: Double, lineSpacingOverride: Double? = nil) -> Double {
+        let spacing = lineSpacingOverride ?? lineSpacing
+        let distance = abs(verticalDistance) / max(lineHeight + spacing, 1)
         let near = min(distance, 1)
         let far = min(max((distance - 1) / 2, 0), 1)
         let nearCurve = near * near * (3 - 2 * near)

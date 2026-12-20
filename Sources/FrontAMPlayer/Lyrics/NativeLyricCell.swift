@@ -326,10 +326,11 @@ private struct LocalLyricsRow: View {
                             .font(.system(size: fontSize, weight: .bold))
                     }
                     if !translation.isEmpty {
+                        let translationTopSpacing = (typography.translationTopSpacing * max(1, fontSize / typography.primaryFontSize)).rounded()
                         Text(translation)
                             .font(.system(size: translationFontSize, weight: .medium))
                             .opacity(translationOpacity)
-                            .padding(.top, line.hasOriginalText ? typography.translationTopSpacing : 0)
+                            .padding(.top, line.hasOriginalText ? translationTopSpacing : 0)
                             .accessibilityIdentifier("lyric.translation")
                     }
                 }

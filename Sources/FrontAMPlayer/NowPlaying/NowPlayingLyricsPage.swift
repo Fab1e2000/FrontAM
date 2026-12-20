@@ -41,6 +41,7 @@ struct NowPlayingLyricsPage: View {
     let showsSongHeader: Bool
     let showsTranslation: Bool
     let bottomOverlayExtension: CGFloat
+    let fontScale: CGFloat
     let onRetry: (() -> Void)?
     let onInterfaceInteraction: (() -> Void)?
     let onInterfaceVisibilityChange: ((Bool) -> Void)?
@@ -59,6 +60,7 @@ struct NowPlayingLyricsPage: View {
         showsSongHeader: Bool = true,
         showsTranslation: Bool = false,
         bottomOverlayExtension: CGFloat = 0,
+        fontScale: CGFloat = 1,
         onRetry: (() -> Void)? = nil,
         onInterfaceInteraction: (() -> Void)? = nil,
         onInterfaceVisibilityChange: ((Bool) -> Void)? = nil,
@@ -76,6 +78,7 @@ struct NowPlayingLyricsPage: View {
         self.showsSongHeader = showsSongHeader
         self.showsTranslation = showsTranslation
         self.bottomOverlayExtension = bottomOverlayExtension
+        self.fontScale = fontScale
         self.onRetry = onRetry
         self.onInterfaceInteraction = onInterfaceInteraction
         self.onInterfaceVisibilityChange = onInterfaceVisibilityChange
@@ -150,6 +153,7 @@ struct NowPlayingLyricsPage: View {
                         isInterfaceHidden: Binding(get: { isInterfaceHidden }, set: { onInterfaceVisibilityChange?(!$0) }),
                         onSeek: { player.seek(to: $0) },
                         topOverlayHeight: sharedSongHeaderInset - lyricsContentSpacing,
+                        fontScale: fontScale,
                         showsTranslation: showsTranslation,
                         isPlaying: player.isPlaying,
                         isScrubbing: isScrubbingProgress,
@@ -213,8 +217,8 @@ struct NowPlayingLyricsPage: View {
         let bottomInset = isInterfaceHidden ? CGFloat(24) : appleMusicBottomOverlayHeight
         ScrollView {
             Text(displayText)
-                .font(.system(size: plainLyricsFontSize, weight: .bold))
-                .lineSpacing(plainLyricsLineSpacing)
+                .font(.system(size: plainLyricsFontSize * fontScale, weight: .bold))
+                .lineSpacing(plainLyricsLineSpacing * fontScale)
                 .nowPlayingPrimary()
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)

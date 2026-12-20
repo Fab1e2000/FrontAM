@@ -96,12 +96,15 @@ struct NowPlayingProgressControl: View {
     @Environment(PlayerState.self) private var player
     @Environment(PlayerActions.self) private var actions
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(\.nowPlayingControlScale) private var controlScale
     @ScaledMetric(relativeTo: .caption2) private var timeFontSize: CGFloat = 12.5
 
     @Environment(\.nowPlayingLayout) private var layout
     @Environment(NowPlayingProgressInteraction.self) private var sharedInteraction: NowPlayingProgressInteraction?
     @State private var localInteraction = NowPlayingProgressInteraction()
     let song: PlayerTrack
+
+    private var effectiveTimeFontSize: CGFloat { timeFontSize * controlScale }
 
     private var interaction: NowPlayingProgressInteraction {
         sharedInteraction ?? localInteraction
@@ -123,21 +126,22 @@ struct NowPlayingProgressControl: View {
 
     private var referenceLayout: some View {
         GeometryReader { proxy in
-            let timeOffset: CGFloat = 10.5 * (layout.hasSeparateControls ? 1 : layout.verticalScale)
+            let s = controlScale
+            let timeOffset: CGFloat = 10.5 * s * (layout.hasSeparateControls ? 1 : layout.verticalScale)
             let sliderWidth = layout.hasSeparateControls ? proxy.size.width : layout.width(338)
             let labelsWidth = layout.hasSeparateControls ? proxy.size.width : layout.width(337.5)
             ZStack {
             progressSlider(allowsSpatialExpansion: true)
             .frame(width: sliderWidth)
-            .position(x: proxy.size.width / 2, y: 26 - timeOffset)
+            .position(x: proxy.size.width / 2, y: 26 * s - timeOffset)
 
             timeLabels(allowsSpatialExpansion: true)
             .frame(width: labelsWidth, height: timeLineHeight)
             .overlay { progressStatus(allowsSpatialExpansion: true) }
-            .position(x: proxy.size.width / 2, y: 26 + timeOffset + (timeLineHeight - 18) / 2)
+            .position(x: proxy.size.width / 2, y: 26 * s + timeOffset + (timeLineHeight - 18 * s) / 2)
             }
         }
-        .frame(height: timeLineHeight + 34)
+        .frame(height: timeLineHeight + 34 * controlScale)
     }
 
     private func progressSlider(allowsSpatialExpansion: Bool) -> some View {
@@ -150,13 +154,13 @@ struct NowPlayingProgressControl: View {
 
     private func timeLabels(allowsSpatialExpansion: Bool) -> some View {
         NowPlayingTimeLabels(
-            fontSize: timeFontSize,
+            fontSize: effectiveTimeFontSize,
             interaction: interaction,
             allowsSpatialExpansion: allowsSpatialExpansion
         )
     }
 
-    private var timeLineHeight: CGFloat { max(18, timeFontSize * 1.3) }
+    private var timeLineHeight: CGFloat { max(18 * controlScale, effectiveTimeFontSize * 1.3) }
 
     private func progressStatus(allowsSpatialExpansion: Bool) -> some View {
         NowPlayingProgressStatusView(
@@ -176,7 +180,7 @@ struct NowPlayingProgressControl: View {
                     .accessibilityIdentifier("player.audioQuality")
                 }
             }
-            .font(.system(size: timeFontSize, weight: .medium).monospacedDigit())
+            .font(.system(size: effectiveTimeFontSize, weight: .medium).monospacedDigit())
         }
     }
 
@@ -191,6 +195,7 @@ struct NowPlayingCapsuleTrack: View {
     var filledOpacity: Double = NowPlayingVisualHierarchy.progressFilledOpacity
     var filledActiveOpacity: Double = NowPlayingVisualHierarchy.progressFilledActiveOpacity
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.nowPlayingControlScale) private var controlScale
 
     var body: some View {
         let expandsSpatially = isPressed && allowsSpatialExpansion && !accessibilityReduceMotion
@@ -200,9 +205,9 @@ struct NowPlayingCapsuleTrack: View {
         let highlightAnimation: Animation? = accessibilityReduceMotion
             ? nil
             : highlightFeedback.timing(highlighted: isPressed).animation
-        let currentHeight = expandsSpatially
+        let currentHeight = (expandsSpatially
             ? NowPlayingProgressFeedbackSpec.pressedBarHeight
-            : NowPlayingProgressFeedbackSpec.restBarHeight
+            : NowPlayingProgressFeedbackSpec.restBarHeight) * controlScale
         let clampedFraction = min(max(fraction, 0), 1)
         let deltaOpacity = max(0, (isPressed ? filledActiveOpacity : filledOpacity) - NowPlayingVisualHierarchy.trackUnfilledOpacity)
 
@@ -727,12 +732,14 @@ struct NowPlayingTransportControls: View {
 
 struct NowPlayingPadTransportControls: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.nowPlayingControlScale) private var controlScale
     @Environment(PlayerState.self) private var player
 
     @State private var previousTrigger = 0
     @State private var nextTrigger = 0
 
     var body: some View {
+        let s = controlScale
         HStack(spacing: 0) {
             modeButton(
                 systemImage: "shuffle",
@@ -742,7 +749,7 @@ struct NowPlayingPadTransportControls: View {
                 player.toggleShuffle()
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 8 * s)
 
             Button {
                 previousTrigger += 1
@@ -754,19 +761,20 @@ struct NowPlayingPadTransportControls: View {
                     reducesMotion: accessibilityReduceMotion
                 )
                 .nowPlayingPrimary()
-                .frame(width: 36, height: 24.2)
-                .offset(y: -0.5)
-                .frame(width: 52, height: 52)
+                .frame(width: 36 * s, height: 24.2 * s)
+                .offset(y: -0.5 * s)
+                .frame(width: 52 * s, height: 52 * s)
                 .contentShape(.circle)
             }
             .buttonStyle(
                 NowPlayingTransportButtonStyle(
-                    reducesMotion: accessibilityReduceMotion
+                    reducesMotion: accessibilityReduceMotion,
+                    diameter: 52 * s
                 )
             )
             .accessibilityLabel("上一首")
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 8 * s)
 
             Button {
                 player.togglePlayback()
@@ -776,19 +784,20 @@ struct NowPlayingPadTransportControls: View {
                     reducesMotion: accessibilityReduceMotion
                 )
                 .nowPlayingPrimary()
-                .frame(width: 28, height: 35)
-                .frame(width: 56, height: 56)
+                .frame(width: 28 * s, height: 35 * s)
+                .frame(width: 56 * s, height: 56 * s)
                 .contentShape(.circle)
             }
             .buttonStyle(
                 NowPlayingTransportButtonStyle(
                     reducesMotion: accessibilityReduceMotion,
-                    springsBack: true
+                    springsBack: true,
+                    diameter: 56 * s
                 )
             )
             .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 8 * s)
 
             Button {
                 nextTrigger += 1
@@ -800,20 +809,21 @@ struct NowPlayingPadTransportControls: View {
                     reducesMotion: accessibilityReduceMotion
                 )
                 .nowPlayingPrimary()
-                .frame(width: 36, height: 24.2)
-                .offset(y: -0.5)
-                .frame(width: 52, height: 52)
+                .frame(width: 36 * s, height: 24.2 * s)
+                .offset(y: -0.5 * s)
+                .frame(width: 52 * s, height: 52 * s)
                 .contentShape(.circle)
             }
             .buttonStyle(
                 NowPlayingTransportButtonStyle(
-                    reducesMotion: accessibilityReduceMotion
+                    reducesMotion: accessibilityReduceMotion,
+                    diameter: 52 * s
                 )
             )
             .accessibilityLabel("下一首")
             .disabled(!player.canPlayNext)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 8 * s)
 
             modeButton(
                 systemImage: player.repeatMode.systemImage,
@@ -823,9 +833,9 @@ struct NowPlayingPadTransportControls: View {
                 player.cycleRepeatMode()
             }
         }
-        .frame(maxWidth: 380)
+        .frame(maxWidth: 380 * s)
         .frame(maxWidth: .infinity)
-        .frame(height: 56)
+        .frame(height: 56 * s)
     }
 
     private func modeButton(
@@ -834,20 +844,21 @@ struct NowPlayingPadTransportControls: View {
         accessibilityLabel: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let s = controlScale
+        return Button(action: action) {
             Group {
                 if isSelected {
                     Image(systemName: systemImage)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 16 * s, weight: .semibold))
                         .nowPlayingPrimary()
                 } else {
                     Image(systemName: systemImage)
-                        .font(.system(size: 16, weight: .semibold))
+                        .font(.system(size: 16 * s, weight: .semibold))
                         .nowPlayingPlusLighter(NowPlayingVisualHierarchy.bottomButtonUnselectedOpacity)
                 }
             }
             .contentTransition(.symbolEffect(.replace.downUp.wholeSymbol))
-            .frame(width: 44, height: 40)
+            .frame(width: 44 * s, height: 40 * s)
             .contentShape(.rect)
             .animation(accessibilityReduceMotion ? nil : .easeOut(duration: 0.15), value: isSelected)
         }
@@ -855,7 +866,7 @@ struct NowPlayingPadTransportControls: View {
             NowPlayingTransportButtonStyle(
                 reducesMotion: accessibilityReduceMotion,
                 springsBack: true,
-                diameter: 42
+                diameter: 42 * s
             )
         )
         .accessibilityLabel(accessibilityLabel)
