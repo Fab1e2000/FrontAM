@@ -73,9 +73,11 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             guard let self, let item = source?.itemIdentifier(for: path) else { return separator }
             var result = separator
             result.color = model?.usesLibrarySongAppearance == true ? .separator : currentPalette.separator
+            let isRegular = traitCollection.horizontalSizeClass == .regular
+            let pageMargin: CGFloat = isRegular ? 28 : 20
             switch item {
             case .header:
-                let inset = model?.headerSeparatorInset ?? 0
+                let inset = isRegular ? pageMargin : (model?.headerSeparatorInset ?? 0)
                 result.topSeparatorVisibility = .hidden
                 let hasRows = model?.songs.isEmpty == false || model?.showsAddMusicRow == true
                 result.bottomSeparatorVisibility = hasRows && model?.usesLibrarySongAppearance != true ? .automatic : .hidden
@@ -91,15 +93,18 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                 result.bottomSeparatorVisibility = .automatic
                 let isLastSong = id == rowPositions.last
                 let leading: CGFloat = (isLastSong && model?.showsAddMusicRow == false)
-                    ? (model?.lastSongSeparatorLeading ?? 20)
-                    : (model?.rowStyle == .trackNumber ? 51 : 80)
-                result.bottomSeparatorInsets = .init(top: 0, leading: leading, bottom: 0, trailing: 20)
+                    ? (isRegular ? pageMargin : (model?.lastSongSeparatorLeading ?? 20))
+                    : (model?.rowStyle == .trackNumber ? (isRegular ? 59 : 51) : (isRegular ? 88 : 80))
+                result.bottomSeparatorInsets = .init(top: 0, leading: leading, bottom: 0, trailing: pageMargin)
             case .addMusic:
                 result.topSeparatorVisibility = .automatic
                 result.bottomSeparatorVisibility = model?.songs.isEmpty == false ? .automatic : .hidden
-                result.bottomSeparatorInsets = .init(top: 0, leading: 20, bottom: 0, trailing: 20)
+                result.bottomSeparatorInsets = .init(top: 0, leading: pageMargin, bottom: 0, trailing: pageMargin)
             }
             return result
+        }
+        registerForTraitChanges([UITraitHorizontalSizeClass.self]) { [weak self] (_: PlaylistTracksController, _: UITraitCollection) in
+            self?.collectionView.collectionViewLayout.invalidateLayout()
         }
         configuration.leadingSwipeActionsConfigurationProvider = { [weak self] path in
             guard let self, let song = song(at: path) else { return nil }

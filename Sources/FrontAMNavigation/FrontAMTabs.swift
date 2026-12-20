@@ -385,15 +385,16 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
 
         private func ensureLeafTab(for id: Tab, isSidebarChild: Bool) -> UITab? {
             guard let item = items[id] else { return nil }
+            let resolvedImage = item.isSearch ? (item.image ?? UIImage(systemName: "magnifyingglass")) : item.image
             if let existing = builtTabs[id] {
                 if existing.title != item.title { existing.title = item.title }
-                if existing.image !== item.image { existing.image = item.image }
+                if existing.image !== resolvedImage { existing.image = resolvedImage }
                 return existing
             }
             if item.isSearch {
                 let tab = UISearchTab { _ in item.makeController() }
                 tab.title = item.title
-                tab.image = item.image ?? UIImage(systemName: "magnifyingglass")
+                tab.image = resolvedImage
                 tab.preferredPlacement = .pinned
                 tab.automaticallyActivatesSearch = false
                 builtTabs[id] = tab

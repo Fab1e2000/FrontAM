@@ -264,4 +264,35 @@ final class TabOrderTests: XCTestCase {
         container.loadViewIfNeeded()
         XCTAssertEqual(container.children.first?.title, "pl-1")
     }
+
+    @MainActor func testSearchTabKeepsImageAfterSidebarGroupUpdate() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        var selection = "home"
+        let order = ["home", "search"]
+        let initialGroups = [
+            FrontAMTabGroup(identifier: "sidebar.playlists", title: "播放列表",
+                            children: ["playlists"], sidebarOnly: true),
+        ]
+        let updatedGroups = [
+            FrontAMTabGroup(identifier: "sidebar.playlists", title: "播放列表",
+                            children: ["playlists", "pl-1"], sidebarOnly: true),
+        ]
+        let binding = Binding(get: { selection }, set: { selection = $0 })
+        let items: [FrontAMTabItem<String>] = [
+            FrontAMTabItem(id: "home", identifier: "home", title: "Home", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "search", identifier: "search", title: "Search", isSearch: true, makeController: { UIViewController() }),
+            FrontAMTabItem(id: "playlists", identifier: "playlists", title: "All Playlists", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "pl-1", identifier: "pl-1", title: "My Playlist", makeController: { UIViewController() }),
+        ]
+        let tabs = FrontAMTabs(selection: binding, order: { order }, sidebarGroups: { initialGroups }) { _ in items }
+        let coordinator = tabs.makeCoordinator()
+        let controller = UITabBarController()
+        controller.delegate = coordinator
+        coordinator.updateItems(items, retaining: { _ in true })
+        coordinator.apply(order, groups: initialGroups, to: controller, animated: false)
+        coordinator.apply(order, groups: updatedGroups, to: controller, animated: false)
+
+        let searchTab = try XCTUnwrap(coordinator.builtTabs["search"] as? UISearchTab)
+        XCTAssertNotNil(searchTab.image)
+    }
 }

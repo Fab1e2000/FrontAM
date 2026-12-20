@@ -274,9 +274,9 @@ public struct PlaylistDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.secondaryColor)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 20)
+                    .padding(.horizontal, usesSplitHeader ? 28 : 20)
                     .padding(.top, 14)
-                    .padding(.bottom, 30)
+                    .padding(.bottom, usesSplitHeader ? 96 : 30)
                 if !artists.isEmpty {
                     DailyFeaturedArtists(sectionBackground: artistsBackground, artists: artists, owner: playlist.sourceOwnerID, open: openRoute)
                 }
@@ -286,8 +286,8 @@ public struct PlaylistDetailView: View {
             songs: awaitingDetail ? [] : displayed.tracks,
             title: playlist.title,
             header: AnyView(header(playlist, tracks: tracks)
-                .padding(.horizontal, (hasFeaturedHeader || usesImmersiveHeader) ? 0 : 20)
-                .padding(.bottom, hasFeaturedHeader ? 20 : (tracks.isEmpty ? 39 : 24))),
+                .padding(.horizontal, (hasFeaturedHeader || usesImmersiveHeader || usesSplitHeader) ? 0 : 20)
+                .padding(.bottom, hasFeaturedHeader ? 20 : (tracks.isEmpty ? 39 : (usesSplitHeader ? 28 : 24)))),
             banner: errorBanner,
             footer: summaryFooter,
             showsAddMusicRow: query.isEmpty && playlist.canEditTracks,
@@ -407,6 +407,7 @@ public struct PlaylistDetailView: View {
                     .font(.title.bold())
                     .multilineTextAlignment(.leading)
                     .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 24)
                 Text(playlist.subtitle ?? pageText("我"))
                     .font(.title3)
                     .padding(.top, 4)
@@ -416,7 +417,7 @@ public struct PlaylistDetailView: View {
                         .foregroundStyle(palette.secondaryColor)
                         .padding(.top, 6)
                 }
-                Spacer(minLength: 18)
+                Spacer(minLength: 20)
                 if !tracks.isEmpty || library.canCollectPreview(playlist) {
                     HStack(spacing: 14) {
                         Button {
@@ -464,7 +465,7 @@ public struct PlaylistDetailView: View {
             }
             .frame(maxWidth: .infinity, minHeight: 240, alignment: .bottomLeading)
         }
-        .padding(.horizontal, 8)
+        .padding(.horizontal, 28)
         .padding(.top, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
     }

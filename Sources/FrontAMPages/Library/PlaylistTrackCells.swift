@@ -199,7 +199,6 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             artworkCover.centerYAnchor.constraint(equalTo: artworkContainer.centerYAnchor),
             coverWidth, coverHeight,
 
-            artworkContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
             artworkContainer.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             artworkContainer.widthAnchor.constraint(equalToConstant: 48),
             artworkContainer.heightAnchor.constraint(equalToConstant: 48),
@@ -239,7 +238,6 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             textStack.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             textTop, textBottom,
 
-            moreButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
             moreButton.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             moreButton.widthAnchor.constraint(equalToConstant: 44),
             moreButton.heightAnchor.constraint(equalToConstant: 44),
@@ -247,15 +245,20 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             downloadBadge.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
         ])
 
-        let guideWidth = titleTrailingGuide.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.54)
+        let guideWidth = titleTrailingGuide.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.46)
         guideWidth.priority = UILayoutPriority(999)
 
         compactConstraints = [
+            artworkContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            moreButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -6),
             downloadBadge.trailingAnchor.constraint(equalTo: moreButton.leadingAnchor, constant: 2),
             textStack.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -8),
         ]
 
         wideConstraints = [
+            artworkContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 28),
+            moreButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -15),
+
             titleTrailingGuide.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
             guideWidth,
             textStack.trailingAnchor.constraint(lessThanOrEqualTo: titleTrailingGuide.trailingAnchor, constant: -16),
@@ -264,7 +267,7 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             wideArtistLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
             wideArtistLabel.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -12),
 
-            durationLabel.trailingAnchor.constraint(equalTo: moreButton.leadingAnchor, constant: -4),
+            durationLabel.trailingAnchor.constraint(equalTo: moreButton.leadingAnchor, constant: -6),
             durationLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
 
             downloadBadge.trailingAnchor.constraint(equalTo: durationLabel.leadingAnchor, constant: -8),

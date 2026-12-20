@@ -424,6 +424,7 @@ private struct CollectionDetailContent: View {
                 .multilineTextAlignment(.leading)
                 .accessibilityElement(children: .combine)
                 .accessibilityAddTraits(.isHeader)
+                .padding(.top, 20)
                 if let subtitle = detail.subtitle {
                     headerSubtitle(subtitle)
                         .padding(.top, 4)
