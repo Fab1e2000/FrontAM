@@ -41,6 +41,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveCollectionDetailEnabled
     @Environment(PlayerState.self) private var player
+    @Environment(PlayerActions.self) private var actions: PlayerActions?
     @State private var artwork: UIImage?
     @State private var artworkTrackID: String?
     @State private var interactionDelegate = PlayerPopupInteractionDelegate()
@@ -96,6 +97,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
                                        openPage: openNowPlaying(page:)) {
                         expandedContent(isPresented) { isPresented = false }
                     }
+                        .environment(actions)
                         .environment(\.playerVolumeHUDRefreshID, volumeHUDRefreshID)
                         .environment(\.immersiveCollectionDetailEnabled, immersiveCollectionDetailEnabled)
                         .environment(\.nowPlayingPageRequest, pageRequest)
@@ -228,6 +230,7 @@ private struct PlayerPopupContent<ExpandedContent: View>: View {
     let openPage: (NowPlayingPage) -> Void
     @ViewBuilder let expandedContent: () -> ExpandedContent
     @Environment(PlayerState.self) private var player
+    @Environment(PlayerActions.self) private var actions: PlayerActions?
     @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
@@ -267,6 +270,7 @@ private struct PlayerPopupContent<ExpandedContent: View>: View {
                             openPage: openPage
                         )
                         .environment(player)
+                        .environment(actions)
                         .environment(\.colorScheme, barColorScheme)
                     }
                 })

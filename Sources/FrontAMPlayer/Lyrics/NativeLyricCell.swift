@@ -225,7 +225,8 @@ private struct LyricsInterludeDots: View {
         Group {
             if let interval = appearance.interludeInterval, appearance.focused {
                 if animatesLive {
-                    TimelineView(.animation) { _ in
+                    let updateInterval: TimeInterval = appearance.reducesMotion ? 0.25 : 1.0 / 30.0
+                    TimelineView(.animation(minimumInterval: updateInterval)) { _ in
                         let headstart = AppleMusicLyricsMotionProfile.iOS26_6.animationHeadstart
                         let frame = LyricsInterludeTimeline.evaluate(
                             at: anchor.elapsed() + headstart,
@@ -234,6 +235,7 @@ private struct LyricsInterludeDots: View {
                             increasedContrast: appearance.increasedContrast
                         )
                         dotsRow(frame: frame, dotSize: dotSize, dotSpacing: dotSpacing)
+                            .animation(appearance.reducesMotion ? .linear(duration: updateInterval) : nil, value: frame)
                     }
                 } else {
                     let staticTime: TimeInterval = if let scrubbingTime {

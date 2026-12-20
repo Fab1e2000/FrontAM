@@ -103,6 +103,7 @@ public struct CollectionDetailView: View {
     public var onReachedEnd: (() -> Void)? = nil
     public var onPrepareCompleteCollection: (() async -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.artworkLoadAction) private var artworkLoader
     @Environment(\.libraryNavigationChrome) private var navigationChrome
     @Environment(\.libraryNavigationPreview) private var navigationPreview
@@ -172,7 +173,10 @@ public struct CollectionDetailView: View {
                     Text(loadError).font(.subheadline).foregroundStyle(.secondary)
                     Spacer(minLength: 12)
                     if let retry { Button(pageText("重试"), action: retry) }
-                }.padding().background(.regularMaterial)
+                }
+                .padding()
+                .background(.regularMaterial)
+                .padding(.bottom, sizeClass == .regular ? 88 : 0)
             }
         }
     }
@@ -290,7 +294,7 @@ private struct CollectionDetailContent: View {
             showsAddMusicRow: false, pageColor: UIColor(pageBackground), scheme: colorScheme,
             rowStyle: .trackNumber, headerSeparatorInset: 20,
             scrollDistance: usesImmersiveHeader ? headerScrollDistance : nil,
-            footerContentID: "\(detail.albumReleaseDateText ?? "")\n\(summary)",
+            footerContentID: "\(detail.albumReleaseDateText ?? "")\n\(summary)\n\(sizeClass == .regular)",
             onPlaySong: { _, index in songActions.play(detail.songs, index, detail.title) })
         list.allowsHeaderOverflow = usesImmersiveHeader
         list.snapsBackToHeader = usesImmersiveHeader
@@ -310,7 +314,7 @@ private struct CollectionDetailContent: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 20)
         .padding(.top, detail.albumReleaseDateText == nil ? 20 : 17)
-        .padding(.bottom, 32)
+        .padding(.bottom, sizeClass == .regular ? 96 : 32)
     }
 
     private struct CompleteCollectionSearchRequest: Equatable {
@@ -337,7 +341,7 @@ private struct CollectionDetailContent: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
-                .padding(.bottom, 32)),
+                .padding(.bottom, sizeClass == .regular ? 96 : 32)),
             showsAddMusicRow: false,
             pageColor: UIColor(pageBackground),
             scheme: colorScheme,
@@ -346,6 +350,7 @@ private struct CollectionDetailContent: View {
             lastSongSeparatorLeading: 20,
             swipeMode: .standard(animateFavoriteRemoval: detail.route == .playlist("favorites")),
             scrollDistance: (isFavorites || usesImmersiveHeader) ? headerScrollDistance : nil,
+            footerContentID: "\(footerText)\n\(sizeClass == .regular)",
             onPlaySong: { _, index in songActions.play(shownSongs, index, detail.title) },
             onReachedEnd: (query.isEmpty && hasMoreSongs) ? onReachedEnd : nil
         )

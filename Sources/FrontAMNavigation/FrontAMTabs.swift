@@ -47,6 +47,7 @@ public struct FrontAMTabGroup<Tab: Hashable> {
 
 private final class FrontAMTabGroupContainerController: UIViewController {
     private var activeChild: UIViewController?
+    var activeNavigationController: UINavigationController? { activeChild as? UINavigationController }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -81,7 +82,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
     private let order: () -> [Tab]
     private let sidebarGroups: () -> [FrontAMTabGroup<Tab>]
     private let retainsHiddenTab: (Tab) -> Bool
-    private let sidebarBottomView: (() -> AnyView)?
+    private let sidebarBottomView: ((EnvironmentValues) -> AnyView)?
     private let onSidebarVisibilityChange: ((Bool) -> Void)?
     private let items: (EnvironmentValues) -> [FrontAMTabItem<Tab>]
 
@@ -90,7 +91,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
                 order: @escaping () -> [Tab],
                 sidebarGroups: @escaping () -> [FrontAMTabGroup<Tab>] = { [] },
                 retainsHiddenTab: @escaping (Tab) -> Bool = { _ in false },
-                sidebarBottomView: (() -> AnyView)? = nil,
+                sidebarBottomView: ((EnvironmentValues) -> AnyView)? = nil,
                 onSidebarVisibilityChange: ((Bool) -> Void)? = nil,
                 items: @escaping (EnvironmentValues) -> [FrontAMTabItem<Tab>]) {
         _selection = selection
@@ -126,7 +127,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             controller.customizationIdentifier = customizationIdentifier
         }
         if UIDevice.current.userInterfaceIdiom == .pad, let sidebarBottomView {
-            coordinator.installSidebarBottomView(sidebarBottomView(), in: controller)
+            coordinator.installSidebarBottomView(sidebarBottomView(context.environment), in: controller)
         }
         coordinator.controller = controller
         coordinator.observeOrder(in: orderStore?.defaults)
@@ -161,10 +162,15 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
                 ? overrides.userInterfaceStyle : controller.traitCollection.userInterfaceStyle
             Self.applySelectedItemAppearance(style, to: controller.tabBar)
         }
+        controller.registerForTraitChanges([UITraitHorizontalSizeClass.self]) { [weak coordinator] (controller: UITabBarController, _) in
+            coordinator?.reportSidebarVisibility(of: controller)
+            coordinator?.handleCompactFallbackIfNeeded(in: controller)
+        }
         updateAppearance(of: controller, coordinator: coordinator)
         DispatchQueue.main.async { [weak coordinator, weak controller] in
             guard let coordinator, let controller else { return }
             coordinator.reportSidebarVisibility(of: controller)
+            coordinator.handleCompactFallbackIfNeeded(in: controller)
         }
         return controller
     }
@@ -176,7 +182,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         coordinator.sidebarGroups = sidebarGroups
         coordinator.onSidebarVisibilityChange = onSidebarVisibilityChange
         if UIDevice.current.userInterfaceIdiom == .pad, let sidebarBottomView {
-            coordinator.installSidebarBottomView(sidebarBottomView(), in: controller)
+            coordinator.installSidebarBottomView(sidebarBottomView(context.environment), in: controller)
         }
         coordinator.updateItems(items(context.environment), retaining: retainsHiddenTab)
         coordinator.observeOrder(in: orderStore?.defaults)
@@ -184,6 +190,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         let desiredGroups = sidebarGroups()
         coordinator.apply(desired, groups: desiredGroups, to: controller, animated: !coordinator.appliedOrder.isEmpty)
         coordinator.syncSelection(selection, desired: desired, in: controller)
+        coordinator.handleCompactFallbackIfNeeded(in: controller, asyncSelectionUpdate: true)
         updateAppearance(of: controller, coordinator: coordinator)
         coordinator.reportSidebarVisibility(of: controller)
     }
@@ -334,14 +341,103 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             container.show(childVC)
         }
 
+        private func isCompactPad(_ controller: UITabBarController) -> Bool {
+            UIDevice.current.userInterfaceIdiom == .pad
+                && controller.traitCollection.horizontalSizeClass == .compact
+        }
+
+        private func primaryTopTab(forGroupIdentifier identifier: String, groups: [FrontAMTabGroup<Tab>]) -> Tab? {
+            guard let spec = groups.first(where: { $0.identifier == identifier }),
+                  let primary = spec.replacesTopTab,
+                  appliedOrder.contains(primary) else { return nil }
+            return primary
+        }
+
+        private func compactFallbackTab(for id: Tab, groups: [FrontAMTabGroup<Tab>], desired: [Tab]) -> Tab? {
+            if let groupID = tabToGroupID[id],
+               let spec = groups.first(where: { $0.identifier == groupID }),
+               let primary = spec.replacesTopTab,
+               desired.contains(primary) {
+                return primary
+            }
+            if let primary = groups.compactMap(\.replacesTopTab).first(where: { desired.contains($0) }) {
+                return primary
+            }
+            return fallback(in: desired)
+        }
+
+        private func navigationController(for id: Tab, tab: UITab) -> UINavigationController? {
+            if let cached = cachedGroupChildControllers[id] as? UINavigationController {
+                return cached
+            }
+            return tab.viewController as? UINavigationController
+        }
+
+        private func popToRootIfPossible(for id: Tab, tab: UITab) {
+            guard let nav = navigationController(for: id, tab: tab),
+                  nav.viewControllers.count > 1 else { return }
+            nav.popToRootViewController(animated: true)
+        }
+
+        fileprivate func handleCompactFallbackIfNeeded(in controller: UITabBarController, asyncSelectionUpdate: Bool = false) {
+            guard isCompactPad(controller) else { return }
+            let groups = sidebarGroups()
+            for spec in groups {
+                guard let primaryID = spec.replacesTopTab,
+                      appliedOrder.contains(primaryID),
+                      let group = builtGroups[spec.identifier],
+                      let primaryTab = builtTabs[primaryID] else { continue }
+                if group.selectedChild !== primaryTab {
+                    group.selectedChild = primaryTab
+                }
+                if let vc = groupChildController(for: primaryID) {
+                    groupContainers[spec.identifier]?.show(vc)
+                }
+            }
+            let activeTab = (controller.selectedTab as? UITabGroup)?.selectedChild ?? controller.selectedTab
+            let activeID = activeTab.flatMap { tab in
+                builtTabs.first(where: { $0.value === tab || $0.value.identifier == tab.identifier })?.key
+            } ?? selection.wrappedValue
+            guard !appliedOrder.contains(activeID),
+                  let targetID = compactFallbackTab(for: activeID, groups: groups, desired: appliedOrder),
+                  let targetTab = builtTabs[targetID] else { return }
+            performControllerUpdate {
+                if controller.selectedTab !== targetTab {
+                    controller.selectedTab = targetTab
+                }
+                activateGroupContainerIfNeeded(for: targetID)
+                pendingNativeSelection = nil
+                staleSelectionsBeforePending.removeAll()
+                lastSyncedSelection = targetID
+            }
+            if selection.wrappedValue != targetID {
+                if asyncSelectionUpdate {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, let target = self.lastSyncedSelection,
+                              self.selection.wrappedValue != target else { return }
+                        self.selection.wrappedValue = target
+                    }
+                } else {
+                    selection.wrappedValue = targetID
+                }
+            }
+        }
+
         func syncSelection(_ selection: Tab, desired: [Tab], in controller: UITabBarController) {
             let allTabs = Self.flattenLeafTabs(controller.tabs)
+            let resolvedSelection: Tab
+            if isCompactPad(controller), !desired.contains(selection),
+               let redirected = compactFallbackTab(for: selection, groups: sidebarGroups(), desired: desired) {
+                resolvedSelection = redirected
+            } else {
+                resolvedSelection = selection
+            }
             if let pending = pendingNativeSelection {
-                if selection == pending {
+                if resolvedSelection == pending {
                     pendingNativeSelection = nil
                     staleSelectionsBeforePending.removeAll()
-                    lastSyncedSelection = selection
-                } else if selection == lastSyncedSelection || staleSelectionsBeforePending.contains(selection) {
+                    lastSyncedSelection = resolvedSelection
+                } else if resolvedSelection == lastSyncedSelection || staleSelectionsBeforePending.contains(resolvedSelection) {
                     if let current = controller.selectedTab,
                        allTabs.contains(where: { $0 === current && !$0.isHidden }) {
                         return
@@ -352,19 +448,33 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
                     pendingNativeSelection = nil
                     staleSelectionsBeforePending.removeAll()
                 }
-            } else if selection == lastSyncedSelection,
+            } else if resolvedSelection == lastSyncedSelection,
                       let current = controller.selectedTab,
                       allTabs.contains(where: { $0 === current && !$0.isHidden }) {
+                if resolvedSelection != selection {
+                    DispatchQueue.main.async { [weak self] in
+                        guard let self, let target = self.lastSyncedSelection,
+                              self.selection.wrappedValue != target else { return }
+                        self.selection.wrappedValue = target
+                    }
+                }
                 return
             }
 
             performControllerUpdate {
                 // Guard against iPadOS 27 crash when selecting a user-hidden tab.
-                if let tab = builtTabs[selection],
+                if let tab = builtTabs[resolvedSelection],
                    allTabs.contains(where: { $0 === tab && !$0.isHidden }) {
                     if controller.selectedTab !== tab { controller.selectedTab = tab }
-                    activateGroupContainerIfNeeded(for: selection)
-                    lastSyncedSelection = selection
+                    activateGroupContainerIfNeeded(for: resolvedSelection)
+                    lastSyncedSelection = resolvedSelection
+                    if resolvedSelection != selection {
+                        DispatchQueue.main.async { [weak self] in
+                            guard let self, let target = self.lastSyncedSelection,
+                                  self.selection.wrappedValue != target else { return }
+                            self.selection.wrappedValue = target
+                        }
+                    }
                 } else if let fallback = fallback(in: desired),
                           let tab = allTabs.first(where: { $0 === builtTabs[fallback] && !$0.isHidden })
                               ?? allTabs.first(where: { !$0.isHidden }) {
@@ -381,8 +491,14 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             builtTabs = builtTabs.filter { self.items[$0.key] != nil || retaining($0.key) }
             cachedGroupChildControllers = cachedGroupChildControllers.filter { self.items[$0.key] != nil || retaining($0.key) }
             for (id, tab) in builtTabs {
-                if let item = self.items[id], tab.title != item.title {
-                    tab.title = item.title
+                if let item = self.items[id] {
+                    if tab.title != item.title {
+                        tab.title = item.title
+                    }
+                    let resolvedImage = item.isSearch ? (item.image ?? UIImage(systemName: "magnifyingglass")) : item.image
+                    if tab.image != resolvedImage {
+                        tab.image = resolvedImage
+                    }
                 }
             }
         }
@@ -556,8 +672,38 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
 
         deinit { NotificationCenter.default.removeObserver(self) }
 
+        public func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
+            guard !isUpdatingController else { return true }
+            if isCompactPad(tabBarController),
+               let group = tab as? UITabGroup,
+               let primaryID = primaryTopTab(forGroupIdentifier: group.identifier, groups: sidebarGroups()),
+               let primaryTab = builtTabs[primaryID],
+               group.selectedChild !== primaryTab {
+                group.selectedChild = primaryTab
+                if let vc = groupChildController(for: primaryID) {
+                    groupContainers[group.identifier]?.show(vc)
+                }
+            }
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                let target = (tab as? UITabGroup)?.selectedChild ?? tab
+                let current = (tabBarController.selectedTab as? UITabGroup)?.selectedChild ?? tabBarController.selectedTab
+                if let current, current.identifier == target.identifier,
+                   let id = builtTabs.first(where: { $0.value.identifier == target.identifier })?.key {
+                    popToRootIfPossible(for: id, tab: target)
+                }
+            }
+            return true
+        }
+
         public func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
             guard !isUpdatingController else { return }
+            if isCompactPad(tabBarController),
+               let group = selectedTab as? UITabGroup,
+               let primaryID = primaryTopTab(forGroupIdentifier: group.identifier, groups: sidebarGroups()),
+               let primaryTab = builtTabs[primaryID],
+               group.selectedChild !== primaryTab {
+                group.selectedChild = primaryTab
+            }
             let effectiveTab = (selectedTab as? UITabGroup)?.selectedChild ?? selectedTab
             guard let id = builtTabs.first(where: { $0.value.identifier == effectiveTab.identifier })?.key else { return }
             activateGroupContainerIfNeeded(for: id)
@@ -579,6 +725,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         public func tabBarController(_ tabBarController: UITabBarController,
                                      sidebarAvailabilityDidChange sidebar: UITabBarController.Sidebar) {
             reportSidebarVisibility(of: tabBarController)
+            handleCompactFallbackIfNeeded(in: tabBarController)
         }
 
         public func tabBarController(_ tabBarController: UITabBarController,

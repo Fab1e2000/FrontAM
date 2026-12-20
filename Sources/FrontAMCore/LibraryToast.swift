@@ -181,7 +181,20 @@ private struct LibraryToastFeedback: ViewModifier {
 private struct LibraryToastOverlay: ViewModifier {
     let center: LibraryToastCenter
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     let open: (FrontAMToastDestination) -> Void
+
+    private var isPadRegular: Bool {
+        sizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    private func insets(for toast: LibraryToast) -> EdgeInsets {
+        var result = toast.insets
+        if isPadRegular {
+            result.bottom = max(result.bottom, 92)
+        }
+        return result
+    }
 
     func body(content: Content) -> some View {
         content
@@ -190,7 +203,7 @@ private struct LibraryToastOverlay: ViewModifier {
                 if let presentation = center.current {
                     LibraryToastView(toast: presentation.toast, dismiss: { center.dismiss(presentation) },
                                      openRoute: open)
-                        .padding(presentation.toast.insets)
+                        .padding(insets(for: presentation.toast))
                         .transition(reducesMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.9)))
                         .id(presentation.id)
                 }

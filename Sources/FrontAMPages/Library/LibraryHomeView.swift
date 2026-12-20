@@ -119,6 +119,7 @@ public struct LibraryHomeView: View {
             }
         }
         .listStyle(.plain)
+        .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .transaction(value: isContentReady) {
             $0.animation = nil
             $0.disablesAnimations = true
@@ -479,6 +480,7 @@ private struct RecentSongCard: View {
 
 public struct DownloadedLibraryView: View {
     @ScaledMetric(relativeTo: .title2) private var categoryIconWidth: CGFloat = 24
+    @Environment(\.horizontalSizeClass) private var sizeClass
     public let albums: [LibraryShelfItem]
     public var storageError: String?
     public var retryStorage: (() -> Void)?
@@ -526,6 +528,7 @@ public struct DownloadedLibraryView: View {
             }
         }
         .listStyle(.plain)
+        .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .libraryNavigationTitle(pageText("已下载"))
         .libraryTitleDisplayMode(.inline)
     }

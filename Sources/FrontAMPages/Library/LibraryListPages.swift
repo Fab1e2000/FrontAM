@@ -202,6 +202,7 @@ public struct SongsListView: View {
     @State private var projection = AsyncListProjection<ProjectionInput, Projection>(cachingFastPathWith: ==)
     @Environment(\.songMenuActions) private var actions
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     public struct ProjectionInput: Equatable {
         public let songs: [LibrarySongItem]
@@ -322,6 +323,7 @@ public struct SongsListView: View {
             onPlaySong: { _, index in actions.play(ordered, index, pageText("歌曲")) }
         )
         .ignoresSafeArea(.container, edges: .vertical)
+        .safeAreaPadding(.bottom, sizeClass == .regular ? 92 : 0)
         .overlay {
             if ordered.isEmpty, input.songs.count <= 120 || projection.resolvedValue(for: input) != nil {
                 LibraryListEmptyState(noun: pageText("歌曲"), symbol: "music.note", query: $query, filter: $filter)
@@ -542,6 +544,7 @@ public struct AlbumsGridView: View {
                     .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)),
                 wrapsAccessibilityText: true, bottomPadding: 24, allowsDragging: false)
                 .ignoresSafeArea(.container, edges: .vertical)
+                .safeAreaPadding(.bottom, sizeClass == .regular ? 72 : 0)
         }
     }
 
@@ -613,6 +616,7 @@ public struct ArtistsListView: View {
             .listRowSeparator(artist.id == results.last?.id ? .hidden : .automatic, edges: .bottom)
         }
         .listStyle(.plain)
+        .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .overlay {
             if results.isEmpty {
                 let term = query.trimmingCharacters(in: .whitespacesAndNewlines)

@@ -112,13 +112,18 @@ struct NowPlayingPadBottomBar: View {
     let splitTotalWidth: CGFloat
     let onPageTap: (NowPlayingPage) -> Void
     let hasLyrics: Bool
+    var onOutputNameVisibilityChange: ((Bool) -> Void)? = nil
 
     var body: some View {
         let s = controlScale
         Group {
             if usesCornerLayout {
                 HStack(spacing: 20 * s) {
-                    ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity)
+                    ReferenceAirPlayButton(
+                        opacity: NowPlayingVisualHierarchy.airPlayOpacity,
+                        outputLabelAlignment: .leading,
+                        onOutputNameVisibilityChange: onOutputNameVisibilityChange
+                    )
                         .frame(width: 44 * s, height: 44 * s)
                         .padding(.leading, -10 * s)
                     Spacer(minLength: 24 * s)
@@ -137,12 +142,15 @@ struct NowPlayingPadBottomBar: View {
                         .disabled(!hasLyrics && page != .lyrics)
                         .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
                     Spacer()
-                    ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity)
+                    ReferenceAirPlayButton(
+                        opacity: NowPlayingVisualHierarchy.airPlayOpacity,
+                        onOutputNameVisibilityChange: onOutputNameVisibilityChange
+                    )
                         .frame(width: 44 * s, height: 44 * s)
                     Spacer()
                     padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
                 }
-                .frame(width: min(columnWidth, 300 * s))
+                .frame(width: min(columnWidth, 240 * s))
             }
         }
         .frame(height: 48 * s)

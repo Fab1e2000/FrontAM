@@ -214,7 +214,16 @@ struct NowPlayingLyricsPage: View {
         let filteredText = LyricsCreditFilter.filterPlainText(plainText)
         let displayText = filteredText.isEmpty ? plainText : filteredText
         let topOverlay = max(0, sharedSongHeaderInset - lyricsContentSpacing)
-        let bottomInset = isInterfaceHidden ? CGFloat(24) : appleMusicBottomOverlayHeight
+        let topInset = presentation == .landscape
+            ? max(sharedSongHeaderInset, LyricsViewportFade.topFadeHeight)
+            : sharedSongHeaderInset
+        let baseBottomInset = isInterfaceHidden ? CGFloat(24) : appleMusicBottomOverlayHeight
+        let landscapeBottomFadeAllowance: CGFloat = isInterfaceHidden || appleMusicBottomOverlayHeight <= 0.5
+            ? LyricsViewportFade.hiddenBottomFadeHeight
+            : LyricsViewportFade.shownBottomFadeHeight
+        let bottomInset = presentation == .landscape
+            ? (isInterfaceHidden ? max(baseBottomInset, LyricsViewportFade.hiddenBottomFadeHeight) : baseBottomInset + landscapeBottomFadeAllowance)
+            : baseBottomInset
         ScrollView {
             Text(displayText)
                 .font(.system(size: plainLyricsFontSize * fontScale, weight: .bold))
@@ -225,7 +234,7 @@ struct NowPlayingLyricsPage: View {
         }
         .scrollEdgeEffectHidden(presentation == .landscape, for: .all)
         .scrollIndicators(.hidden)
-        .contentMargins(.top, sharedSongHeaderInset, for: .scrollContent)
+        .contentMargins(.top, topInset, for: .scrollContent)
         .contentMargins(.bottom, bottomInset, for: .scrollContent)
         .animation(
             NowPlayingInterfaceTransition.interfaceAnimation(

@@ -29,16 +29,29 @@ public struct ArtistDetailBackdrop: View {
     @Environment(\.displayScale) private var displayScale
     @Environment(\.artworkLoadAction) private var loadArtwork
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.horizontalSizeClass) private var sizeClass
     private var artworkURL: URL? { if case .file(let url) = artwork { url } else { nil } }
+
+    package static func coverHeight(isRegular: Bool) -> CGFloat {
+        isRegular ? 480 : 400
+    }
+
+    package static func extent(isRegular: Bool) -> CGFloat {
+        coverHeight(isRegular: isRegular) + 120
+    }
 
     public var body: some View {
         GeometryReader { geometry in
-            let request = ArtistBackdropRequest(url: artworkURL, width: geometry.size.width, scale: displayScale)
+            let isRegular = sizeClass == .regular
+            let coverHeight = Self.coverHeight(isRegular: isRegular)
+            let extent = Self.extent(isRegular: isRegular)
+            let request = ArtistBackdropRequest(url: artworkURL, width: geometry.size.width,
+                                                coverHeight: coverHeight, extent: extent,
+                                                isRegular: isRegular, scale: displayScale)
             let cached = request.url.flatMap { Self.cache.object(forKey: $0 as NSURL) }
             let ready = cached?.request == request ? cached : nil
             let y = geometry.frame(in: .scrollView).minY
             let metrics = ImmersiveHeaderScrollMetrics(scrollDistance: -y, reduceMotion: reducesMotion)
-            let extent: CGFloat = 520
             let maskSize = CGSize(width: geometry.size.width * displayScale, height: extent * displayScale)
             let pull = max(0, y)
             let magnification = 1 + pull / 500
@@ -192,6 +205,9 @@ private struct ArtistBackdropInput: Equatable {
 private struct ArtistBackdropRequest: Hashable, Sendable {
     let url: URL?
     let width: CGFloat
+    let coverHeight: CGFloat
+    let extent: CGFloat
+    let isRegular: Bool
     let scale: CGFloat
 }
 
@@ -317,10 +333,118 @@ private actor ArtistBackdropPreparer {
     func prepare(_ image: UIImage, request: ArtistBackdropRequest, color: ArtistBackdropColor?) -> PreparedArtistBackdrop? {
         let width = request.width, displayScale = request.scale
         guard width > 0, !Task.isCancelled else { return nil }
-        guard let rendered = ArtworkGradientBlur.render(image, width: width, coverHeight: 400, height: 520,
-                                                        scale: displayScale, context: artworkContext) else { return nil }
-        let blurred = renderScrollBlur(from: rendered, pointSize: CGSize(width: width, height: 520), scale: displayScale) ?? rendered
+        let source = request.isRegular
+            ? composeWideBackdrop(image, width: width, coverHeight: request.coverHeight, scale: displayScale)
+            : image
+        guard let rendered = ArtworkGradientBlur.render(source, width: width, coverHeight: request.coverHeight,
+                                                        height: request.extent, scale: displayScale,
+                                                        context: artworkContext) else { return nil }
+        let blurred = renderScrollBlur(from: rendered,
+                                       pointSize: CGSize(width: width, height: request.extent),
+                                       scale: displayScale) ?? rendered
         return PreparedArtistBackdrop(image: rendered, blurredImage: blurred, color: color, request: request)
+    }
+
+    /// Frames a portrait or square artist photo for wide iPad headers without slicing off the face
+    /// at `y = 0` or over-stretching a 1:1 image across a 13" viewport: keeps at least ~74% of the
+    /// vertical subject visible with upper-centered framing, and blends wide margins into a soft
+    /// ambient blur of the same portrait.
+    private func composeWideBackdrop(_ image: UIImage, width: CGFloat, coverHeight: CGFloat, scale: CGFloat) -> UIImage {
+        guard width > 0, coverHeight > 0, scale > 0,
+              image.size.width > 0, image.size.height > 0, !Task.isCancelled else { return image }
+        let srcAspect = image.size.width / image.size.height
+        let targetAspect = width / coverHeight
+        guard targetAspect > srcAspect * 1.05 else { return image }
+
+        let maxHeroAspect = srcAspect * 1.35
+        let heroWidth = min(width, coverHeight * maxHeroAspect)
+        let needsSideExtension = width - heroWidth > 2
+
+        func portraitRect(in containerWidth: CGFloat) -> CGRect {
+            let fit = max(containerWidth / image.size.width, coverHeight / image.size.height)
+            let drawSize = CGSize(width: image.size.width * fit, height: image.size.height * fit)
+            let excessHeight = max(0, drawSize.height - coverHeight)
+            let x = (width - drawSize.width) / 2
+            let y = -excessHeight * 0.22
+            return CGRect(x: x, y: y, width: drawSize.width, height: drawSize.height)
+        }
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        let canvasSize = CGSize(width: width, height: coverHeight)
+
+        if !needsSideExtension {
+            let rect = portraitRect(in: width)
+            return UIGraphicsImageRenderer(size: canvasSize, format: format).image { _ in
+                image.draw(in: rect)
+            }
+        }
+
+        let heroRect = portraitRect(in: heroWidth)
+        let heroLayer = UIGraphicsImageRenderer(size: canvasSize, format: format).image { _ in
+            image.draw(in: heroRect)
+        }
+        // A 28pt ambient Gaussian blur carries no high-frequency detail above 1x point scale.
+        let ambientFormat = UIGraphicsImageRendererFormat()
+        ambientFormat.scale = 1
+        ambientFormat.opaque = true
+        let ambientRect = portraitRect(in: width)
+        let ambientBase = UIGraphicsImageRenderer(size: canvasSize, format: ambientFormat).image { _ in
+            image.draw(in: ambientRect)
+        }
+        guard !Task.isCancelled, let ambientCG = ambientBase.cgImage, let heroCG = heroLayer.cgImage else {
+            return heroLayer
+        }
+
+        let heroCI = CIImage(cgImage: heroCG)
+        let extent = heroCI.extent
+        let ambientCI = CIImage(cgImage: ambientCG)
+        let scaleX = extent.width / max(ambientCI.extent.width, 1)
+        let scaleY = extent.height / max(ambientCI.extent.height, 1)
+        let blurredAmbient = ambientCI
+            .clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 28])
+            .cropped(to: ambientCI.extent)
+            .clampedToExtent()
+            .transformed(by: CGAffineTransform(scaleX: scaleX, y: scaleY))
+            .cropped(to: extent)
+            .applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: 0.78, y: 0, z: 0, w: 0),
+                "inputGVector": CIVector(x: 0, y: 0.78, z: 0, w: 0),
+                "inputBVector": CIVector(x: 0, y: 0, z: 0.78, w: 0)
+            ])
+
+        let heroMinX = (width - heroWidth) / 2 * scale
+        let heroMaxX = (width + heroWidth) / 2 * scale
+        let feather = min(heroWidth * 0.18, (width - heroWidth) * 0.5 + 24) * scale
+
+        let leftRamp = CIFilter.smoothLinearGradient()
+        leftRamp.point0 = CGPoint(x: heroMinX, y: 0)
+        leftRamp.point1 = CGPoint(x: heroMinX + feather, y: 0)
+        leftRamp.color0 = .black
+        leftRamp.color1 = .white
+
+        let rightRamp = CIFilter.smoothLinearGradient()
+        rightRamp.point0 = CGPoint(x: heroMaxX, y: 0)
+        rightRamp.point1 = CGPoint(x: heroMaxX - feather, y: 0)
+        rightRamp.color0 = .black
+        rightRamp.color1 = .white
+
+        guard let leftImage = leftRamp.outputImage, let rightImage = rightRamp.outputImage else {
+            return heroLayer
+        }
+        let mask = leftImage
+            .applyingFilter("CIMultiplyCompositing", parameters: [kCIInputBackgroundImageKey: rightImage])
+            .cropped(to: extent)
+        let composed = heroCI.applyingFilter("CIBlendWithMask", parameters: [
+            kCIInputBackgroundImageKey: blurredAmbient,
+            kCIInputMaskImageKey: mask
+        ]).cropped(to: extent)
+        guard !Task.isCancelled, let rendered = artworkContext.createCGImage(composed, from: extent) else {
+            return heroLayer
+        }
+        return UIImage(cgImage: rendered, scale: scale, orientation: .up)
     }
 
     private func renderScrollBlur(from image: UIImage, pointSize: CGSize, scale: CGFloat) -> UIImage? {

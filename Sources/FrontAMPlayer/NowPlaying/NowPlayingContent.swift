@@ -35,6 +35,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @State private var padArtworkBounceScale: CGFloat = 1
     @State private var padBounceGeneration = 0
     @State private var padHandledBounceGeneration = 0
+    @State private var isPadStage = false
+    @State private var pendingLyricsRequestTrackID: String?
+    @State private var showsPadAudioOutputName = false
     private let onDismiss: (() -> Void)?
     private let onPresentationColorSchemeChange: ((ColorScheme) -> Void)?
     private let isActive: Bool
@@ -123,6 +126,10 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     onAutoHide: { setAppleMusicLyricsControlsVisible(false) }
                 )
             }
+            .onChange(of: padStage != nil, initial: true) { _, isPad in
+                isPadStage = isPad
+                if isPad { showsLyricsControls = true }
+            }
             .compositingGroup()
             .environment(\.nowPlayingLayout, layout)
             .environment(\.immersiveCollectionDetailEnabled, immersiveEnabled)
@@ -160,20 +167,57 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
         .onChange(of: pageRequest) { _, request in
             guard let request else { return }
-            if isActive {
-                if request.page == .lyrics && !lyricsAvailability.canOpenPage {
-                    page = .lyrics
-                    showsLyricsControls = true
-                } else {
-                    selectPage(request.page)
+            pendingLyricsRequestTrackID = nil
+            if request.page == .lyrics {
+                switch lyricsAvailability {
+                case .available, .failed:
+                    if isActive {
+                        selectPage(.lyrics)
+                    } else {
+                        page = .lyrics
+                        showsLyricsControls = true
+                    }
+                case .empty:
+                    if page == .lyrics {
+                        if isActive {
+                            selectPage(.artwork)
+                        } else {
+                            page = .artwork
+                            showsLyricsControls = true
+                        }
+                    } else if !isActive {
+                        page = .artwork
+                        showsLyricsControls = true
+                    }
+                case .loading:
+                    if page != .artwork {
+                        if isActive {
+                            selectPage(.artwork)
+                        } else {
+                            page = .artwork
+                            showsLyricsControls = true
+                        }
+                    }
+                    pendingLyricsRequestTrackID = player.currentTrack?.id
                 }
+            } else if isActive {
+                selectPage(request.page)
             } else {
                 page = request.page
                 showsLyricsControls = true
             }
         }
+        .onChange(of: isActive) { _, active in
+            if !active {
+                pendingLyricsRequestTrackID = nil
+            } else if page == .lyrics, lyricsAvailability == .empty {
+                page = .artwork
+                showsLyricsControls = true
+            }
+        }
         .onChange(of: player.currentTrack?.id) { _, _ in
             lyricsControlTouchCount = 0
+            pendingLyricsRequestTrackID = nil
         }
         .onChange(of: player.presentedProgressTrackToken) { previous, current in
             if previous.shouldResetInteraction(transitioningTo: current) {
@@ -181,9 +225,27 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             }
         }
         .onChange(of: lyricsAvailability, initial: true) { _, availability in
+            if availability != .loading,
+               let pendingTrackID = pendingLyricsRequestTrackID,
+               pendingTrackID == player.currentTrack?.id {
+                pendingLyricsRequestTrackID = nil
+                if availability.canOpenPage {
+                    if isActive {
+                        selectPage(.lyrics)
+                    } else {
+                        page = .lyrics
+                        showsLyricsControls = true
+                    }
+                }
+            }
             guard page == .lyrics else { return }
             if availability == .empty {
-                selectPage(.artwork)
+                if isActive {
+                    selectPage(.artwork)
+                } else {
+                    page = .artwork
+                    showsLyricsControls = true
+                }
             } else if availability == .failed {
                 showsLyricsControls = true
             }
@@ -236,16 +298,28 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let splitAnimation = animatesPageChanges
             ? NowPlayingPageTransition.motion.artworkCollapse.animation
             : nil
+        let externalOutputExtraPadding: CGFloat = stage.allowsSplit && showsPadAudioOutputName
+            ? (ReferenceAirPlayButton.outputLabelHeight * scale).rounded()
+            : 0
+        let bottomBarPadding: CGFloat = stage.allowsSplit
+            ? max(bottomSafeArea + 12, (24 * scale).rounded()) + externalOutputExtraPadding
+            : max(bottomSafeArea + 24, min(52, (stage.size.height * 0.038).rounded()))
+        let landscapeBottomBarFootprint = (48 * scale).rounded() + max(0, bottomBarPadding - bottomSafeArea)
+        let landscapeAvailableColumnHeight = stage.size.height - landscapeBottomBarFootprint
+        let landscapeArtworkSide = min(artworkSide, max(120, landscapeAvailableColumnHeight - (276 * scale).rounded()))
 
         return VStack(spacing: 0) {
             if !stage.allowsSplit {
                 VStack(spacing: 0) {
                     GeometryReader { proxy in
-                        let fittedCoverSide = min(artworkSide, max(240, proxy.size.height - 96))
-                        let largeTop = max(24, (proxy.size.height - 88 - fittedCoverSide) / 2)
+                        let minimumTop: CGFloat = 24
+                        let reservedBottom: CGFloat = 80
+                        let fittedCoverSide = min(artworkSide, max(0, proxy.size.height - minimumTop - reservedBottom))
+                        let remainingVerticalSpace = max(0, proxy.size.height - reservedBottom - fittedCoverSide)
+                        let largeTop = min(max(minimumTop, remainingVerticalSpace * 0.52), remainingVerticalSpace)
                         let targetSide: CGFloat = isPortraitSubpage ? 56 : fittedCoverSide
                         let targetCenterX: CGFloat = isPortraitSubpage ? 28 : proxy.size.width / 2
-                        let targetCenterY: CGFloat = isPortraitSubpage ? 68 : largeTop + fittedCoverSide / 2
+                        let targetCenterY: CGFloat = isPortraitSubpage ? 56 : largeTop + fittedCoverSide / 2
                         let targetCornerRadius: CGFloat = isPortraitSubpage ? 8 : 14
                         let artworkMotion: Animation? = animatesPageChanges
                             ? (isPortraitSubpage
@@ -280,10 +354,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                                   usesCompactPadHeader: true, usesVerticalSlide: false)
                                 residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: 0,
                                                              usesVerticalSlide: false,
-                                                             lyricsFontScale: stage.lyricsFontScale)
+                                                             lyricsFontScale: stage.lyricsFontScale,
+                                                             allowsAutoHidingControls: false)
                             }
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(.top, 106)
+                            .padding(.top, 94)
                             .padding(.bottom, 12)
                             .allowsHitTesting(isPortraitSubpage)
                             .accessibilityHidden(!isPortraitSubpage)
@@ -303,7 +378,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                             }
                             .frame(height: 56)
                             .padding(.leading, 70)
-                            .padding(.top, 40)
+                            .padding(.top, 28)
                             .offset(y: isPortraitSubpage || accessibilityReduceMotion ? 0 : 28)
                             .animation(compactHeaderSlide, value: isPortraitSubpage)
                             .opacity(isPortraitSubpage ? 1 : 0)
@@ -325,7 +400,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                         .fixedSize()
                                         .padding(.trailing, -13)
                                 }
-                                .padding(.bottom, 14)
+                                .padding(.bottom, 16)
                             }
                             .offset(y: isPortraitSubpage && !accessibilityReduceMotion ? -36 : 0)
                             .animation(compactHeaderSlide, value: isPortraitSubpage)
@@ -353,7 +428,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 }
                                 .buttonStyle(PadThumbnailButtonStyle(reducesMotion: accessibilityReduceMotion))
                                 .accessibilityLabel(playerText("返回封面"))
-                                .position(x: 28, y: 68)
+                                .position(x: 28, y: 56)
                                 .offset(y: isPortraitSubpage || accessibilityReduceMotion ? 0 : 48)
                                 .animation(compactHeaderSlide, value: isPortraitSubpage)
                                 .opacity(isPortraitSubpage ? 1 : 0)
@@ -370,7 +445,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                     showsShadow: !isPortraitSubpage
                                 )
                                 .frame(width: targetSide, height: targetSide)
-                                .clipShape(RoundedRectangle(cornerRadius: targetCornerRadius, style: .continuous))
                                 .scaleEffect(playbackScale)
                                 .animation(playbackSpring, value: player.isPlaying)
                                 .modifier(artworkTransition)
@@ -388,7 +462,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                     }
                                     .buttonStyle(.plain)
                                     .accessibilityLabel(playerText("返回封面"))
-                                    .position(x: 28, y: 68)
+                                    .position(x: 28, y: 56)
                                 }
                             }
                         }
@@ -397,14 +471,14 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 
                     // Persistent bottom controls — never destroyed/recreated across page switches.
                     NowPlayingProgressControl(song: song)
-                        .padding(.bottom, 8)
+                        .padding(.bottom, 18)
 
                     NowPlayingPadTransportControls()
-                        .padding(.bottom, 6)
+                        .padding(.bottom, 22)
 
                     NowPlayingVolumeControl(isInterfaceHidden: false)
                         .frame(height: 40)
-                        .padding(.bottom, isPortraitSubpage ? 6 : (usesImmersiveArtwork ? 12 : 0))
+                        .padding(.bottom, 20)
                 }
                 .frame(width: columnWidth)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -423,7 +497,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 fillsFrame: false,
                                 showsShadow: true
                             )
-                            .frame(width: artworkSide, height: artworkSide)
+                            .frame(width: landscapeArtworkSide, height: landscapeArtworkSide)
                             .scaleEffect((player.isPlaying ? 1 : 0.92) * padArtworkBounceScale)
                             .animation(animatesPageChanges ? .smooth(duration: 0.48) : nil, value: player.isPlaying)
                             .modifier(artworkTransition)
@@ -470,7 +544,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 .padding(.bottom, 12)
                             residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: 24,
                                                          usesVerticalSlide: false,
-                                                         lyricsFontScale: stage.lyricsFontScale)
+                                                         lyricsFontScale: stage.lyricsFontScale,
+                                                         allowsAutoHidingControls: false)
                                 .padding(.top, usesImmersiveArtwork ? 36 : 48)
                                 .padding(.bottom, 12)
                         }
@@ -493,9 +568,10 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 columnWidth: columnWidth,
                 splitTotalWidth: stage.splitTotalWidth,
                 onPageTap: { selectPage(page == $0 ? .artwork : $0) },
-                hasLyrics: lyricsAvailability.canOpenPage
+                hasLyrics: lyricsAvailability.canOpenPage,
+                onOutputNameVisibilityChange: { showsPadAudioOutputName = $0 }
             )
-            .padding(.bottom, (24 * scale).rounded())
+            .padding(.bottom, bottomBarPadding)
         }
         .environment(\.nowPlayingControlScale, scale)
         .background {
@@ -568,7 +644,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             : (stage.allowsSplit ? stage.size.width + safeLeading * 2 : stage.size.width)
         let height: CGFloat = (stage.allowsSplit && isSplit)
             ? (stage.size.height + safeTop + safeBottom)
-            : (stage.size.height + safeTop) * 0.78
+            : (stage.size.height + safeTop) * (stage.allowsSplit ? 0.78 : 0.72)
         let offsetX: CGFloat = stage.allowsSplit ? -safeLeading : 0
         let offsetY: CGFloat = -safeTop
         let trailingFade: Double = (stage.allowsSplit && isSplit) ? 0.30 : 0
@@ -764,6 +840,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private func selectPage(_ destination: NowPlayingPage) {
+        pendingLyricsRequestTrackID = nil
         guard destination != page,
               destination != .lyrics || lyricsAvailability.canOpenPage else { return }
         finishPageMeasurement()
@@ -810,11 +887,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private var hidesLyricsControls: Bool {
-        page == .lyrics && !showsLyricsControls
+        !isPadStage && page == .lyrics && !showsLyricsControls
     }
 
     private var usesAutoHidingAppleMusicInterface: Bool {
-        page == .lyrics
+        !isPadStage && page == .lyrics
     }
 
     private var padDismissalHandle: some View {
@@ -823,8 +900,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 .fill(.white.opacity(NowPlayingVisualHierarchy.grabberOpacity))
                 .blendMode(.plusLighter)
                 .frame(width: 44, height: 4)
-                .padding(.top, 10)
-                .frame(width: 76, height: NowPlayingDismissalHandleLayout.touchHeight, alignment: .top)
+                .padding(.top, 8)
+                .frame(width: 76, height: 24, alignment: .top)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -1008,13 +1085,15 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
     }
 
-    private func lyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, lyricsFontScale: CGFloat = 1) -> some View {
-        NowPlayingLyricsPage(
+    private func lyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, lyricsFontScale: CGFloat = 1,
+                            allowsAutoHidingControls: Bool = true) -> some View {
+        let interfaceHidden = allowsAutoHidingControls && hidesLyricsControls
+        return NowPlayingLyricsPage(
             song: song, lyrics: lyricsContent.lyrics, errorMessage: lyricsContent.error,
             isActive: lyricsActive,
             isPageVisible: isActive && page == .lyrics,
             presentation: wide ? .landscape : .portrait,
-            isInterfaceHidden: hidesLyricsControls,
+            isInterfaceHidden: interfaceHidden,
             artworkNamespace: pageArtworkNamespace, showsSongHeader: false,
             showsTranslation: true,
             bottomOverlayExtension: bottomExtension,
@@ -1022,7 +1101,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             onRetry: { lyricsModel.retry(trackID: song.id) },
             onInterfaceInteraction: handleLyricsInterfaceInteraction,
             onInterfaceVisibilityChange: { visible in
-                setAppleMusicLyricsControlsVisible(visible)
+                setAppleMusicLyricsControlsVisible(visible, allowsAutoHide: allowsAutoHidingControls)
             },
             onUserInteractionChange: { active in
                 if active { lyricsControlTouchBegan() } else { lyricsControlTouchEnded() }
@@ -1034,17 +1113,20 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
     }
 
-    private func residentAppleMusicLyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, usesVerticalSlide: Bool = true, lyricsFontScale: CGFloat = 1) -> some View {
+    private func residentAppleMusicLyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, usesVerticalSlide: Bool = true, lyricsFontScale: CGFloat = 1,
+                                              allowsAutoHidingControls: Bool = true) -> some View {
         let isVisible = page == .lyrics
+        let interfaceHidden = allowsAutoHidingControls && hidesLyricsControls
         // Include the lyric rows' horizontal drawing area inside the page transition's clip.
         let clipPadding = wide ? NativeLyricsScrollView.horizontalBleed : portraitHorizontalPadding
-        return lyricsPage(for: song, wide: wide, bottomExtension: bottomExtension, lyricsFontScale: lyricsFontScale)
+        return lyricsPage(for: song, wide: wide, bottomExtension: bottomExtension, lyricsFontScale: lyricsFontScale,
+                          allowsAutoHidingControls: allowsAutoHidingControls)
             .id(song.id)
             .padding(.horizontal, clipPadding)
             .modifier(NowPlayingPagePresentation(
                 isVisible: isVisible, page: .lyrics, selectedPage: page, change: pageChange,
                 animates: animatesPageChanges,
-                clipsAboveControls: !isVisible || (!hidesLyricsControls && pageChange != nil),
+                clipsAboveControls: !isVisible || (!interfaceHidden && pageChange != nil),
                 usesVerticalSlide: usesVerticalSlide
             ))
             .padding(.horizontal, -clipPadding)
@@ -1094,8 +1176,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
     }
 
-    private func setAppleMusicLyricsControlsVisible(_ isVisible: Bool) {
-        guard usesAutoHidingAppleMusicInterface else { return }
+    private func setAppleMusicLyricsControlsVisible(_ isVisible: Bool, allowsAutoHide: Bool = true) {
+        guard allowsAutoHide, usesAutoHidingAppleMusicInterface else { return }
         if isVisible {
             registerAppleMusicControlsActivity()
             return

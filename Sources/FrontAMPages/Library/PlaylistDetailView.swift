@@ -269,7 +269,8 @@ public struct PlaylistDetailView: View {
             : nil
         var artistIDs = Set<String>()
         let artists = !hasFeaturedHeader ? [] : tracks.flatMap(\.artistReferences).filter { artistIDs.insert($0.id).inserted }
-        let summaryFooter = summary.map { text in
+        let regularBottomClearance = sizeClass == .regular
+        let summaryFooter: AnyView? = summary.map { text in
             AnyView(VStack(alignment: .leading, spacing: 0) {
                 Text(text)
                     .font(.subheadline)
@@ -277,12 +278,19 @@ public struct PlaylistDetailView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, usesSplitHeader ? 28 : 20)
                     .padding(.top, 14)
-                    .padding(.bottom, artists.isEmpty ? (usesSplitHeader ? 96 : 30) : 20)
+                    .padding(.bottom, artists.isEmpty ? (regularBottomClearance ? 96 : 30) : 20)
                 if !artists.isEmpty {
                     DailyFeaturedArtists(sectionBackground: artistsBackground, artists: artists, owner: playlist.sourceOwnerID, open: openRoute)
                 }
             })
-        }
+        } ?? (regularBottomClearance ? AnyView(Color.clear.frame(height: 96)) : nil)
+        let footerContentID: String? = {
+            let layoutKey = regularBottomClearance ? "regular:\(usesSplitHeader)" : "compact"
+            guard let summary else { return regularBottomClearance ? "spacer|\(layoutKey)" : nil }
+            return !hasFeaturedHeader
+                ? "\(summary)|\(layoutKey)"
+                : "\(summary)|\(layoutKey)|" + artists.map { $0.id + $0.name }.joined(separator: "|")
+        }()
         var list = NativePlaylistTrackList(
             songs: awaitingDetail ? [] : displayed.tracks,
             title: playlist.title,
@@ -310,9 +318,7 @@ public struct PlaylistDetailView: View {
                     )
                 }),
             pendingPlaybackSongID: pendingPlayback?.songID,
-            footerContentID: !hasFeaturedHeader ? summary : summary.map {
-                $0 + "|" + artists.map { $0.id + $0.name }.joined(separator: "|")
-            },
+            footerContentID: footerContentID,
             onPlaySong: { _, index in requestPlayback(at: index, in: playlist, displayed: displayed) },
             onAddMusic: { showsAddMusic = true },
             onReachedEnd: {

@@ -233,17 +233,18 @@ struct NowPlayingPadStage {
     }
 
     var allowsSplit: Bool {
-        size.width >= 860
+        size.width >= 860 && size.width > size.height
     }
 
     func artworkSide(isSplit: Bool) -> CGFloat {
-        if isSplit {
-            return min(size.height * 0.50, size.width * 0.37, 680)
-        }
         if !allowsSplit {
             return min(size.width - max(112, size.width * 0.15), size.height * 0.59, 860)
         }
-        return min(size.height * 0.52, size.width * 0.44, 700)
+        let maxHeightFitted = max(140, size.height - 360 * controlsScale)
+        if isSplit {
+            return min(size.height * 0.50, size.width * 0.37, maxHeightFitted, 680)
+        }
+        return min(size.height * 0.52, size.width * 0.44, maxHeightFitted, 700)
     }
 
     var controlsScale: CGFloat {

@@ -537,6 +537,7 @@ public struct PlaylistsListView: View {
                 allowsDragging: !isDownloadedScope
             )
             .ignoresSafeArea(.container, edges: .vertical)
+            .safeAreaPadding(.bottom, sizeClass == .regular ? 92 : 0)
         case .grid:
             ScrollView {
                 LibraryCollectionGrid(rowSpacing: 21) {

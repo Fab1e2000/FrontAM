@@ -16,6 +16,7 @@ public struct LibraryArtistDetailView: View {
     @Environment(\.openLibraryRoute) private var openRoute
     @Environment(\.artworkLoadAction) private var loadArtwork
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var layout = LibraryLayout.grid
     @State private var sort = Sort.name
     @State private var playTask: Task<Void, Never>?
@@ -75,6 +76,7 @@ public struct LibraryArtistDetailView: View {
             }
         }
         .listStyle(.plain)
+        .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .libraryTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {

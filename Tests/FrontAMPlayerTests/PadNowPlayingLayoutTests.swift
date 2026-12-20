@@ -42,6 +42,40 @@ struct PadNowPlayingLayoutTests {
         }
     }
 
+    @Test("Portrait 13-inch iPad Pro stays single-column instead of splitting")
+    func portrait13InchStaysSingleColumn() {
+        let stage = NowPlayingPadStage(size: CGSize(width: 1024, height: 1366))
+        #expect(stage != nil)
+        if let stage {
+            #expect(!stage.allowsSplit)
+            #expect(stage.controlsScale == 1)
+            #expect(stage.portraitContentWidth <= 1024)
+            #expect(stage.artworkSide(isSplit: false) >= 750)
+            #expect(stage.artworkSide(isSplit: false) <= 860)
+        }
+    }
+
+    @Test("Short landscape and Stage Manager windows bound artwork height to prevent vertical overflow")
+    func shortLandscapeAndStageManagerWindowsFitVertically() {
+        for size in [CGSize(width: 860, height: 580), CGSize(width: 1133, height: 700)] {
+            let stage = NowPlayingPadStage(size: size)
+            #expect(stage != nil)
+            if let stage {
+                #expect(stage.allowsSplit)
+                #expect(stage.artworkSide(isSplit: true) + 360 * stage.controlsScale <= size.height)
+                #expect(stage.artworkSide(isSplit: false) + 360 * stage.controlsScale <= size.height)
+                #expect(stage.splitTotalWidth <= size.width)
+            }
+        }
+
+        let narrowShortStage = NowPlayingPadStage(size: CGSize(width: 760, height: 580))
+        #expect(narrowShortStage != nil)
+        if let narrowShortStage {
+            #expect(!narrowShortStage.allowsSplit)
+            #expect(narrowShortStage.controlsScale == 1)
+        }
+    }
+
     @Test("Ultra-wide Mac full-screen expands split columns and lyrics typography")
     func ultraWideMacFullScreen() {
         let size = CGSize(width: 1920, height: 1200)

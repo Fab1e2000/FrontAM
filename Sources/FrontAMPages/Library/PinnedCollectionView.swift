@@ -70,16 +70,26 @@ public struct PinnedCollectionView: UIViewRepresentable {
         }
 
         static func columns(for width: CGFloat, isRegular: Bool) -> Int {
-            guard isRegular, width >= 480 else { return 3 }
+            guard isRegular else { return 3 }
             let gap = spacing(isRegular: true)
-            return max(3, Int(floor((width + gap) / (regularMaxItemWidth + gap))))
+            return max(3, Int(ceil((width + gap) / (regularMaxItemWidth + gap))))
         }
 
         static func itemWidth(_ width: CGFloat, isRegular: Bool) -> CGFloat {
             let cols = columns(for: width, isRegular: isRegular)
             let gap = spacing(isRegular: isRegular)
             let raw = max(0, (width - gap * CGFloat(cols - 1)) / CGFloat(cols))
-            return isRegular ? min(regularMaxItemWidth, raw) : raw
+            return isRegular ? floor(raw * 2) / 2 : raw
+        }
+
+        static func interitemSpacing(for width: CGFloat, isRegular: Bool) -> CGFloat {
+            let base = spacing(isRegular: isRegular)
+            guard isRegular else { return base }
+            let cols = columns(for: width, isRegular: true)
+            guard cols > 1, width > 0 else { return base }
+            let item = itemWidth(width, isRegular: true)
+            let exact = (width - item * CGFloat(cols)) / CGFloat(cols - 1)
+            return max(base, floor(exact * 100) / 100)
         }
 
         static func itemHeight(width: CGFloat, traits: UITraitCollection, isRegular: Bool) -> CGFloat {
@@ -112,6 +122,7 @@ public struct PinnedCollectionView: UIViewRepresentable {
         private var configuredColorScheme: ColorScheme?
         private var configuredDynamicTypeSize: DynamicTypeSize?
         private var configuredLocale: Locale?
+        private var configuredSizeClass: UserInterfaceSizeClass?
 
         public func attach(to view: UICollectionView, initial: PinnedCollectionView, environment: EnvironmentValues) {
             collectionView = view
@@ -155,18 +166,21 @@ public struct PinnedCollectionView: UIViewRepresentable {
             let appearanceChanged = configuredColorScheme != environment.colorScheme
                 || configuredDynamicTypeSize != environment.dynamicTypeSize || configuredLocale != environment.locale
             let editingChanged = configuredEditing != view.isEditing
+            let sizeClassChanged = configuredSizeClass != environment.horizontalSizeClass
             let existing = Set(previousIdentifiers)
             let changed = identifiers.filter {
                 existing.contains($0) && (previousItems[$0] != updatedItems[$0] || appearanceChanged || editingChanged)
             }
-            guard !hasApplied || previousIdentifiers != identifiers || !changed.isEmpty else { return }
+            guard !hasApplied || previousIdentifiers != identifiers || !changed.isEmpty || sizeClassChanged else { return }
             let needsLayout = previousIdentifiers.count != identifiers.count
                 || configuredDynamicTypeSize != environment.dynamicTypeSize
+                || sizeClassChanged
             configuredEditing = view.isEditing
             itemsByID = updatedItems
             configuredColorScheme = environment.colorScheme
             configuredDynamicTypeSize = environment.dynamicTypeSize
             configuredLocale = environment.locale
+            configuredSizeClass = environment.horizontalSizeClass
             var snapshot = NSDiffableDataSourceSnapshot<Int, String>()
             snapshot.appendSections([0])
             snapshot.appendItems(identifiers)
@@ -324,6 +338,12 @@ public struct PinnedCollectionView: UIViewRepresentable {
             let isRegular = environment.horizontalSizeClass == .regular
             let width = collectionView.bounds.width
             return CGSize(width: Metrics.itemWidth(width, isRegular: isRegular), height: Metrics.itemHeight(width: width, traits: collectionView.traitCollection, isRegular: isRegular))
+        }
+
+        public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,
+                            minimumInteritemSpacingForSectionAt section: Int) -> CGFloat {
+            let isRegular = environment.horizontalSizeClass == .regular
+            return Metrics.interitemSpacing(for: collectionView.bounds.width, isRegular: isRegular)
         }
 
         public func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout,

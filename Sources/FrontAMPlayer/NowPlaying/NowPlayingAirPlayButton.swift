@@ -5,6 +5,7 @@ import CoreBluetooth
 struct ReferenceAirPlayButton: View {
     static let outputLabelHeight: CGFloat = 18
     var opacity: Double = 0.72
+    var outputLabelAlignment: HorizontalAlignment = .center
     var onOutputNameVisibilityChange: ((Bool) -> Void)? = nil
     @State private var route = ReferenceAudioOutputRoute()
     @State private var center: CGPoint?
@@ -20,7 +21,7 @@ struct ReferenceAirPlayButton: View {
         let scheme = center.flatMap { geometry?.scheme(at: $0) } ?? .dark
         let ink: UIColor = scheme == .dark ? .white : .black
         ReferenceAirPlayRoutePicker(tint: ink.withAlphaComponent(route.symbol == nil ? opacity : 0), scheme: scheme)
-            .scaleEffect(1.12)
+            .scaleEffect(1.12 * s)
             .overlay {
                 if let symbol = route.symbol {
                     Image(systemName: symbol)
@@ -32,15 +33,19 @@ struct ReferenceAirPlayButton: View {
                 }
             }
             .blendMode(scheme == .dark ? .plusLighter : .normal)
-            .overlay(alignment: .top) {
+            .overlay(alignment: Alignment(horizontal: outputLabelAlignment, vertical: .top)) {
                 if route.output.isExternal {
                     Text(route.output.name)
                         .font(.system(size: 13 * s, weight: .semibold))
                         .foregroundStyle(Color(uiColor: ink).opacity(opacity))
                         .blendMode(scheme == .dark ? .plusLighter : .normal)
                         .lineLimit(1)
-                        .frame(width: 180 * s, height: Self.outputLabelHeight * s)
-                        .offset(y: 44 * s)
+                        .frame(
+                            width: 180 * s,
+                            height: Self.outputLabelHeight * s,
+                            alignment: Alignment(horizontal: outputLabelAlignment, vertical: .center)
+                        )
+                        .offset(x: outputLabelAlignment == .leading ? 10 * s : 0, y: 44 * s)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }

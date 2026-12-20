@@ -43,6 +43,8 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     @ObservationIgnored private var searchPrompt = ""
     @ObservationIgnored private var searchPage: FrontAMSearchPresentation?
     @ObservationIgnored private var searchResultsScrollViews: [String: ScrollViewReference] = [:]
+    @ObservationIgnored public var locksLargeTitleOnRoot = false
+    @ObservationIgnored private var pendingSearchFocus = false
     @ObservationIgnored var onColorSchemeChange: (FrontAMNavigationChrome) -> Void = { _ in }
     var searchResultsScrollIdentifier: String? { searchPage?.resultsScrollIdentifier }
     var searchResultsScrollView: UIScrollView? {
@@ -62,7 +64,8 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     public func apply() {
         guard let item = controller?.navigationItem else { return }
         if item.title != title { item.title = title }
-        if item.largeTitleDisplayMode != mode { item.largeTitleDisplayMode = mode }
+        let effectiveMode: UINavigationItem.LargeTitleDisplayMode = (isRoot && locksLargeTitleOnRoot) ? .always : mode
+        if item.largeTitleDisplayMode != effectiveMode { item.largeTitleDisplayMode = effectiveMode }
         let minimizesOnScroll = isRoot && UIDevice.current.userInterfaceIdiom != .pad
         item.navigationBarMinimization.minimizationBehavior = minimizesOnScroll ? .onScrollDown : .never
         item.navigationBarMinimization.restorationBehavior = minimizesOnScroll ? .atScrollEdge : .automatic
@@ -143,15 +146,38 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         controller?.navigationItem.preferredSearchBarPlacement = .stacked
         controller?.navigationItem.hidesSearchBarWhenScrolling = false
         if changedScroll { controller?.viewIfLoaded?.setNeedsLayout() }
+        activateSearchPageIfNeeded()
     }
     func registerSearchResultsScrollView(_ scrollView: UIScrollView, identifier: String) {
         guard searchResultsScrollViews[identifier]?.view !== scrollView else { return }
         searchResultsScrollViews[identifier] = ScrollViewReference(scrollView)
         if searchResultsScrollIdentifier == identifier { controller?.viewIfLoaded?.setNeedsLayout() }
     }
+    public func focusSearch() {
+        pendingSearchFocus = true
+        performPendingSearchFocusIfPossible()
+    }
+    private func performPendingSearchFocusIfPossible() {
+        guard pendingSearchFocus, hasAppeared, isActive, let search else { return }
+        pendingSearchFocus = false
+        if !search.isActive {
+            search.isActive = true
+        }
+        DispatchQueue.main.async { [weak search] in
+            search?.searchBar.becomeFirstResponder()
+        }
+    }
     public func activateSearchPageIfNeeded() {
-        guard hasAppeared, searchPage?.isSearching() == true, search?.isActive == false else { return }
-        search?.isActive = true
+        performPendingSearchFocusIfPossible()
+        guard hasAppeared, searchPage?.isSearching() == true, let search else { return }
+        if !search.isActive {
+            search.isActive = true
+            if searchPage?.isSubmitted() == false {
+                DispatchQueue.main.async { [weak search] in
+                    search?.searchBar.becomeFirstResponder()
+                }
+            }
+        }
     }
     public func willPresentSearchController(_ searchController: UISearchController) {
         guard searchController === search else { return }
@@ -192,6 +218,7 @@ extension EnvironmentValues {
 public extension View {
     func libraryNavigationTitle(_ title: String) -> some View { modifier(LibraryTitle(title: title)) }
     func libraryTitleDisplayMode(_ mode: NavigationBarItem.TitleDisplayMode) -> some View { modifier(LibraryTitleMode(mode: mode)) }
+    func libraryRootLargeTitle() -> some View { modifier(LibraryRootLargeTitle()) }
     func libraryHomeNavigation(title: String) -> some View { modifier(LibraryHomeChrome(title: title)) }
     func librarySearchable(text: Binding<String>, prompt: String, enabled: Bool = true, usesStackedPlacement: Bool = false) -> some View {
         modifier(LibrarySearch(query: text, prompt: prompt, enabled: enabled, usesStackedPlacement: usesStackedPlacement))
@@ -279,6 +306,20 @@ private struct LibraryTitleMode: ViewModifier {
                 chrome.apply()
             }.frame(width: 0, height: 0) }
         } else { content.navigationBarTitleDisplayMode(mode) }
+    }
+}
+private struct LibraryRootLargeTitle: ViewModifier {
+    @Environment(\.libraryNavigationChrome) private var chrome
+    @ViewBuilder func body(content: Content) -> some View {
+        if let chrome {
+            content.background { LibraryChromeUpdate {
+                guard chrome.isRoot else { return }
+                if !chrome.locksLargeTitleOnRoot {
+                    chrome.locksLargeTitleOnRoot = true
+                }
+                chrome.apply()
+            }.frame(width: 0, height: 0) }
+        } else { content.navigationBarTitleDisplayMode(.large) }
     }
 }
 private struct LibraryHomeChrome: ViewModifier {

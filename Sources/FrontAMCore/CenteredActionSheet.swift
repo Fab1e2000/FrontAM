@@ -47,10 +47,14 @@ public enum CenteredActionSheet {
     }
 
     private static var topController: UIViewController? {
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            .filter { $0.activationState == .foregroundActive }
-            .compactMap(\.keyWindow)
-        guard windows.count == 1, let root = windows.first?.rootViewController else { return nil }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeScenes = scenes.filter { $0.activationState == .foregroundActive }
+        let orderedScenes = activeScenes.isEmpty ? scenes.filter { $0.activationState == .foregroundInactive } : activeScenes
+        let window = orderedScenes.compactMap(\.keyWindow).first { $0.isKeyWindow && $0.rootViewController != nil }
+            ?? orderedScenes.flatMap(\.windows).first { $0.isKeyWindow && $0.rootViewController != nil }
+            ?? orderedScenes.compactMap(\.keyWindow).first { $0.rootViewController != nil }
+            ?? orderedScenes.flatMap(\.windows).first { !$0.isHidden && $0.rootViewController != nil }
+        guard let root = window?.rootViewController else { return nil }
         return NativePresentation.presenters(for: root.view)?.visible ?? root
     }
 }

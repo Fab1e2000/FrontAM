@@ -63,6 +63,7 @@ public struct ArtistDetailView: View {
     public var retry: ((String) -> Void)?
     @Environment(\.collectionMenuActions) private var actions
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @ScaledMetric(relativeTo: .largeTitle) private var nameSize = 34.0
     @ScaledMetric(relativeTo: .subheadline) private var captionSize = 14.0
     @ScaledMetric(relativeTo: .callout) private var releaseTitleSize = 16.0
@@ -97,7 +98,7 @@ public struct ArtistDetailView: View {
         ScrollView {
             VStack(spacing: 0) {
                 VStack(spacing: 0) {
-                    Color.clear.frame(height: 398)
+                    Color.clear.frame(height: ArtistDetailBackdrop.coverHeight(isRegular: sizeClass == .regular) - 2)
                     Text(detail.name).font(.system(size: nameSize, weight: .bold))
                         .multilineTextAlignment(.center).padding(.horizontal, 20).padding(.top, -43)
                     HStack(spacing: 24) {
@@ -192,7 +193,7 @@ public struct ArtistDetailView: View {
                             .contentMargins(.horizontal, 20).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
                     }.padding(.top, 24)
                 }
-            }.padding(.bottom, 24).background {
+            }.padding(.bottom, sizeClass == .regular ? 96 : 24).background {
                 let artwork = detail.artwork
                 ArtistDetailBackdrop(artwork: artwork, theme: background.color) { color in
                     guard detail.artwork == artwork else { return }
@@ -209,6 +210,9 @@ public struct ArtistDetailView: View {
                 if let url = detail.shareURL {
                     Button { shareSource.share(url, colorScheme: barScheme) } label: {
                         Image(systemName: "square.and.arrow.up").foregroundStyle(barInk)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                                shareSource.buttonFrame = $0
+                            }
                     }
                     .accessibilityLabel(pageText("共享"))
                 }
@@ -379,6 +383,7 @@ public struct ArtistSectionView: View {
                     }
                     .listSectionSeparator(.hidden, edges: .top)
                 }.listStyle(.plain)
+                    .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
             case .similar:
                 List(detail.similar) { artist in
                     LibraryRouteLink(value: .artist(artist.id), preview: artistPreview(artist)) {
@@ -389,8 +394,17 @@ public struct ArtistSectionView: View {
                         }.padding(.vertical, 8)
                     }.listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
                 }.listStyle(.plain)
+                    .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
             case .albums, .singles:
-                ScrollView { LazyVGrid(columns: columns, alignment: .leading, spacing: 20) { ForEach(section == .albums ? detail.albums : detail.singles) { item in CollectionCardLink(item: item) { AlbumCard(item: item) } } }.padding(.horizontal, 20) }
+                ScrollView {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: 20) {
+                        ForEach(section == .albums ? detail.albums : detail.singles) { item in
+                            CollectionCardLink(item: item) { AlbumCard(item: item) }
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                }
+                .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
             }
         }.libraryNavigationTitle(section.title).libraryTitleDisplayMode(.inline).onAppear { chrome?.setColorScheme(nil) }
     }
@@ -453,14 +467,22 @@ private struct ArtistSongRow: View {
 @MainActor
 private final class ArtistShareSource {
     weak var view: UIView?
+    var buttonFrame: CGRect = .zero
 
     func share(_ url: URL, colorScheme: ColorScheme) {
         guard let view, let (owner, presenter) = NativePresentation.presenters(for: view),
               owner === presenter else { return }
         let activity = UIActivityViewController(activityItems: [url], applicationActivities: nil)
         activity.overrideUserInterfaceStyle = UIUserInterfaceStyle(colorScheme)
-        activity.popoverPresentationController?.sourceView = view
-        activity.popoverPresentationController?.sourceRect = view.bounds
+        if let popover = activity.popoverPresentationController {
+            popover.sourceView = view
+            if !buttonFrame.isEmpty, let window = view.window {
+                popover.sourceRect = view.convert(buttonFrame, from: window).insetBy(dx: -6, dy: -6)
+            } else {
+                popover.sourceRect = CGRect(x: max(0, view.bounds.maxX - 88), y: view.safeAreaInsets.top,
+                                            width: 44, height: 44)
+            }
+        }
         presenter.present(activity, animated: true)
     }
 }
