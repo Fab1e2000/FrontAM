@@ -531,16 +531,20 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
     }
 
     var body: some View {
-        let previous = player.previousInOrder
-        let next = player.nextInOrder
+        let displayedSong = player.presentedTrack ?? song
+        let displayedQueueIndex = player.presentedQueueIndex
+        let previous = player.presentedPreviousInOrder
+        let next = player.presentedNextInOrder
         let distance = max(pageDistance ?? (activeWidth + Self.spacing), 1)
         let pinnedArtist = controller.isArtistPinned(
             at: CGFloat(controller.offsetSign),
-            song: song,
+            song: displayedSong,
             previous: previous,
             next: next
         )
+
         let slots = visibleSlots(
+            currentSong: displayedSong,
             distance: distance,
             previous: previous,
             next: next
@@ -581,7 +585,7 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
                             translation: translation,
                             velocity: velocity,
                             distance: distance,
-                            song: song,
+                            song: displayedSong,
                             previous: previous,
                             next: next,
                             reduceMotion: accessibilityReduceMotion,
@@ -599,8 +603,8 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
                 transaction.disablesAnimations = true
                 withTransaction(transaction) { measuredWidth = width }
             }
-            .onChange(of: "\(player.currentQueueIndex):\(song.id)", initial: true) { _, _ in
-                controller.syncTrack(song: song, queueIndex: player.currentQueueIndex)
+            .onChange(of: "\(displayedQueueIndex):\(displayedSong.id)", initial: true) { _, _ in
+                controller.syncTrack(song: displayedSong, queueIndex: displayedQueueIndex)
             }
             .onDisappear {
                 controller.cancelMotion()
@@ -696,6 +700,7 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
     }
 
     private func visibleSlots(
+        currentSong: PlayerTrack,
         distance: CGFloat,
         previous: PlayerAdjacentTrack?,
         next: PlayerAdjacentTrack?
@@ -719,9 +724,9 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
         }
 
         result.append(Slot(
-            id: "\(currentStep):\(song.id)",
+            id: "\(currentStep):\(currentSong.id)",
             step: currentStep,
-            track: song,
+            track: currentSong,
             baseOffset: 0,
             isCurrent: true,
             keepMarqueeActive: true

@@ -34,10 +34,9 @@ struct NowPlayingPortraitArtwork: View {
     var body: some View {
         Group {
             if clipsToQueueEdges {
-                NowPlayingQueueArtworkSurface(artwork: image, mix: player.visualHandoff)
+                NowPlayingQueueArtworkSurface(artwork: image)
             } else {
-                image.modifier(HandoffCover(handoff: player.visualHandoff, currentURL: artworkTrack.coverURL,
-                                            decodeSize: decodeSize, cornerRadius: cornerRadius, fillsFrame: fillsFrame))
+                image
             }
         }
         .modifier(ImmersiveBottomFadeMask(strength: bottomFadeStrength, enabled: appliesBottomFadeMask))

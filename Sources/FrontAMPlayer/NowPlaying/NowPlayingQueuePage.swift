@@ -339,7 +339,6 @@ struct NowPlayingQueueRow: View {
 
 struct NowPlayingQueueArtworkSurface: UIViewRepresentable {
     let artwork: ArtworkImage
-    var mix: PlayerVisualHandoff? = nil
     @Environment(PlayerServices.self) private var services: PlayerServices?
 
     func makeUIView(context: Context) -> Surface {
@@ -351,7 +350,7 @@ struct NowPlayingQueueArtworkSurface: UIViewRepresentable {
     }
 
     private var configuration: some UIContentConfiguration {
-        UIHostingConfiguration { artwork.modifier(HandoffCover(handoff: mix, currentURL: artwork.url, decodeSize: artwork.decodeSize)).environment(services) }
+        UIHostingConfiguration { artwork.environment(services) }
             .margins(.all, 0)
             .minSize(width: 0, height: 0)
     }

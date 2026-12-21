@@ -98,7 +98,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     private var lyricsLoadKey: NowPlayingLyricsModel.LoadKey? {
         guard isActive,
               scenePhase != .background || (page == .lyrics && player.isPlaying),
-              let trackID = player.currentTrack?.id else { return nil }
+              let trackID = player.presentedTrack?.id else { return nil }
         return .init(trackID: trackID, library: ObjectIdentifier(library), libraryRevision: library.contentRevision,
                      refreshRevision: lyricsModel.revision)
     }
@@ -215,7 +215,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                             showsLyricsControls = true
                         }
                     }
-                    pendingLyricsRequestTrackID = player.currentTrack?.id
+                    pendingLyricsRequestTrackID = player.presentedTrack?.id
                 }
             } else if isActive {
                 selectPage(request.page)
@@ -232,7 +232,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 showsLyricsControls = true
             }
         }
-        .onChange(of: player.currentTrack?.id) { _, _ in
+        .onChange(of: player.presentedTrack?.id) { _, _ in
             lyricsControlTouchCount = 0
             pendingLyricsRequestTrackID = nil
         }
@@ -244,7 +244,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .onChange(of: lyricsAvailability, initial: true) { _, availability in
             if availability != .loading,
                let pendingTrackID = pendingLyricsRequestTrackID,
-               pendingTrackID == player.currentTrack?.id {
+               pendingTrackID == player.presentedTrack?.id {
                 pendingLyricsRequestTrackID = nil
                 if availability.canOpenPage {
                     if isActive {
@@ -389,7 +389,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                     NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 20, fontSize: 15)
                                 }
 
-                                NowPlayingSongActions(track: song, onImportLyrics: importLyricsAction(for: song))
+                                NowPlayingSongActions(track: player.presentedTrack ?? song, onImportLyrics: importLyricsAction(for: player.presentedTrack ?? song))
                                     .fixedSize()
                                     .padding(.trailing, -13)
                             }
@@ -413,7 +413,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                     } artist: { track, interactive in
                                         NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 22, fontSize: 17)
                                     }
-                                    NowPlayingSongActions(track: song, onImportLyrics: importLyricsAction(for: song))
+                                    NowPlayingSongActions(track: player.presentedTrack ?? song, onImportLyrics: importLyricsAction(for: player.presentedTrack ?? song))
                                         .fixedSize()
                                         .padding(.trailing, -13)
                                 }
@@ -532,7 +532,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                                        fontSize: (17 * scale).rounded(),
                                                        fontSizeIsScaled: scale > 1.01)
                             }
-                            NowPlayingSongActions(track: song, onImportLyrics: importLyricsAction(for: song))
+                            NowPlayingSongActions(track: player.presentedTrack ?? song, onImportLyrics: importLyricsAction(for: player.presentedTrack ?? song))
                                 .fixedSize()
                                 .padding(.trailing, -13 * scale)
                         }
@@ -771,7 +771,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 } artist: { track, interactive in
                                     NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 21, fontSize: 17)
                                 }
-                                NowPlayingSongActions(track: song, onImportLyrics: importLyricsAction(for: song))
+                                NowPlayingSongActions(track: player.presentedTrack ?? song, onImportLyrics: importLyricsAction(for: player.presentedTrack ?? song))
                             }
                             .position(x: midX, y: page == .queue ? queueTitleY : height * (page == .artwork ? 0.245 : 0.185))
                             .opacity(page == .queue ? titleOpacity : 1)
@@ -848,7 +848,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private var lyricsAvailability: NowPlayingLyricsModel.Availability {
-        lyricsModel.availability(for: player.currentTrack?.id)
+        lyricsModel.availability(for: player.presentedTrack?.id)
     }
 
     private var lyricsContent: NowPlayingLyricsContent {
@@ -1104,9 +1104,10 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 
     private func lyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, lyricsFontScale: CGFloat = 1,
                             allowsAutoHidingControls: Bool = true) -> some View {
+        let displayedSong = player.presentedTrack ?? song
         let interfaceHidden = allowsAutoHidingControls && hidesLyricsControls
         return NowPlayingLyricsPage(
-            song: song, lyrics: lyricsContent.lyrics, errorMessage: lyricsContent.error,
+            song: displayedSong, lyrics: lyricsContent.lyrics, errorMessage: lyricsContent.error,
             isActive: lyricsActive,
             isPageVisible: isActive && page == .lyrics,
             presentation: wide ? .landscape : .portrait,
@@ -1115,7 +1116,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             showsTranslation: true,
             bottomOverlayExtension: bottomExtension,
             fontScale: lyricsFontScale,
-            onRetry: { lyricsModel.retry(trackID: song.id) },
+            onRetry: { lyricsModel.retry(trackID: displayedSong.id) },
             onInterfaceInteraction: handleLyricsInterfaceInteraction,
             onInterfaceVisibilityChange: { visible in
                 setAppleMusicLyricsControlsVisible(visible, allowsAutoHide: allowsAutoHidingControls)
@@ -1124,7 +1125,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 if active { lyricsControlTouchBegan() } else { lyricsControlTouchEnded() }
             }
         )
-        .environment(player.presentedProgressMatchesCurrentTrack ? progressInteraction : nil)
         .accessibilityAction(named: lyricsInterfaceAccessibilityActionName) {
             handleLyricsInterfaceInteraction()
         }
@@ -1132,13 +1132,14 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 
     private func residentAppleMusicLyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, usesVerticalSlide: Bool = true, lyricsFontScale: CGFloat = 1,
                                               allowsAutoHidingControls: Bool = true) -> some View {
+        let displayedSong = player.presentedTrack ?? song
         let isVisible = page == .lyrics
         let interfaceHidden = allowsAutoHidingControls && hidesLyricsControls
         // Include the lyric rows' horizontal drawing area inside the page transition's clip.
         let clipPadding = wide ? NativeLyricsScrollView.horizontalBleed : portraitHorizontalPadding
-        return lyricsPage(for: song, wide: wide, bottomExtension: bottomExtension, lyricsFontScale: lyricsFontScale,
+        return lyricsPage(for: displayedSong, wide: wide, bottomExtension: bottomExtension, lyricsFontScale: lyricsFontScale,
                           allowsAutoHidingControls: allowsAutoHidingControls)
-            .id(song.id)
+            .id(displayedSong.id)
             .padding(.horizontal, clipPadding)
             .modifier(NowPlayingPagePresentation(
                 isVisible: isVisible, page: .lyrics, selectedPage: page, change: pageChange,
@@ -1395,7 +1396,6 @@ private struct PlaybackLinkedBackdrop: View {
         NowPlayingArtworkBackdrop(
             artworkURL: artwork?.coverURL,
             trackID: artwork?.id,
-            handoff: player.visualHandoff,
             nextArtworkURL: player.nextInOrder?.track.coverURL,
             isPlaying: player.isPlaying,
             onFrameChange: onFrameChange,

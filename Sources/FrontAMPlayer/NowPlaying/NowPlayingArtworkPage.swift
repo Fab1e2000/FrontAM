@@ -67,7 +67,6 @@ struct NowPlayingArtworkPage: View {
                     if showsArtwork {
                         ArtworkImage(url: artworkTrack.coverURL, contentID: artworkTrack.id,
                                      artworkLoadID: artworkTrack.artworkLoadID, cornerRadius: 12)
-                            .modifier(HandoffCover(handoff: player.visualHandoff, currentURL: artworkTrack.coverURL, decodeSize: nil))
                         .frame(
                             width: displayedArtworkSize,
                             height: displayedArtworkSize
@@ -177,7 +176,7 @@ struct NowPlayingArtworkPage: View {
                 .frame(width: slotWidth, height: slotHeight)
                 .position(x: slotLeft + slotWidth / 2, y: slotCenterY)
 
-                NowPlayingSongActions(track: song, onImportLyrics: onImportLyrics)
+                NowPlayingSongActions(track: artworkTrack, onImportLyrics: onImportLyrics)
                     .fixedSize()
                     .frame(width: 92.25, height: 44, alignment: .trailing)
                     .contentShape(.rect)

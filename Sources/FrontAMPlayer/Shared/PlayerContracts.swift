@@ -51,9 +51,11 @@ public struct PlayerQueueVersion: Equatable, Sendable {
     public let index: Int
     public let repeatMode: PlayerRepeatMode
     public var queueContinues: Bool
-    public init(revision: UInt64, index: Int, repeatMode: PlayerRepeatMode, queueContinues: Bool = false) {
+    public var excludedIndex: Int?
+    public init(revision: UInt64, index: Int, repeatMode: PlayerRepeatMode,
+                queueContinues: Bool = false, excludedIndex: Int? = nil) {
         self.revision = revision; self.index = index; self.repeatMode = repeatMode
-        self.queueContinues = queueContinues
+        self.queueContinues = queueContinues; self.excludedIndex = excludedIndex
     }
 }
 
@@ -319,7 +321,26 @@ public extension PlayerPlaybackSource {
         "\(currentTrack?.id ?? ""):\(currentQueueIndex):\(playbackGeneration)"
     }
     var visualHandoff: PlayerVisualHandoff? { source.visualHandoff }
-    var presentedArtworkTrack: PlayerTrack? { visualHandoff?.destination?.track ?? currentTrack }
+    public var presentedTrack: PlayerTrack? { visualHandoff?.destination?.track ?? currentTrack }
+    var presentedQueueIndex: Int { visualHandoff?.destination?.queueIndex ?? currentQueueIndex }
+    var presentedArtworkTrack: PlayerTrack? { presentedTrack }
+    var presentedPreviousInOrder: PlayerAdjacentTrack? {
+        guard visualHandoff?.destination != nil else { return previousInOrder }
+        guard let currentTrack else { return nil }
+        return PlayerAdjacentTrack(index: currentQueueIndex, track: currentTrack)
+    }
+    var presentedNextInOrder: PlayerAdjacentTrack? {
+        guard let destination = visualHandoff?.destination else { return nextInOrder }
+        let nextIndex = destination.queueIndex + 1
+        if tracks.indices.contains(nextIndex) {
+            return PlayerAdjacentTrack(index: nextIndex, track: tracks[nextIndex])
+        }
+        if repeatMode == .all, (!canAutomaticallyContinue || !isAutomaticContinuationEnabled),
+           tracks.indices.contains(0), destination.queueIndex != 0 {
+            return PlayerAdjacentTrack(index: 0, track: tracks[0])
+        }
+        return nil
+    }
     var presentedProgressTimeline: PlayerTimelineAnchor { visualHandoff?.destination?.timeline ?? timelineAnchor }
     var presentedProgressTrackKey: String {
         guard let destination = visualHandoff?.destination else { return currentTrackTransitionKey }

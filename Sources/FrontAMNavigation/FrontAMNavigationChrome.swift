@@ -41,6 +41,8 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     @ObservationIgnored private var search: UISearchController?
     @ObservationIgnored private var query: Binding<String>?
     @ObservationIgnored private var searchPrompt = ""
+    @ObservationIgnored private var searchUsesStackedPlacement = false
+    @ObservationIgnored private var searchOwner: UUID?
     @ObservationIgnored private var searchPage: FrontAMSearchPresentation?
     @ObservationIgnored private var searchResultsScrollViews: [String: ScrollViewReference] = [:]
     @ObservationIgnored public var locksLargeTitleOnRoot = false
@@ -97,16 +99,37 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         guard self.controller !== controller else { return }
         self.controller = controller
         apply()
-        setSearch(query, prompt: searchPrompt)
+        setSearch(query, prompt: searchPrompt, usesStackedPlacement: searchUsesStackedPlacement)
     }
     public func setSearch(_ binding: Binding<String>?, prompt: String, usesStackedPlacement: Bool = false) {
+        setSearch(binding, prompt: prompt, usesStackedPlacement: usesStackedPlacement, owner: nil)
+    }
+    func claimSearchOwner(_ owner: UUID) {
+        searchOwner = owner
+    }
+    func releaseSearch(owner: UUID) {
+        guard searchOwner == owner else { return }
+        searchOwner = nil
+        setSearch(nil, prompt: "", owner: nil)
+    }
+    func setSearch(_ binding: Binding<String>?, prompt: String, usesStackedPlacement: Bool = false, owner: UUID?) {
+        if let owner {
+            if let currentOwner = searchOwner, currentOwner != owner {
+                return
+            }
+            searchOwner = owner
+        }
         query = binding
         searchPrompt = prompt
+        searchUsesStackedPlacement = usesStackedPlacement
         guard let controller else { return }
         guard let binding else {
-            search?.isActive = false
-            controller.navigationItem.searchController = nil
-            search = nil
+            if let search, search.isActive {
+                search.isActive = false
+            }
+            if controller.navigationItem.searchController != nil {
+                controller.navigationItem.searchController = nil
+            }
             return
         }
         if search == nil {
@@ -120,12 +143,18 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
             controller.navigationItem.hidesSearchBarWhenScrolling = true
             controller.definesPresentationContext = true
         }
-        if usesStackedPlacement { controller.navigationItem.preferredSearchBarPlacement = .stacked }
-        search?.searchBar.placeholder = prompt
+        if usesStackedPlacement, controller.navigationItem.preferredSearchBarPlacement != .stacked {
+            controller.navigationItem.preferredSearchBarPlacement = .stacked
+        }
+        if search?.searchBar.placeholder != prompt {
+            search?.searchBar.placeholder = prompt
+        }
         if let bar = search?.searchBar, bar.searchTextField.markedTextRange == nil,
            bar.text != binding.wrappedValue { bar.text = binding.wrappedValue }
     }
     public func updateSearchResults(for searchController: UISearchController) {
+        guard searchController === search,
+              controller?.navigationItem.searchController === searchController else { return }
         guard searchController.searchBar.searchTextField.markedTextRange == nil else { return }
         let text = searchController.searchBar.text ?? ""
         if let searchPage {
@@ -133,7 +162,7 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
             if searchPage.query.wrappedValue != text { searchPage.query.wrappedValue = text }
             return
         }
-        if query?.wrappedValue != text { query?.wrappedValue = text }
+        if let query, query.wrappedValue != text { query.wrappedValue = text }
     }
 
     public func setSearchPage(_ presentation: FrontAMSearchPresentation) {
@@ -143,8 +172,12 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         guard let search else { return }
         search.delegate = self
         search.searchBar.delegate = self
-        controller?.navigationItem.preferredSearchBarPlacement = .stacked
-        controller?.navigationItem.hidesSearchBarWhenScrolling = false
+        if controller?.navigationItem.preferredSearchBarPlacement != .stacked {
+            controller?.navigationItem.preferredSearchBarPlacement = .stacked
+        }
+        if controller?.navigationItem.hidesSearchBarWhenScrolling != false {
+            controller?.navigationItem.hidesSearchBarWhenScrolling = false
+        }
         if changedScroll { controller?.viewIfLoaded?.setNeedsLayout() }
         activateSearchPageIfNeeded()
     }
@@ -158,7 +191,8 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         performPendingSearchFocusIfPossible()
     }
     private func performPendingSearchFocusIfPossible() {
-        guard pendingSearchFocus, hasAppeared, isActive, let search else { return }
+        guard pendingSearchFocus, hasAppeared, isActive, let search,
+              controller?.navigationItem.searchController === search else { return }
         pendingSearchFocus = false
         if !search.isActive {
             search.isActive = true
@@ -169,7 +203,8 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     }
     public func activateSearchPageIfNeeded() {
         performPendingSearchFocusIfPossible()
-        guard hasAppeared, searchPage?.isSearching() == true, let search else { return }
+        guard hasAppeared, searchPage?.isSearching() == true, let search,
+              controller?.navigationItem.searchController === search else { return }
         if !search.isActive {
             search.isActive = true
             if searchPage?.isSubmitted() == false {
@@ -341,6 +376,43 @@ private struct LibraryHomeChrome: ViewModifier {
         }
     }
 }
+private struct LibrarySearchChromeUpdate: UIViewRepresentable {
+    let chrome: FrontAMNavigationChrome
+    let query: Binding<String>?
+    let prompt: String
+    let usesStackedPlacement: Bool
+
+    final class Coordinator {
+        let owner = UUID()
+        weak var chrome: FrontAMNavigationChrome?
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        context.coordinator.chrome = chrome
+        chrome.claimSearchOwner(context.coordinator.owner)
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        let coordinator = context.coordinator
+        if coordinator.chrome !== chrome {
+            coordinator.chrome?.releaseSearch(owner: coordinator.owner)
+            coordinator.chrome = chrome
+            chrome.claimSearchOwner(coordinator.owner)
+        }
+        chrome.setSearch(query, prompt: prompt, usesStackedPlacement: usesStackedPlacement, owner: coordinator.owner)
+    }
+
+    static func dismantleUIView(_ uiView: UIView, coordinator: Coordinator) {
+        coordinator.chrome?.releaseSearch(owner: coordinator.owner)
+        coordinator.chrome = nil
+    }
+}
+
 private struct LibrarySearch: ViewModifier {
     @Binding var query: String
     let prompt: String
@@ -350,8 +422,13 @@ private struct LibrarySearch: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if let chrome {
             content.background {
-                LibraryChromeUpdate { chrome.setSearch(enabled ? $query : nil, prompt: prompt, usesStackedPlacement: usesStackedPlacement) }
-                    .frame(width: 0, height: 0)
+                LibrarySearchChromeUpdate(
+                    chrome: chrome,
+                    query: enabled ? $query : nil,
+                    prompt: prompt,
+                    usesStackedPlacement: usesStackedPlacement
+                )
+                .frame(width: 0, height: 0)
             }
         } else if enabled { content.searchable(text: $query, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text(prompt)) }
         else { content }

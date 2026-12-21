@@ -30,6 +30,32 @@ final class HandoffTimingTests: XCTestCase {
         XCTAssertEqual(visibleFraction(at: 101.05), 17.05 / 80, accuracy: 0.0001)
     }
 
+    @MainActor func testPresentedTrackAndNeighborsAdvanceWithAutoMixDestination() {
+        let source = AutoMixGenerationPlaybackSource()
+        source.tracks.append(.init(id: "track-c", title: "C", artists: "Artist", albumTitle: "Album", coverURL: nil, duration: 200))
+        let state = PlayerState(source: source)
+        XCTAssertEqual(state.presentedTrack?.id, "track-a")
+        XCTAssertEqual(state.presentedQueueIndex, 0)
+
+        source.visualHandoff = PlayerVisualHandoff(
+            outgoingTrack: source.tracks[0],
+            startedAt: 100,
+            outgoingFraction: 0.9,
+            destination: .init(
+                track: source.tracks[1],
+                queueIndex: 1,
+                playbackGeneration: 2,
+                timeline: .init(baseElapsed: 4, hostTimestamp: 100, rate: 1, duration: 180)
+            )
+        )
+        XCTAssertEqual(state.presentedTrack?.id, "track-b")
+        XCTAssertEqual(state.presentedQueueIndex, 1)
+        XCTAssertEqual(state.presentedPreviousInOrder?.index, 0)
+        XCTAssertEqual(state.presentedPreviousInOrder?.track.id, "track-a")
+        XCTAssertEqual(state.presentedNextInOrder?.index, 2)
+        XCTAssertEqual(state.presentedNextInOrder?.track.id, "track-c")
+    }
+
     @MainActor func testOptimisticAutoMixGenerationPreservesLyricsScrubbingForMatchingTrack() {
         let source = AutoMixGenerationPlaybackSource()
         let state = PlayerState(source: source)
@@ -71,6 +97,38 @@ final class HandoffTimingTests: XCTestCase {
         XCTAssertTrue(repeatOneToken.shouldResetInteraction(transitioningTo: differentTrackToken))
     }
 
+    @MainActor func testLyricsTimelineFollowsPresentedAutoMixDestinationAndSeeksPresentedTrack() {
+        let source = AutoMixGenerationPlaybackSource()
+        source.progress = 115
+        let state = PlayerState(source: source)
+        let incomingTime = 14.0
+        source.visualHandoff = PlayerVisualHandoff(
+            outgoingTrack: source.tracks[0],
+            startedAt: 100,
+            outgoingFraction: 0.95,
+            destination: .init(
+                track: source.tracks[1],
+                queueIndex: 1,
+                playbackGeneration: 2,
+                timeline: .init(baseElapsed: incomingTime, hostTimestamp: 100, rate: 0, duration: 180)
+            )
+        )
+
+        let lyrics = PlayerLyrics(lines: [
+            .init(id: 1, time: 0, text: "Intro"),
+            .init(id: 2, time: 12, text: "Verse"),
+            .init(id: 3, time: 100, text: "Outro"),
+        ])
+        XCTAssertEqual(
+            LyricLineObserver.resolveLine(lyrics: lyrics, anchor: state.presentedProgressTimeline, progressInteraction: nil),
+            2
+        )
+
+        state.seekPresentedProgress(to: 25)
+        XCTAssertEqual(source.lastPresentedSeek, 25)
+        XCTAssertNil(source.lastSeek)
+    }
+
     private func makeHandoff(outgoingFraction: Double) -> PlayerVisualHandoff {
         PlayerVisualHandoff(outgoingTrack: .init(id: "outgoing", title: "Outgoing", artists: "",
                                                 albumTitle: "", coverURL: nil, duration: 120),
@@ -106,8 +164,12 @@ final class HandoffTimingTests: XCTestCase {
     var upcomingQueueVersion: PlayerQueueVersion { .init(revision: 0, index: currentQueueIndex, repeatMode: repeatMode) }
     var upcomingQueueEntries: [PlayerQueueEntry] { [] }
 
+    var lastSeek: Double?
+    var lastPresentedSeek: Double?
+
     func togglePlayback() {}
-    func seek(to value: Double) {}
+    func seek(to value: Double) { lastSeek = value }
+    func seekPresentedProgress(to value: Double) { lastPresentedSeek = value }
     func next() {}
     func previous() {}
     func skip(toQueueIndex index: Int) {}

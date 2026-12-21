@@ -57,7 +57,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     @State private var pageRequest: NowPlayingPageRequest?
     @State private var nextPageRequestID = 0
 
-    private var displayedTrack: PlayerTrack? { isSuppressed ? nil : player.currentTrack }
+    private var displayedTrack: PlayerTrack? { isSuppressed ? nil : player.presentedTrack }
     private var isBarActive: Bool { displayedTrack != nil && !isPresented && scenePhase == .active }
     private var isPadRegular: Bool {
         horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
@@ -380,7 +380,7 @@ private struct PlayerPopupArtworkPrefetcher: View {
     }
 
     private var artworkLoadIDs: [String] {
-        let current = [player.currentTrack?.artworkLoadID].compactMap { $0 }
+        let current = [player.presentedTrack?.artworkLoadID, player.currentTrack?.artworkLoadID].compactMap { $0 }
         guard scenePhase == .active, isPresented || player.isPlaying else { return current }
         return current + [player.previousInOrder?.track.artworkLoadID, player.nextInOrder?.track.artworkLoadID].compactMap { $0 }
     }
@@ -441,7 +441,7 @@ private struct MiniPlayerTitle: View {
 
     var body: some View {
         let compact = !isPadBar && placement == .inline
-        let activeTrack = player.currentTrack ?? fallbackTrack
+        let activeTrack = player.presentedTrack ?? fallbackTrack
         let height = compact ? compactHeight : (isPadBar ? padHeight : regularHeight)
         ReferenceMiniPlayerTitlePager(height: height, song: activeTrack) { song, marqueeActive in
             NowPlayingMarqueeText(text: song.title, isActive: isActive && marqueeActive && !compact)

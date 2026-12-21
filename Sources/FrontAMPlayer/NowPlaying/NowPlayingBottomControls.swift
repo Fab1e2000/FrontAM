@@ -11,6 +11,9 @@ struct NowPlayingBottomControls: View {
 
     @Environment(\.nowPlayingLayout) private var layout
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+    @Environment(PlayerState.self) private var player
+
+    private var displayedSong: PlayerTrack { player.presentedTrack ?? song }
 
     let song: PlayerTrack
     let page: NowPlayingPage
@@ -45,7 +48,7 @@ struct NowPlayingBottomControls: View {
                     } artist: { track, interactive in
                         NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 22, fontSize: 17)
                     }
-                    NowPlayingSongActions(track: song, onImportLyrics: onImportLyrics)
+                    NowPlayingSongActions(track: displayedSong, onImportLyrics: onImportLyrics)
                         .fixedSize()
                 }
             }

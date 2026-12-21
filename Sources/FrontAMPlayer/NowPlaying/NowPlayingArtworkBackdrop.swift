@@ -5,7 +5,6 @@ import UIKit
 struct NowPlayingArtworkBackdrop: View {
     let artworkURL: URL?
     var trackID: String? = nil
-    let handoff: PlayerVisualHandoff?
     let nextArtworkURL: URL?
     var isPlaying: Bool = true
     var ignoresSafeArea = true
@@ -24,7 +23,6 @@ struct NowPlayingArtworkBackdrop: View {
     init(
         artworkURL: URL?,
         trackID: String? = nil,
-        handoff: PlayerVisualHandoff? = nil,
         nextArtworkURL: URL? = nil,
         isPlaying: Bool = true,
         ignoresSafeArea: Bool = true,
@@ -33,7 +31,6 @@ struct NowPlayingArtworkBackdrop: View {
     ) {
         self.artworkURL = artworkURL
         self.trackID = trackID
-        self.handoff = handoff
         self.nextArtworkURL = nextArtworkURL
         self.isPlaying = isPlaying
         _renderedTrackID = State(initialValue: trackID)
@@ -65,7 +62,7 @@ struct NowPlayingArtworkBackdrop: View {
     private var displayedPalette: NowPlayingBackdropPalette? {
         if renderedTrackID != trackID {
             let cached = artworkURL.flatMap { NowPlayingBackdropCache.shared.cached(for: $0) }
-            if cached != nil || artworkURL == nil || handoff != nil { return cached }
+            if cached != nil || artworkURL == nil { return cached }
         }
         return palette
     }
@@ -81,17 +78,8 @@ struct NowPlayingArtworkBackdrop: View {
                     mesh(for: displayedPalette)
                         .transition(.opacity)
                 }
-                if let handoff, handoff.outgoingTrack.coverURL != artworkURL {
-                    HandoffOutgoingLayer(handoff: handoff) {
-                        if let outgoingPalette = handoff.outgoingTrack.coverURL.flatMap({ NowPlayingBackdropCache.shared.cached(for: $0) }) {
-                            mesh(for: outgoingPalette)
-                        } else {
-                            Color.black
-                        }
-                    }
-                }
             }
-            .animation(crossfadesTracks && hasDisplayedPalette && handoff == nil ? .easeInOut(duration: 0.6) : nil,
+            .animation(crossfadesTracks && hasDisplayedPalette ? .easeInOut(duration: 0.6) : nil,
                        value: displayedPalette)
             .frame(width: proxy.size.width, height: proxy.size.height)
             .clipped()

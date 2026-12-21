@@ -137,7 +137,7 @@ struct NowPlayingLyricsPage: View {
             } else if let lyrics {
                 if lyrics.isTimed {
                     let _ = lastActiveLineID
-                    let liveAnchor = isActive ? player.timelineAnchor : .zero
+                    let liveAnchor = isActive ? player.presentedProgressTimeline : .zero
                     let resolvedActiveID = isActive
                         ? LyricLineObserver.resolveLine(
                             lyrics: lyrics,
@@ -151,7 +151,7 @@ struct NowPlayingLyricsPage: View {
                         isActive: isActive,
                         isPageVisible: isPageVisible,
                         isInterfaceHidden: Binding(get: { isInterfaceHidden }, set: { onInterfaceVisibilityChange?(!$0) }),
-                        onSeek: { player.seek(to: $0) },
+                        onSeek: { player.seekPresentedProgress(to: $0) },
                         topOverlayHeight: sharedSongHeaderInset - lyricsContentSpacing,
                         fontScale: fontScale,
                         showsTranslation: showsTranslation,
@@ -375,7 +375,7 @@ struct LyricLineObserver: View {
     }
 
     var body: some View {
-        let anchor = isActive && lyrics?.isTimed == true ? player.timelineAnchor : .zero
+        let anchor = isActive && lyrics?.isTimed == true ? player.presentedProgressTimeline : .zero
         let animatesLive = anchor.rate > 0 && !scrubbing
 
         Group {

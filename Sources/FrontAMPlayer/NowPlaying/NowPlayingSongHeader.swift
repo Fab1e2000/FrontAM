@@ -59,6 +59,10 @@ struct NowPlayingSongHeader: View {
     var onArtworkTap: (() -> Void)? = nil
     var onImportLyrics: (() -> Void)? = nil
 
+    @Environment(PlayerState.self) private var player
+
+    private var displayedSong: PlayerTrack { player.presentedTrack ?? song }
+
     init(
         song: PlayerTrack,
         artworkNamespace: Namespace.ID,
@@ -101,7 +105,7 @@ struct NowPlayingSongHeader: View {
             .frame(maxWidth: .infinity, alignment: .leading)
 
             NowPlayingSongActions(
-                track: song, onImportLyrics: onImportLyrics
+                track: displayedSong, onImportLyrics: onImportLyrics
             )
             .offset(x: usesReferenceLayout ? 6 : 0)
         }
