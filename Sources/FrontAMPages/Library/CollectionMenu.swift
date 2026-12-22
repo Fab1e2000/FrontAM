@@ -493,6 +493,8 @@ public struct SongMenuActions {
     public var notify: (LibraryToast) -> Void = { _ in }
     public var defersQueueNotice = false
     public var isAsynchronousFavorite: (LibrarySongItem) -> Bool = { $0.hasCatalogActions }
+    public var playSimilar: ((LibrarySongItem) -> Void)? = nil
+    public var supportsSimilarSongs: (LibrarySongItem) -> Bool = { $0.hasCatalogActions }
 
     @MainActor public func albumTrackSections(for song: LibrarySongItem, isDownloaded: Bool,
                                        download: @escaping () -> Void, removeDownload: @escaping () -> Void,
@@ -550,8 +552,11 @@ public struct SongMenuActions {
                 CenteredActionSheet.confirmRemoveFromPlaylist(colorScheme: colorScheme, from: source(), removeFromPlaylist)
             })
         }
-        var groups: LibraryMenuSections = [quick, additions,
-            libraryQueueMenuItems(playbackSource: playbackSource(), playNext: { playNext(song) }, playLater: { playLater(song) }, notify: defersQueueNotice ? { _ in } : notify)]
+        var queue = libraryQueueMenuItems(playbackSource: playbackSource(), playNext: { playNext(song) }, playLater: { playLater(song) }, notify: defersQueueNotice ? { _ in } : notify)
+        if let playSimilar, supportsSimilarSongs(song) {
+            queue.append(LibraryMenuItem(title: pageText("播放相似歌曲"), systemImage: "dot.radiowaves.left.and.right") { playSimilar(song) })
+        }
+        var groups: LibraryMenuSections = [quick, additions, queue]
         if let downloads, downloads.canRemove(song) {
             groups.append([LibraryMenuItem(title: pageText("移除下载"), systemImage: "xmark.circle") { downloads.requestRemoval([song]) }])
         }
@@ -606,7 +611,9 @@ public struct SongMenuActions {
                 openArtist: @escaping (LibrarySongItem, @escaping (LibraryRoute) -> Void) -> Void = { _, _ in },
                 notify: @escaping (LibraryToast) -> Void = { _ in },
                 defersQueueNotice: Bool = false,
-                isAsynchronousFavorite: @escaping (LibrarySongItem) -> Bool = { $0.hasCatalogActions }) {
+                isAsynchronousFavorite: @escaping (LibrarySongItem) -> Bool = { $0.hasCatalogActions },
+                playSimilar: ((LibrarySongItem) -> Void)? = nil,
+                supportsSimilarSongs: @escaping (LibrarySongItem) -> Bool = { $0.hasCatalogActions }) {
         self.downloads = downloads
         self.play = play
         self.playNext = playNext
@@ -623,6 +630,8 @@ public struct SongMenuActions {
         self.notify = notify
         self.defersQueueNotice = defersQueueNotice
         self.isAsynchronousFavorite = isAsynchronousFavorite
+        self.playSimilar = playSimilar
+        self.supportsSimilarSongs = supportsSimilarSongs
     }
 
 }

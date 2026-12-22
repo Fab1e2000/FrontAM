@@ -87,6 +87,8 @@ struct ReferenceSongMenuContents: View {
     private let notifyAction: (PlayerNotice) -> Void
     private let audioQualityLookup: ((String) -> PlayerAudioQuality?)?
     private let audioQualitySettingsAction: (() -> Void)?
+    public var playSimilar: ((PlayerTrack) -> Void)? = nil
+    public var canPlaySimilar: (PlayerTrack) -> Bool = { _ in false }
     public init(isFavorite: @escaping (String) -> Bool, toggleFavorite: @escaping (String) -> Void,
          addToPlaylist: @escaping (String) -> Void, openAlbum: @escaping (String) -> Void,
          openArtist: @escaping (String) -> Void, artistNames: ((String) -> [String])? = nil,
@@ -96,7 +98,9 @@ struct ReferenceSongMenuContents: View {
          notify: @escaping (PlayerNotice) -> Void = { _ in },
          completesFavoriteSynchronously: ((String) -> Bool)? = nil,
          audioQuality: ((String) -> PlayerAudioQuality?)? = nil,
-         openAudioQualitySettings: (() -> Void)? = nil) {
+         openAudioQualitySettings: (() -> Void)? = nil,
+         playSimilar: ((PlayerTrack) -> Void)? = nil,
+         canPlaySimilar: @escaping (PlayerTrack) -> Bool = { _ in false }) {
         artistLookup = artistNames; namedArtistAction = openNamedArtist
         favoriteLookup = isFavorite; favoriteAction = toggleFavorite; favoriteCompletesSynchronously = completesFavoriteSynchronously
         playlistAction = addToPlaylist; albumAction = openAlbum; artistAction = openArtist
@@ -105,6 +109,8 @@ struct ReferenceSongMenuContents: View {
         notifyAction = notify
         audioQualityLookup = audioQuality
         audioQualitySettingsAction = openAudioQualitySettings
+        self.playSimilar = playSimilar
+        self.canPlaySimilar = canPlaySimilar
     }
     public func isFavorite(_ track: PlayerTrack) -> Bool { favoriteLookup(track.id) }
     public func addToPlaylist(_ track: PlayerTrack) { playlistAction(track.id) }
@@ -215,15 +221,20 @@ struct SongMenuHost<Content: View>: View {
         }
         primary.append(.init(id: "favorite", title: liked ? "取消喜欢" : "喜欢", systemImage: "star.fill") { actions.toggleFavorite(track) })
         primary.append(.init(id: "playlist", title: "加入", systemImage: "text.badge.plus") { actions.addToPlaylist(track) })
-        let secondary: [SongRowAction] = [
+        var secondary: [SongRowAction] = [
             .init(id: "playNext", title: "下一首播放", systemImage: "text.line.first.and.arrowtriangle.forward") {
                 enqueue(next: true)
             },
             .init(id: "playLast", title: "最后播放", systemImage: "text.line.last.and.arrowtriangle.forward") {
                 enqueue(next: false)
             },
-            .init(id: "album", title: "查看专辑", systemImage: "music.note.square.stack") { actions.openAlbum(track) }
         ]
+        if let playSimilar = actions.playSimilar, actions.canPlaySimilar(track) {
+            secondary.append(.init(id: "playSimilar", title: "播放相似歌曲", systemImage: "dot.radiowaves.left.and.right") {
+                playSimilar(track)
+            })
+        }
+        secondary.append(.init(id: "album", title: "查看专辑", systemImage: "music.note.square.stack") { actions.openAlbum(track) })
         let artists = actions.artistNames(for: track).enumerated().map { index, name in
             SongRowAction(id: "artist/\(index)", title: name, systemImage: "music.microphone") { actions.openArtist(name, track: track) }
         }

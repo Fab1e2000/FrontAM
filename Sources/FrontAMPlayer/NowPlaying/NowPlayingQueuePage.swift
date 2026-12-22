@@ -109,7 +109,7 @@ struct NowPlayingQueueModeControls: View {
                 systemImage: "circle.lefthalf.filled.righthalf.striped.horizontal",
                 isSelected: player.isCrossfadeEnabled,
                 isEnabled: true,
-                accessibilityLabel: "三秒交叉淡化",
+                accessibilityLabel: "AutoMix 智能衔接",
                 action: player.toggleCrossfade
             )
 
@@ -203,7 +203,7 @@ struct NowPlayingPadQueueModeControls: View {
                 systemImage: "circle.lefthalf.filled.righthalf.striped.horizontal",
                 isSelected: player.isCrossfadeEnabled,
                 isEnabled: true,
-                accessibilityLabel: "三秒交叉淡化",
+                accessibilityLabel: "AutoMix 智能衔接",
                 action: player.toggleCrossfade
             )
         }
