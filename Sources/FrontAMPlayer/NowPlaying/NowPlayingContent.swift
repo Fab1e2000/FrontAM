@@ -117,6 +117,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 ?? ReferenceNowPlayingLayout(contentSize: portraitSize)
             ZStack {
                 PlaybackLinkedBackdrop(
+                    isTransitioning: pageChange != nil,
                     onFrameChange: { geometryState.backdropFrame = $0 }
                 )
                 if let song = player.currentTrack {
@@ -1389,6 +1390,7 @@ final class QueueHeaderOffset {
 private struct PlaybackLinkedBackdrop: View {
     @Environment(NowPlayingGeometry.self) private var geometry
     @Environment(PlayerState.self) private var player
+    var isTransitioning = false
     let onFrameChange: (CGRect) -> Void
 
     var body: some View {
@@ -1397,7 +1399,7 @@ private struct PlaybackLinkedBackdrop: View {
             artworkURL: artwork?.coverURL,
             trackID: artwork?.id,
             nextArtworkURL: player.nextInOrder?.track.coverURL,
-            isPlaying: player.isPlaying,
+            isPlaying: player.isPlaying && !isTransitioning,
             onFrameChange: onFrameChange,
             onPaletteChange: { geometry.palette = $0 }
         )

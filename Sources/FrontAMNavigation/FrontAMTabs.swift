@@ -1,3 +1,4 @@
+import FrontAMCore
 import SwiftUI
 import UIKit
 
@@ -74,7 +75,9 @@ extension EnvironmentValues {
     @Entry public var frontAMSidebarVisible: Bool = false
 }
 
-public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
+public struct FrontAMTabs<Tab: Hashable>: View {
+    @Environment(\.songPlaybackIndicatorsActive) private var songPlaybackIndicatorsActive
+    @Environment(\.scenePhase) private var scenePhase
     @Binding private var selection: Tab
     private let colorScheme: ColorScheme?
     private let orderStore: FrontAMTabStorage?
@@ -115,9 +118,53 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         idiom == .pad ? .never : .onScrollDown
     }
 
-    public func makeUIViewController(context: Context) -> UITabBarController {
+    public var body: some View {
+        FrontAMTabsRepresentable(
+            selection: $selection,
+            colorScheme: colorScheme,
+            orderStore: orderStore,
+            customizationIdentifier: customizationIdentifier,
+            order: order,
+            sidebarGroups: sidebarGroups,
+            retainsHiddenTab: retainsHiddenTab,
+            sidebarBottomView: sidebarBottomView,
+            onSidebarVisibilityChange: onSidebarVisibilityChange,
+            items: items,
+            songPlaybackIndicatorsActive: songPlaybackIndicatorsActive,
+            scenePhase: scenePhase
+        )
+    }
+}
+
+private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresentable {
+    @Binding var selection: Tab
+    let colorScheme: ColorScheme?
+    let orderStore: FrontAMTabStorage?
+    let customizationIdentifier: String?
+    let order: () -> [Tab]
+    let sidebarGroups: () -> [FrontAMTabGroup<Tab>]
+    let retainsHiddenTab: (Tab) -> Bool
+    let sidebarBottomView: ((EnvironmentValues) -> AnyView)?
+    let onSidebarVisibilityChange: ((Bool) -> Void)?
+    let items: (EnvironmentValues) -> [FrontAMTabItem<Tab>]
+    let songPlaybackIndicatorsActive: Bool
+    let scenePhase: ScenePhase
+
+    func makeCoordinator() -> FrontAMTabs<Tab>.Coordinator {
+        FrontAMTabs<Tab>.Coordinator(selection: $selection, order: order, sidebarGroups: sidebarGroups,
+                                     onSidebarVisibilityChange: onSidebarVisibilityChange)
+    }
+
+    static func preferredTabBarMinimizeBehavior(for idiom: UIUserInterfaceIdiom) -> UITabBarController.MinimizeBehavior {
+        FrontAMTabs<Tab>.preferredTabBarMinimizeBehavior(for: idiom)
+    }
+
+    func makeUIViewController(context: Context) -> UITabBarController {
+        var environment = context.environment
+        environment.songPlaybackIndicatorsActive = songPlaybackIndicatorsActive
+        environment.scenePhase = scenePhase
         let coordinator = context.coordinator
-        coordinator.updateItems(items(context.environment), retaining: retainsHiddenTab)
+        coordinator.updateItems(items(environment), retaining: retainsHiddenTab)
         let controller = UITabBarController()
         controller.delegate = coordinator
         controller.mode = .tabSidebar
@@ -127,7 +174,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             controller.customizationIdentifier = customizationIdentifier
         }
         if UIDevice.current.userInterfaceIdiom == .pad, let sidebarBottomView {
-            coordinator.installSidebarBottomView(sidebarBottomView(context.environment), in: controller)
+            coordinator.installSidebarBottomView(sidebarBottomView(environment), in: controller)
         }
         coordinator.controller = controller
         coordinator.observeOrder(in: orderStore?.defaults)
@@ -138,8 +185,8 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
                 let resolved = coordinator.buildControllerTabs(order: order, groups: groups)
                 controller.setTabs(resolved, animated: false)
                 coordinator.appliedOrder = order
-                coordinator.appliedGroups = Coordinator.groupSignature(groups)
-                let allTabs = Coordinator.flattenLeafTabs(controller.tabs)
+                coordinator.appliedGroups = FrontAMTabs<Tab>.Coordinator.groupSignature(groups)
+                let allTabs = FrontAMTabs<Tab>.Coordinator.flattenLeafTabs(controller.tabs)
                 if let target = coordinator.builtTabs[selection],
                    allTabs.contains(where: { $0 === target && !$0.isHidden }) {
                     controller.selectedTab = target
@@ -175,16 +222,19 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         return controller
     }
 
-    public func updateUIViewController(_ controller: UITabBarController, context: Context) {
+    func updateUIViewController(_ controller: UITabBarController, context: Context) {
+        var environment = context.environment
+        environment.songPlaybackIndicatorsActive = songPlaybackIndicatorsActive
+        environment.scenePhase = scenePhase
         let coordinator = context.coordinator
         coordinator.selection = $selection
         coordinator.order = order
         coordinator.sidebarGroups = sidebarGroups
         coordinator.onSidebarVisibilityChange = onSidebarVisibilityChange
         if UIDevice.current.userInterfaceIdiom == .pad, let sidebarBottomView {
-            coordinator.installSidebarBottomView(sidebarBottomView(context.environment), in: controller)
+            coordinator.installSidebarBottomView(sidebarBottomView(environment), in: controller)
         }
-        coordinator.updateItems(items(context.environment), retaining: retainsHiddenTab)
+        coordinator.updateItems(items(environment), retaining: retainsHiddenTab)
         coordinator.observeOrder(in: orderStore?.defaults)
         let desired = order()
         let desiredGroups = sidebarGroups()
@@ -195,7 +245,7 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
         coordinator.reportSidebarVisibility(of: controller)
     }
 
-    private func updateAppearance(of controller: UITabBarController, coordinator: Coordinator) {
+    private func updateAppearance(of controller: UITabBarController, coordinator: FrontAMTabs<Tab>.Coordinator) {
         coordinator.updateNavigationAppearance(systemStyle: controller.traitCollection.userInterfaceStyle)
         Self.updatePageInheritance(in: controller)
         let style = colorScheme.map { UIUserInterfaceStyle($0) } ?? controller.traitCollection.userInterfaceStyle
@@ -237,7 +287,9 @@ public struct FrontAMTabs<Tab: Hashable>: UIViewControllerRepresentable {
             }
         }
     }
+}
 
+extension FrontAMTabs {
     @MainActor public final class Coordinator: NSObject, UITabBarControllerDelegate, UITabBarController.Sidebar.Delegate {
         struct GroupSignature: Equatable {
             let identifier: String

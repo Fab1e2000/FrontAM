@@ -12,8 +12,19 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         case header, banner, sectionHeading(String), song(PlaylistTrackPosition), addMusic, footer
     }
 
+    private struct AppliedEnvironment {
+        var scenePhase: ScenePhase
+        var songPlaybackIndicatorsActive: Bool
+        var dynamicTypeSize: DynamicTypeSize
+        var accessibilityReduceMotion: Bool
+        var immersiveCollectionDetailEnabled: Bool
+        weak var songRowPlayback: (any FrontAMTrackPlayback)?
+        weak var libraryDownloads: AnyObject?
+    }
+
     private var model: NativePlaylistTrackList?
     private var environment = EnvironmentValues()
+    private var appliedEnvironment: AppliedEnvironment?
     private var rowPositions: [PlaylistTrackPosition] = []
     private var indexByID: [PlaylistTrackPosition: Int] = [:]
     private final class TrackDataSource: UICollectionViewDiffableDataSource<Section, Item> {
@@ -230,7 +241,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             .environment(\.collectionMenuActions, environment.collectionMenuActions)
             .environment(\.libraryDownloads, environment.libraryDownloads)
             .environment(\.songRowPlayback, environment.songRowPlayback)
-            .environment(\.songPlaybackIndicatorsActive, model?.rowStyle == .trackNumber ? environment.songPlaybackIndicatorsActive : true)
+            .environment(\.songPlaybackIndicatorsActive, environment.songPlaybackIndicatorsActive)
             .environment(\.collectionPagePalette, environment.collectionPagePalette)
             .environment(\.playlistScrollDistance, model?.scrollDistance)
             .environment(\.immersiveCollectionDetailEnabled, environment.immersiveCollectionDetailEnabled)
@@ -263,13 +274,17 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let songsChanged = self.model?.songs != model.songs || self.model?.rowPositions != model.rowPositions
         let backgroundChanged = previousColor != model.pageColor
         let schemeChanged = previousScheme != model.scheme
-        let playbackVisualsChanged = self.environment.scenePhase != environment.scenePhase
-            || self.environment.songPlaybackIndicatorsActive != environment.songPlaybackIndicatorsActive
-        let environmentChanged = self.environment.dynamicTypeSize != environment.dynamicTypeSize
-            || self.environment.songRowPlayback !== environment.songRowPlayback
-            || self.environment.libraryDownloads !== environment.libraryDownloads
-            || self.environment.accessibilityReduceMotion != environment.accessibilityReduceMotion
-            || self.environment.immersiveCollectionDetailEnabled != environment.immersiveCollectionDetailEnabled
+        let playbackVisualsChanged = appliedEnvironment.map {
+            $0.scenePhase != environment.scenePhase
+                || $0.songPlaybackIndicatorsActive != environment.songPlaybackIndicatorsActive
+        } ?? true
+        let environmentChanged = appliedEnvironment.map {
+            $0.dynamicTypeSize != environment.dynamicTypeSize
+                || $0.songRowPlayback !== environment.songRowPlayback
+                || $0.libraryDownloads !== environment.libraryDownloads
+                || $0.accessibilityReduceMotion != environment.accessibilityReduceMotion
+                || $0.immersiveCollectionDetailEnabled != environment.immersiveCollectionDetailEnabled
+        } ?? true
 
         if let color = model.footerContinuationColor {
             if footerContinuation.superview == nil {
@@ -286,6 +301,15 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let inkChanged = (self.model?.usesDetailInk ?? false) != model.usesDetailInk
         self.model = model
         self.environment = environment
+        self.appliedEnvironment = AppliedEnvironment(
+            scenePhase: environment.scenePhase,
+            songPlaybackIndicatorsActive: environment.songPlaybackIndicatorsActive,
+            dynamicTypeSize: environment.dynamicTypeSize,
+            accessibilityReduceMotion: environment.accessibilityReduceMotion,
+            immersiveCollectionDetailEnabled: environment.immersiveCollectionDetailEnabled,
+            songRowPlayback: environment.songRowPlayback,
+            libraryDownloads: environment.libraryDownloads
+        )
 
         let positions = songsChanged ? (model.rowPositions ?? PlaylistTrackPosition.positions(for: model.songs)) : rowPositions
         let positionsChanged = rowPositions != positions

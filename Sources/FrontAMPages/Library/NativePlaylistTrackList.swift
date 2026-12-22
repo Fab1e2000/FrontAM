@@ -209,7 +209,9 @@ public struct NativeTrackSection: Equatable {
     }
 }
 
-public struct NativePlaylistTrackList: UIViewControllerRepresentable {
+public struct NativePlaylistTrackList: View {
+    @Environment(\.songPlaybackIndicatorsActive) private var songPlaybackIndicatorsActive
+    @Environment(\.scenePhase) private var scenePhase
     public let songs: [LibrarySongItem]
     public let title: String
     public let header: AnyView?
@@ -239,12 +241,12 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
     public var onAddMusic: (() -> Void)? = nil
     public var onReachedEnd: (() -> Void)? = nil
 
-    public func makeUIViewController(context: Context) -> PlaylistTracksController {
-        PlaylistTracksController()
-    }
-
-    public func updateUIViewController(_ controller: PlaylistTracksController, context: Context) {
-        controller.update(self, environment: context.environment)
+    public var body: some View {
+        NativePlaylistTrackListRepresentable(
+            model: self,
+            songPlaybackIndicatorsActive: songPlaybackIndicatorsActive,
+            scenePhase: scenePhase
+        )
     }
 
     public init(songs: [LibrarySongItem],
@@ -289,5 +291,22 @@ public struct NativePlaylistTrackList: UIViewControllerRepresentable {
         self.onPlaySong = onPlaySong
         self.onAddMusic = onAddMusic
         self.onReachedEnd = onReachedEnd
+    }
+}
+
+private struct NativePlaylistTrackListRepresentable: UIViewControllerRepresentable {
+    let model: NativePlaylistTrackList
+    let songPlaybackIndicatorsActive: Bool
+    let scenePhase: ScenePhase
+
+    func makeUIViewController(context: Context) -> PlaylistTracksController {
+        PlaylistTracksController()
+    }
+
+    func updateUIViewController(_ controller: PlaylistTracksController, context: Context) {
+        var environment = context.environment
+        environment.songPlaybackIndicatorsActive = songPlaybackIndicatorsActive
+        environment.scenePhase = scenePhase
+        controller.update(model, environment: environment)
     }
 }

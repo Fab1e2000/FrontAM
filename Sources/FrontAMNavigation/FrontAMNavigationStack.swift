@@ -1,4 +1,5 @@
 import FrontAMCore
+import FrontAMCore
 import SwiftUI
 import UIKit
 
@@ -219,6 +220,8 @@ public final class FrontAMNavigationPage<Route: Hashable>: UIHostingController<A
 }
 
 public struct FrontAMNavigationContainer<Route: Hashable, Preview, Root: View>: View {
+    @Environment(\.songPlaybackIndicatorsActive) private var songPlaybackIndicatorsActive
+    @Environment(\.scenePhase) private var scenePhase
     let navigation: FrontAMNavigationStack<Route, Preview>
     let root: Root
     let destination: (Route) -> AnyView
@@ -233,9 +236,15 @@ public struct FrontAMNavigationContainer<Route: Hashable, Preview, Root: View>: 
     }
 
     public var body: some View {
-        FrontAMNavigationControllerHost(navigation: navigation, root: root,
-            destination: destination, initialPath: initialPath)
-            .ignoresSafeArea()
+        FrontAMNavigationControllerHost(
+            navigation: navigation,
+            root: root,
+            destination: destination,
+            initialPath: initialPath,
+            songPlaybackIndicatorsActive: songPlaybackIndicatorsActive,
+            scenePhase: scenePhase
+        )
+        .ignoresSafeArea()
     }
 }
 
@@ -244,12 +253,20 @@ private struct FrontAMNavigationControllerHost<Route: Hashable, Preview, Root: V
     let root: Root
     let destination: (Route) -> AnyView
     var initialPath: [Route] = []
+    let songPlaybackIndicatorsActive: Bool
+    let scenePhase: ScenePhase
 
     func makeUIViewController(context: Context) -> UINavigationController {
-        navigation.configure(environment: context.environment, destination: destination)
+        var environment = context.environment
+        environment.songPlaybackIndicatorsActive = songPlaybackIndicatorsActive
+        environment.scenePhase = scenePhase
+        navigation.configure(environment: environment, destination: destination)
         return navigation.makeNavigationController(root: AnyView(root), initialPath: initialPath)
     }
     func updateUIViewController(_ controller: UINavigationController, context: Context) {
-        navigation.configure(environment: context.environment, destination: destination)
+        var environment = context.environment
+        environment.songPlaybackIndicatorsActive = songPlaybackIndicatorsActive
+        environment.scenePhase = scenePhase
+        navigation.configure(environment: environment, destination: destination)
     }
 }

@@ -382,6 +382,68 @@ final class PlaylistTrackObservationTests: XCTestCase {
         XCTAssertTrue(environment.songRowPlayback?.isPlaying == true)
     }
 
+    @MainActor func testPlaylistDetailStopsSpectrumDisplayLinkWhenIndicatorsBecomeInactiveThroughSwiftUIEnvironment() async throws {
+        let library = SummaryPlaylistSource()
+        let playback = PlayingTrack(songID: library.tracks.first?.id)
+        func makeRoot(active: Bool) -> AnyView {
+            AnyView(
+                PlaylistDetailView(
+                    playlistID: library.item.id,
+                    library: library,
+                    songs: library.tracks,
+                    loadsOnlineDetailOnAppearance: false
+                )
+                .environment(\.songRowPlayback, playback)
+                .environment(\.scenePhase, .active)
+                .environment(\.songPlaybackIndicatorsActive, active)
+            )
+        }
+        let host = UIHostingController(rootView: makeRoot(active: true))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 393, height: 1_000)) as! UIWindow
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func findSpectrum(in view: UIView) -> SpectrumBarsView? {
+            if let s = view as? SpectrumBarsView, s.hasActiveDisplayLink { return s }
+            for sub in view.subviews {
+                if let found = findSpectrum(in: sub) { return found }
+            }
+            return nil
+        }
+
+        let deadline = ContinuousClock.now + .seconds(2)
+        var activeSpectrum: SpectrumBarsView?
+        while activeSpectrum == nil && ContinuousClock.now < deadline {
+            window.layoutIfNeeded()
+            host.view.layoutIfNeeded()
+            activeSpectrum = findSpectrum(in: host.view)
+            if activeSpectrum == nil { try await Task.sleep(for: .milliseconds(15)) }
+        }
+        let spectrum = try XCTUnwrap(activeSpectrum, "Expected active SpectrumBarsView while playing")
+        XCTAssertTrue(spectrum.hasActiveDisplayLink)
+
+        // Flip only the SwiftUI environment flag (same as PlayerPopup opening full-screen player).
+        host.rootView = makeRoot(active: false)
+        let stopDeadline = ContinuousClock.now + .seconds(2)
+        while spectrum.hasActiveDisplayLink && ContinuousClock.now < stopDeadline {
+            window.layoutIfNeeded()
+            host.view.layoutIfNeeded()
+            if spectrum.hasActiveDisplayLink { try await Task.sleep(for: .milliseconds(15)) }
+        }
+        XCTAssertFalse(spectrum.hasActiveDisplayLink, "Spectrum displayLink must stop when songPlaybackIndicatorsActive becomes false")
+
+        // Flip back to true (closing full-screen player) and confirm it resumes cleanly.
+        host.rootView = makeRoot(active: true)
+        let resumeDeadline = ContinuousClock.now + .seconds(2)
+        while !spectrum.hasActiveDisplayLink && ContinuousClock.now < resumeDeadline {
+            window.layoutIfNeeded()
+            host.view.layoutIfNeeded()
+            if !spectrum.hasActiveDisplayLink { try await Task.sleep(for: .milliseconds(15)) }
+        }
+        XCTAssertTrue(spectrum.hasActiveDisplayLink, "Spectrum displayLink must resume when songPlaybackIndicatorsActive becomes true")
+    }
+
     @MainActor func testPlaylistDetailUpdatesOnlyFooterWhenSummaryChanges() async throws {
         let library = SummaryPlaylistSource()
         let host = UIHostingController(rootView: PlaylistDetailView(
@@ -592,11 +654,15 @@ final class PlaylistTrackObservationTests: XCTestCase {
 }
 
 @MainActor private final class PlayingTrack: FrontAMTrackPlayback {
-    let currentSongID: String? = "current"
+    let currentSongID: String?
     let isPlaying = true
     let isLoading = false
     let playbackSourceTitle: String? = nil
     let playbackSpectrum: (any FrontAMSpectrumSource)? = nil
+
+    init(songID: String? = "current") {
+        self.currentSongID = songID
+    }
 
     func spectrumLevels() -> [Float] { [] }
 }
