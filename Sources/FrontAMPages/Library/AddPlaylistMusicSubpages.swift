@@ -428,6 +428,7 @@ public struct PickerArtistCatalogView: View {
     }
 
     private func load() async {
+        guard !Task.isCancelled else { return }
         guard let loader = source.loadArtistDetail else {
             errorMessage = pageText("当前无法加载在线艺人目录")
             return
@@ -436,16 +437,23 @@ public struct PickerArtistCatalogView: View {
         errorMessage = nil
         do {
             if let loaded = try await loader(artistID) {
+                guard !Task.isCancelled else { return }
                 session.storeCatalogArtist(loaded, for: artistID)
                 detail = loaded
             } else {
+                guard !Task.isCancelled else { return }
                 errorMessage = pageText("未找到艺人信息")
             }
+            isLoading = false
         } catch is CancellationError {
+            return
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
+            isLoading = false
         }
-        isLoading = false
     }
 
     private func catalogContent(_ detail: ArtistDetail) -> some View {
@@ -685,18 +693,25 @@ public struct PickerAlbumDetailView: View {
             session.storeAlbumSongs(immediate, for: album.id)
             return
         }
+        guard !Task.isCancelled else { return }
         guard let loader = source.loadAlbumSongs else { return }
         isLoading = true
         errorMessage = nil
         do {
             let loaded = try await loader(album.id)
+            guard !Task.isCancelled else { return }
             tracks = loaded
             session.storeAlbumSongs(loaded, for: album.id)
+            isLoading = false
         } catch is CancellationError {
+            return
+        } catch let urlError as URLError where urlError.code == .cancelled {
+            return
         } catch {
+            guard !Task.isCancelled else { return }
             errorMessage = error.localizedDescription
+            isLoading = false
         }
-        isLoading = false
     }
 }
 
@@ -738,9 +753,9 @@ public struct PickerPlaylistDetailView: View {
                     if let completeTracks {
                         guard loadingAllTracks == nil else { return }
                         loadingAllTracks = Task {
-                            defer { loadingAllTracks = nil }
                             let complete = await completeTracks()
                             guard !Task.isCancelled else { return }
+                            loadingAllTracks = nil
                             if let complete { onToggleAll(complete) }
                             else { failure.message = pageText("无法载入完整歌单") }
                         }
