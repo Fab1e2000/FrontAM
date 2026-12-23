@@ -35,4 +35,21 @@ final class HomeQuickActionBackdropTests: XCTestCase {
         XCTAssertEqual(bottom[1], 0.14 / 0.7152, accuracy: 0.015)
         XCTAssertEqual(bottom[2], 0, accuracy: 0.01)
     }
+
+    func testHomeRibbonPaletteMatchesAllCuratedFamiliesAndMonochrome() {
+        XCTAssertEqual(HomeRibbonPalette.match(red: 1.0, green: 0.30, blue: 0.55), .sakuraPink)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.90, green: 0.14, blue: 0.22), .crimsonRose)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.95, green: 0.38, blue: 0.14), .coralOrange)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.88, green: 0.62, blue: 0.12), .amberGold)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.12, green: 0.68, blue: 0.40), .forestGreen)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.08, green: 0.65, blue: 0.68), .lakeTeal)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.15, green: 0.55, blue: 0.96), .skyBlue)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.15, green: 0.26, blue: 0.82), .deepIndigo)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.50, green: 0.28, blue: 0.98), .irisPurple)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.78, green: 0.20, blue: 0.72), .plumMagenta)
+        // Grayscale / black / white covers map to neutral graphiteSilver
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.95, green: 0.95, blue: 0.95), .graphiteSilver)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.50, green: 0.50, blue: 0.52), .graphiteSilver)
+        XCTAssertEqual(HomeRibbonPalette.match(red: 0.05, green: 0.06, blue: 0.07), .graphiteSilver)
+    }
 }

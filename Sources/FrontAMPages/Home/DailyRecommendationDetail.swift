@@ -11,6 +11,7 @@ public struct FeaturedPlaylistDetailStyle {
     public let usesRelativeUpdateDate: Bool
     public let allowsCollectAndDownload: Bool
     public let featuredRibbonAction: HomeQuickAction?
+    public let featuredRibbonPalette: HomeRibbonPalette?
     public let headerAccessory: AnyView?
 
     public init(
@@ -23,6 +24,7 @@ public struct FeaturedPlaylistDetailStyle {
         usesRelativeUpdateDate: Bool = true,
         allowsCollectAndDownload: Bool = true,
         featuredRibbonAction: HomeQuickAction? = nil,
+        featuredRibbonPalette: HomeRibbonPalette? = nil,
         headerAccessory: AnyView? = nil
     ) {
         self.byline = byline
@@ -34,6 +36,7 @@ public struct FeaturedPlaylistDetailStyle {
         self.usesRelativeUpdateDate = usesRelativeUpdateDate
         self.allowsCollectAndDownload = allowsCollectAndDownload
         self.featuredRibbonAction = featuredRibbonAction
+        self.featuredRibbonPalette = featuredRibbonPalette
         self.headerAccessory = headerAccessory
     }
 }
@@ -43,6 +46,9 @@ extension EnvironmentValues {
 
     /// Personalized signature shared by the featured playlist pages.
     @Entry public var dailyRecommendationByline: String? = nil
+
+    /// Matched fluid-mesh color palette for the daily recommendation detail page.
+    @Entry public var dailyRecommendationPalette: HomeRibbonPalette? = nil
 
     /// Custom full-bleed editorial style for specialized playlists such as radar mixes.
     @Entry public var featuredPlaylistDetailStyle: FeaturedPlaylistDetailStyle? = nil
@@ -114,13 +120,14 @@ struct FeaturedSquareHeroArtwork: View {
 
 struct FeaturedPlaylistArtwork: View {
     let action: HomeQuickAction
+    var palette: HomeRibbonPalette? = nil
     let backdrop: AlbumArtworkBackdrop
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.playlistScrollDistance) private var scroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        LibraryArtworkSurface(content: FeaturedRibbonLayer(action: action, backdrop: backdrop, scroll: scroll, active: scenePhase != .background,
+        LibraryArtworkSurface(content: FeaturedRibbonLayer(action: action, palette: palette, backdrop: backdrop, scroll: scroll, active: scenePhase != .background,
                                                        reduceMotion: reduceMotion),
                               cornerRadius: 0, isZoomAlignmentTarget: true,
                               hostedBackgroundColor: backdrop.uiColor)
@@ -130,6 +137,7 @@ struct FeaturedPlaylistArtwork: View {
 
 private struct FeaturedRibbonLayer: View {
     let action: HomeQuickAction
+    let palette: HomeRibbonPalette?
     let backdrop: AlbumArtworkBackdrop
     let scroll: PlaylistScrollDistance?
     let active: Bool
@@ -137,7 +145,7 @@ private struct FeaturedRibbonLayer: View {
 
     var body: some View {
         let metrics = ImmersiveHeaderScrollMetrics(scrollDistance: scroll?.distance ?? 0, reduceMotion: reduceMotion)
-        HomeRibbonBackdrop(action: action, isActive: active && metrics.opacity > 0)
+        HomeRibbonBackdrop(action: action, palette: palette, isActive: active && metrics.opacity > 0)
             .offset(y: metrics.parallaxOffset)
             .blur(radius: metrics.blurRadius)
             .opacity(metrics.opacity)
@@ -148,6 +156,7 @@ private struct FeaturedRibbonLayer: View {
                                startPoint: .top, endPoint: .bottom)
             }
             .background(backdrop.color)
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: backdrop)
     }
 }
 

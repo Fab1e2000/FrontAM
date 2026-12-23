@@ -31,10 +31,13 @@ public struct PlaylistDetailView: View {
     private var usesSplitHeader: Bool { sizeClass == .regular && !textSize.isAccessibilitySize }
     private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && !usesSplitHeader }
     @Environment(\.dailyRecommendationByline) private var featuredByline
+    @Environment(\.dailyRecommendationPalette) private var dailyPalette
     private var isDailyRecommendation: Bool { featuredByline != nil && !isHotChart && featuredStyle == nil }
     private var artistsBackground: Color {
         if let featuredStyle { return featuredStyle.artistsBackground }
-        return isHotChart ? Color(.sRGB, red: 107 / 255, green: 67 / 255, blue: 218 / 255) : DailyFeaturedArtists.backgroundColor
+        if isHotChart { return Color(.sRGB, red: 107 / 255, green: 67 / 255, blue: 218 / 255) }
+        if let dailyPalette { return dailyPalette.artistsBackground }
+        return DailyFeaturedArtists.backgroundColor
     }
     @Environment(\.openLibraryRoute) private var openRoute
     @State private var dailyScroll = PlaylistScrollDistance()
@@ -124,7 +127,7 @@ public struct PlaylistDetailView: View {
     private var preparedBackdrop: AlbumArtworkBackdrop? {
         if let featuredStyle { return featuredStyle.backdrop }
         if isHotChart { return HomeMetrics.hotChartBackdrop }
-        if isDailyRecommendation { return HomeMetrics.dailyDetailBackdrop }
+        if isDailyRecommendation { return dailyPalette?.detailBackdrop ?? HomeMetrics.dailyDetailBackdrop }
         if let preview = matchingPreview, preview.usesPlaceholderCover { return preview.albumBackdrop }
         let artwork = backgroundArtwork
         if let resolved = loadArtwork.provider.cachedBackdrop(for: artwork)
@@ -398,7 +401,11 @@ public struct PlaylistDetailView: View {
             Group {
                 if let featuredStyle {
                     if let ribbonAction = featuredStyle.featuredRibbonAction {
-                        HomeRibbonBackdrop(action: ribbonAction, isActive: scenePhase != .background)
+                        HomeRibbonBackdrop(
+                            action: ribbonAction,
+                            palette: featuredStyle.featuredRibbonPalette,
+                            isActive: scenePhase != .background
+                        )
                             .overlay {
                                 Text(playlist.title)
                                     .font(.title2.bold())
@@ -416,7 +423,11 @@ public struct PlaylistDetailView: View {
                             .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
                     }
                 } else if hasFeaturedHeader {
-                    HomeRibbonBackdrop(action: isHotChart ? .hotSongs : .dailySongs, isActive: scenePhase != .background)
+                    HomeRibbonBackdrop(
+                        action: isHotChart ? .hotSongs : .dailySongs,
+                        palette: isHotChart ? nil : dailyPalette,
+                        isActive: scenePhase != .background
+                    )
                         .overlay {
                             Text(isHotChart ? HomeQuickAction.hotSongs.title : playlist.title)
                                 .font(.title2.bold())
@@ -556,7 +567,11 @@ public struct PlaylistDetailView: View {
                     Color.clear.aspectRatio(1.28, contentMode: .fit)
                         .fixedSize(horizontal: false, vertical: true)
                         .background {
-                            FeaturedPlaylistArtwork(action: ribbonAction, backdrop: featuredStyle.backdrop)
+                            FeaturedPlaylistArtwork(
+                                action: ribbonAction,
+                                palette: featuredStyle.featuredRibbonPalette,
+                                backdrop: featuredStyle.backdrop
+                            )
                                 .padding(.top, -120)
                                 .padding(.bottom, -78)
                         }
@@ -579,11 +594,17 @@ public struct PlaylistDetailView: View {
                     .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
                 }
             } else if hasFeaturedHeader {
+                let effectiveBackdrop = isHotChart
+                    ? HomeMetrics.hotChartBackdrop
+                    : (dailyPalette?.detailBackdrop ?? HomeMetrics.dailyDetailBackdrop)
                 Color.clear.aspectRatio(1.28, contentMode: .fit)
                     .fixedSize(horizontal: false, vertical: true)
                     .background {
-                        FeaturedPlaylistArtwork(action: isHotChart ? .hotSongs : .dailySongs,
-                                                backdrop: isHotChart ? HomeMetrics.hotChartBackdrop : HomeMetrics.dailyDetailBackdrop)
+                        FeaturedPlaylistArtwork(
+                            action: isHotChart ? .hotSongs : .dailySongs,
+                            palette: isHotChart ? nil : dailyPalette,
+                            backdrop: effectiveBackdrop
+                        )
                             .padding(.top, -120)
                             .padding(.bottom, -78)
                     }

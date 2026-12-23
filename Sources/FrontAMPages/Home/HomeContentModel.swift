@@ -45,16 +45,19 @@ public struct HomeQuickActionItem: Identifiable, Equatable {
     @ArtworkResource public var artwork: Artwork? = nil
     public var subtitle: String
     public let artworkExpiresAt: Date?
+    public var ribbonPalette: HomeRibbonPalette? = nil
     public var id: HomeQuickAction { action }
 
     public init(action: HomeQuickAction,
                 artwork: Artwork? = nil,
                 subtitle: String,
-                artworkExpiresAt: Date? = nil) {
+                artworkExpiresAt: Date? = nil,
+                ribbonPalette: HomeRibbonPalette? = nil) {
         self.action = action
         self.artwork = artwork
         self.subtitle = subtitle
         self.artworkExpiresAt = artworkExpiresAt
+        self.ribbonPalette = ribbonPalette
     }
 }
 

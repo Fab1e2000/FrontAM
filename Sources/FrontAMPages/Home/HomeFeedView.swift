@@ -252,7 +252,11 @@ public struct HomeQuickActionCardLabel: View {
                         } else if item.action == .privateRoaming {
                             RoamingFanBackdrop(isActive: coverVisible && scenePhase != .background)
                         } else if animated {
-                            HomeRibbonBackdrop(action: item.action, isActive: coverVisible && scenePhase != .background)
+                            HomeRibbonBackdrop(
+                                action: item.action,
+                                palette: item.ribbonPalette,
+                                isActive: coverVisible && scenePhase != .background
+                            )
                         } else if showsArtwork {
                             HomeQuickActionArtwork(item: item, onVisibleArtworkChange: { hasVisibleArtwork = $0 })
                         } else {
