@@ -291,8 +291,8 @@ private extension SIMD4 where Scalar == Float {
 }
 
 private struct HomeMeshPreset: Equatable {
+    let action: HomeQuickAction
     let phaseOffset: Double
-    let speed: Double
     let distortion: Float
     let swirl: Float
     let grainMixer: Float
@@ -313,20 +313,101 @@ private struct HomeMeshPreset: Equatable {
         UIColor(red: CGFloat(stops.veil.x), green: CGFloat(stops.veil.y), blue: CGFloat(stops.veil.z), alpha: 1)
     }
 
-    // Locked Paper MeshGradient parameters from design review:
-    // speed 1.00x (0.85), distortion 0.58, swirl 0.25, grainMixer 0.08, grainOverlay 0.06, scale 1.00, rotation 0°
+    // Locked Paper MeshGradient parameters:
+    // speed randomly glides in 0.90x...1.45x (scaled by 0.85),
+    // distortion 0.62, swirl 0.30, grainMixer 0.00, grainOverlay 0.00, scale 1.00, rotation 0°
     static func make(action: HomeQuickAction, palette: HomeRibbonPalette) -> HomeMeshPreset {
         HomeMeshPreset(
+            action: action,
             phaseOffset: action == .dailySongs ? 0.0 : 6.5,
-            speed: 0.85,
-            distortion: 0.58,
-            swirl: 0.25,
-            grainMixer: 0.08,
-            grainOverlay: 0.06,
+            distortion: 0.62,
+            swirl: 0.30,
+            grainMixer: 0.0,
+            grainOverlay: 0.0,
             scale: 1.0,
             rotation: 0.0,
             stops: palette.meshStops
         )
+    }
+}
+
+/// Integrates animation phase with a smoothly varying random playback speed in 0.90x...1.45x
+/// so motion breathes organically without ever jumping backwards or desynchronizing zoom transitions.
+@MainActor
+final class HomeMeshSpeedTrack {
+    static let baseShaderSpeed: Double = 0.85
+    static let minMultiplier: Double = 0.90
+    static let maxMultiplier: Double = 1.45
+    static let minSegmentDuration: Double = 3.5
+    static let maxSegmentDuration: Double = 7.5
+
+    private let randomUnit: () -> Double
+    private(set) var phase: Double
+    private var lastElapsed: Double?
+    private var fromSpeed: Double
+    private var targetSpeed: Double
+    private var segmentElapsed: Double = 0
+    private var segmentDuration: Double
+
+    init(initialPhase: Double, randomUnit: @escaping () -> Double = { Double.random(in: 0...1) }) {
+        self.randomUnit = randomUnit
+        self.phase = initialPhase
+        let initial = Self.sampleSpeed(using: randomUnit)
+        self.fromSpeed = initial
+        self.targetSpeed = Self.nextTargetSpeed(awayFrom: initial, using: randomUnit)
+        self.segmentDuration = Self.sampleDuration(using: randomUnit)
+    }
+
+    var currentSpeedMultiplier: Double {
+        let u = min(max(segmentElapsed / max(segmentDuration, 0.001), 0), 1)
+        let eased = u * u * (3 - 2 * u)
+        return fromSpeed + (targetSpeed - fromSpeed) * eased
+    }
+
+    func phase(at elapsed: Double) -> Double {
+        guard let previous = lastElapsed else {
+            lastElapsed = elapsed
+            return phase
+        }
+        let rawDelta = elapsed - previous
+        guard rawDelta > 0 else { return phase }
+        lastElapsed = elapsed
+
+        let dt = min(rawDelta, 0.1)
+        segmentElapsed += dt
+        while segmentElapsed >= segmentDuration {
+            segmentElapsed -= segmentDuration
+            fromSpeed = targetSpeed
+            targetSpeed = Self.nextTargetSpeed(awayFrom: fromSpeed, using: randomUnit)
+            segmentDuration = Self.sampleDuration(using: randomUnit)
+        }
+
+        phase += dt * (currentSpeedMultiplier * Self.baseShaderSpeed)
+        return phase
+    }
+
+    private static func sampleSpeed(using randomUnit: () -> Double) -> Double {
+        let u = min(max(randomUnit(), 0), 1)
+        return minMultiplier + (maxMultiplier - minMultiplier) * u
+    }
+
+    private static func nextTargetSpeed(awayFrom current: Double, using randomUnit: () -> Double) -> Double {
+        let candidate = sampleSpeed(using: randomUnit)
+        if abs(candidate - current) >= 0.14 {
+            return candidate
+        }
+        let midpoint = (minMultiplier + maxMultiplier) * 0.5
+        let u = min(max(randomUnit(), 0), 1)
+        if current >= midpoint {
+            return minMultiplier + (midpoint - minMultiplier) * u
+        } else {
+            return midpoint + (maxMultiplier - midpoint) * u
+        }
+    }
+
+    private static func sampleDuration(using randomUnit: () -> Double) -> Double {
+        let u = min(max(randomUnit(), 0), 1)
+        return minSegmentDuration + (maxSegmentDuration - minSegmentDuration) * u
     }
 }
 
@@ -352,6 +433,23 @@ private struct HomeMeshUniforms {
 private final class HomeMeshMetalEngine {
     static let shared: HomeMeshMetalEngine? = HomeMeshMetalEngine()
     static let clock = ForegroundAnimationClock()
+    private static var speedTracks: [HomeQuickAction: HomeMeshSpeedTrack] = [:]
+
+    static func simTime(for action: HomeQuickAction, initialPhase: Double, isReducedMotion: Bool) -> Float {
+        if isReducedMotion {
+            return Float(initialPhase)
+        }
+        let key: HomeQuickAction = action == .dailySongs ? .dailySongs : .styleDailySongs
+        let track: HomeMeshSpeedTrack
+        if let existing = speedTracks[key] {
+            track = existing
+        } else {
+            let created = HomeMeshSpeedTrack(initialPhase: initialPhase)
+            speedTracks[key] = created
+            track = created
+        }
+        return Float(track.phase(at: clock.elapsed()))
+    }
 
     let device: MTLDevice
     let commandQueue: MTLCommandQueue
@@ -582,8 +680,11 @@ private final class HomeMeshMTKView: MTKView, MTKViewDelegate {
             displayedStops = preset.stops
         }
 
-        let elapsed = isReducedMotion ? 0.0 : HomeMeshMetalEngine.clock.elapsed()
-        let simTime = Float(preset.phaseOffset + elapsed * preset.speed)
+        let simTime = HomeMeshMetalEngine.simTime(
+            for: preset.action,
+            initialPhase: preset.phaseOffset,
+            isReducedMotion: isReducedMotion
+        )
 
         passDesc.colorAttachments[0].loadAction = .dontCare
 

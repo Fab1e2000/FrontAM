@@ -52,4 +52,37 @@ final class HomeQuickActionBackdropTests: XCTestCase {
         XCTAssertEqual(HomeRibbonPalette.match(red: 0.50, green: 0.50, blue: 0.52), .graphiteSilver)
         XCTAssertEqual(HomeRibbonPalette.match(red: 0.05, green: 0.06, blue: 0.07), .graphiteSilver)
     }
+
+    @MainActor func testHomeMeshSpeedTrackStaysWithinBoundsAndMonotonic() {
+        var sequence: [Double] = [0.1, 0.9, 0.3, 0.8, 0.2, 0.7, 0.4, 0.95]
+        var cursor = 0
+        let track = HomeMeshSpeedTrack(initialPhase: 1.5) {
+            let value = sequence[cursor % sequence.count]
+            cursor += 1
+            return value
+        }
+
+        let dt = 0.05
+        var previousPhase = track.phase(at: 0)
+        var minObservedRate = Double.greatestFiniteMagnitude
+        var maxObservedRate = 0.0
+
+        for step in 1...400 {
+            let elapsed = Double(step) * dt
+            let nextPhase = track.phase(at: elapsed)
+            let rate = (nextPhase - previousPhase) / dt
+            XCTAssertGreaterThan(nextPhase, previousPhase)
+            minObservedRate = min(minObservedRate, rate)
+            maxObservedRate = max(maxObservedRate, rate)
+            previousPhase = nextPhase
+        }
+
+        let minAllowed = HomeMeshSpeedTrack.minMultiplier * HomeMeshSpeedTrack.baseShaderSpeed - 1e-6
+        let maxAllowed = HomeMeshSpeedTrack.maxMultiplier * HomeMeshSpeedTrack.baseShaderSpeed + 1e-6
+        XCTAssertGreaterThanOrEqual(minObservedRate, minAllowed)
+        XCTAssertLessThanOrEqual(maxObservedRate, maxAllowed)
+        XCTAssertGreaterThan(maxObservedRate - minObservedRate, 0.15)
+        // Re-reading the same timestamp does not advance phase (keeps zoom transitions locked).
+        XCTAssertEqual(track.phase(at: 20.0), previousPhase, accuracy: 1e-9)
+    }
 }
