@@ -28,6 +28,17 @@ public struct FrontAMPendingPlaylistAddition: Identifiable {
     }
 }
 
+public struct FrontAMPendingCoverEdit: Identifiable, Equatable, Sendable {
+    public let id = UUID()
+    public let playlistID: String
+    public let source: PlaylistCoverSource
+
+    public init(playlistID: String, source: PlaylistCoverSource) {
+        self.playlistID = playlistID
+        self.source = source
+    }
+}
+
 public struct FrontAMRecentPlaylistMove: Equatable {
     public let folderID: String
     public let id = UUID()
@@ -46,6 +57,8 @@ public struct FrontAMRecentPlaylistMove: Equatable {
     var pendingDeletion: LibraryPlaylistItem? { get set }
     var pendingMove: LibraryPlaylistItem? { get set }
     var pendingEdit: LibraryPlaylistItem? { get set }
+    var pendingCoverEdit: FrontAMPendingCoverEdit? { get set }
+    var pendingCoverReset: LibraryPlaylistItem? { get set }
     var pendingAddition: FrontAMPendingPlaylistAddition? { get set }
     var onlineHasMore: Set<String> { get }
     var onlineTrackCounts: [String: Int] { get }
@@ -64,6 +77,8 @@ public struct FrontAMRecentPlaylistMove: Equatable {
     func removeSong(_ songID: String, from id: String)
     func removeSong(at index: Int, from id: String, expectedSongIDs: [String]) -> Bool
     func savePlaylist(_ id: String, title: String, description: String, showsOnProfile: Bool, artwork: Artwork, songs: [LibrarySongItem])
+    func setPlaylistArtwork(_ id: String, artwork: Artwork)
+    func resetPlaylistArtwork(_ id: String)
     func toggleFavorite(_ id: String)
     func toggleFavoriteSaving(_ id: String) async throws -> Bool
     func togglePin(_ id: String)
@@ -87,6 +102,19 @@ public struct FrontAMRecentPlaylistMove: Equatable {
 
 
 extension FrontAMPlaylistSource {
+    public var pendingCoverEdit: FrontAMPendingCoverEdit? {
+        get { nil }
+        set {}
+    }
+
+    public var pendingCoverReset: LibraryPlaylistItem? {
+        get { nil }
+        set {}
+    }
+
+    public func setPlaylistArtwork(_ id: String, artwork: Artwork) {}
+    public func resetPlaylistArtwork(_ id: String) {}
+
     public func removeSong(at index: Int, from id: String, expectedSongIDs: [String]) -> Bool {
         guard expectedSongIDs.indices.contains(index), songs(in: id).map(\.id) == expectedSongIDs else { return false }
         let songID = expectedSongIDs[index]

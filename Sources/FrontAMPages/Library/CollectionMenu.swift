@@ -155,6 +155,10 @@ public struct CollectionMenuActions {
     public var requestMove: (_ playlistID: String) -> Void = { _ in }
     public var showsPlaylistEditingActions: (_ playlistID: String) -> Bool = { _ in true }
     public var canDelete: (LibraryRoute) -> Bool = { _ in false }
+    public var canCustomizeCover: (LibraryRoute) -> Bool = { _ in false }
+    public var hasCustomCover: (LibraryRoute) -> Bool = { _ in false }
+    public var customizeCover: (LibraryRoute, PlaylistCoverSource) -> Void = { _, _ in }
+    public var requestResetCover: (LibraryRoute) -> Void = { _ in }
     public var isDownloaded: (LibraryRoute) -> Bool = { _ in false }
     public var edit: (LibraryRoute) -> Void = { _ in }
     public var requestDelete: (LibraryRoute) -> Void = { _ in }
@@ -199,6 +203,34 @@ public struct CollectionMenuActions {
         LibraryMenuItem(title: pageText("移到文件夹"), systemImage: "folder") { requestMove(playlistID) }
     }
 
+    @MainActor private func coverCustomizationItems(for route: LibraryRoute) -> [LibraryMenuItem] {
+        guard canCustomizeCover(route) else { return [] }
+        let hasCustom = hasCustomCover(route)
+        let sources: [LibraryMenuItem] = [
+            LibraryMenuItem(title: pageText("拍照"), systemImage: "camera",
+                            isDisabled: !UIImagePickerController.isSourceTypeAvailable(.camera)) {
+                customizeCover(route, .camera)
+            },
+            LibraryMenuItem(title: pageText("选取照片"), systemImage: "photo.on.rectangle") {
+                customizeCover(route, .photoLibrary)
+            },
+            LibraryMenuItem(title: pageText("选取文件"), systemImage: "folder") {
+                customizeCover(route, .files)
+            },
+        ]
+        var items = [
+            LibraryMenuItem(title: hasCustom ? pageText("更换封面") : pageText("自定义封面"),
+                            systemImage: "photo", children: sources)
+        ]
+        if hasCustom {
+            items.append(LibraryMenuItem(title: pageText("恢复默认封面"), systemImage: "arrow.uturn.backward",
+                                         isDestructive: true) {
+                requestResetCover(route)
+            })
+        }
+        return items
+    }
+
     @MainActor public func toolbarSections(for item: LibraryShelfItem, route: LibraryRoute) -> LibraryMenuSections {
         if route.isAlbumCollection {
             var groups = sections(for: item, route: route)
@@ -210,7 +242,9 @@ public struct CollectionMenuActions {
             [pinItem(item, route: route),
              LibraryMenuItem(title: pageText("添加到播放列表"), systemImage: "text.badge.plus") { addToPlaylist(route) }],
         ]
-        if case .playlist(let id) = route { sections.append([moveItem(playlistID: id)]) }
+        if case .playlist(let id) = route {
+            sections.append(coverCustomizationItems(for: route) + [moveItem(playlistID: id)])
+        }
         sections.append(queueItems(route))
         return sections
     }
@@ -298,7 +332,10 @@ public struct CollectionMenuActions {
              LibraryMenuItem(title: pageText("添加到播放列表"), systemImage: "text.badge.plus") { addToPlaylist(route) }],
         ]
         if case .playlist(let id) = route {
-            if showsPlaylistEditingActions(id) {
+            let coverItems = coverCustomizationItems(for: route)
+            if !coverItems.isEmpty {
+                sections.append(coverItems + [moveItem(playlistID: id)])
+            } else if showsPlaylistEditingActions(id) {
                 sections.append([
                     LibraryMenuItem(title: pageText("编辑"), systemImage: "pencil", isDisabled: !canDelete(route)) { edit(route) },
                     LibraryMenuItem(title: pageText("开始协作"), systemImage: "person.badge.plus", isDisabled: true),
@@ -325,6 +362,10 @@ public struct CollectionMenuActions {
                 requestMove: @escaping (_ playlistID: String) -> Void = { _ in },
                 showsPlaylistEditingActions: @escaping (_ playlistID: String) -> Bool = { _ in true },
                 canDelete: @escaping (LibraryRoute) -> Bool = { _ in false },
+                canCustomizeCover: @escaping (LibraryRoute) -> Bool = { _ in false },
+                hasCustomCover: @escaping (LibraryRoute) -> Bool = { _ in false },
+                customizeCover: @escaping (LibraryRoute, PlaylistCoverSource) -> Void = { _, _ in },
+                requestResetCover: @escaping (LibraryRoute) -> Void = { _ in },
                 isDownloaded: @escaping (LibraryRoute) -> Bool = { _ in false },
                 edit: @escaping (LibraryRoute) -> Void = { _ in },
                 requestDelete: @escaping (LibraryRoute) -> Void = { _ in },
@@ -349,6 +390,10 @@ public struct CollectionMenuActions {
         self.requestMove = requestMove
         self.showsPlaylistEditingActions = showsPlaylistEditingActions
         self.canDelete = canDelete
+        self.canCustomizeCover = canCustomizeCover
+        self.hasCustomCover = hasCustomCover
+        self.customizeCover = customizeCover
+        self.requestResetCover = requestResetCover
         self.isDownloaded = isDownloaded
         self.edit = edit
         self.requestDelete = requestDelete

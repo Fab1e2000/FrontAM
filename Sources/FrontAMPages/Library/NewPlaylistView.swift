@@ -34,7 +34,9 @@ public struct NewPlaylistView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    PlaylistFormCover(selection: coverSelection, accessibilityLabel: pageText("添加播放列表封面"), bottomSpacing: 64)
+                    PlaylistFormCover(selection: coverSelection, accessibilityLabel: pageText("添加播放列表封面"), bottomSpacing: 64,
+                                      resetTitle: coverSelection.image != nil ? pageText("恢复默认封面") : nil,
+                                      onReset: coverSelection.image != nil ? { coverSelection.image = nil } : nil)
                         .disabled(createdID != nil)
 
                     TextField(pageText("播放列表标题"), text: $title)

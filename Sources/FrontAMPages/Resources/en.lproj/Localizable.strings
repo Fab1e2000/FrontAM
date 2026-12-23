@@ -259,3 +259,10 @@
 "今天更新" = "Updated today";
 "昨天更新" = "Updated yesterday";
 "%lld 天前更新" = "Updated %lld days ago";
+"移动和缩放" = "Move and Scale";
+"自定义封面" = "Customize Cover";
+"更换封面" = "Change Cover";
+"恢复默认封面" = "Reset to Default Cover";
+"恢复默认封面？" = "Reset to Default Cover?";
+"将移除当前的自定义封面，并恢复为默认样式。" = "This removes your custom cover and restores the default artwork.";
+"恢复原封面" = "Revert Cover";

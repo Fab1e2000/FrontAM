@@ -30,4 +30,43 @@ final class CollectionMenuTests: XCTestCase {
         XCTAssertEqual(lastMovedID, "opaque-id")
         XCTAssertTrue(readOnly.contains { $0.systemImage == "trash" })
     }
+
+    @MainActor func testFavoritesCoverCustomizationAppearsInContextAndToolbarMenus() {
+        let route = FrontAMRoute.playlist("favorites")
+        let item = FrontAMShelfItem(id: "favorites", title: "喜爱歌曲", artwork: .favorites, route: route)
+        var hasCustom = false
+        var chosenSource: PlaylistCoverSource?
+        var resetCount = 0
+        let actions = CollectionMenuActions(
+            canCustomizeCover: { $0 == route },
+            hasCustomCover: { $0 == route && hasCustom },
+            customizeCover: { _, source in chosenSource = source },
+            requestResetCover: { _ in resetCount += 1 }
+        )
+
+        let defaultContext = actions.sections(for: item, route: route).flatMap { $0 }
+        XCTAssertFalse(defaultContext.contains { ["pencil", "person.badge.plus"].contains($0.systemImage) })
+        let customizeMenu = defaultContext.first { $0.systemImage == "photo" }
+        XCTAssertNotNil(customizeMenu)
+        XCTAssertEqual(customizeMenu?.children.count, 3)
+        XCTAssertFalse(defaultContext.contains { $0.systemImage == "arrow.uturn.backward" })
+        customizeMenu?.children.first { $0.systemImage == "photo.on.rectangle" }?.perform()
+        XCTAssertEqual(chosenSource, .photoLibrary)
+
+        let defaultToolbar = actions.toolbarSections(for: item, route: route).flatMap { $0 }
+        XCTAssertTrue(defaultToolbar.contains { $0.systemImage == "photo" })
+        XCTAssertFalse(defaultToolbar.contains { $0.systemImage == "arrow.uturn.backward" })
+
+        hasCustom = true
+        let customContext = actions.sections(for: item, route: route).flatMap { $0 }
+        let resetItem = customContext.first { $0.systemImage == "arrow.uturn.backward" }
+        XCTAssertNotNil(resetItem)
+        XCTAssertEqual(resetItem?.isDestructive, true)
+        resetItem?.perform()
+        XCTAssertEqual(resetCount, 1)
+
+        let customToolbar = actions.toolbarSections(for: item, route: route).flatMap { $0 }
+        customToolbar.first { $0.systemImage == "arrow.uturn.backward" }?.perform()
+        XCTAssertEqual(resetCount, 2)
+    }
 }

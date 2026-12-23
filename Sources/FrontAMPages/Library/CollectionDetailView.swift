@@ -104,10 +104,13 @@ public struct CollectionDetailView: View {
     public var onPrepareCompleteCollection: (() async -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.artworkLoadAction) private var artworkLoader
     @Environment(\.libraryNavigationChrome) private var navigationChrome
     @Environment(\.libraryNavigationPreview) private var navigationPreview
     @State private var preparedPreview: (LibraryNavigationPreview, AlbumArtworkBackdrop)?
+    @State private var resolvedBackdrop: (artwork: Artwork, color: AlbumArtworkBackdrop)?
+    @State private var detailHasAppeared = false
 
     private var matchingPreview: LibraryNavigationPreview? {
         guard let navigationPreview, navigationPreview.route == detail?.route else { return nil }
@@ -120,11 +123,25 @@ public struct CollectionDetailView: View {
         return preview
     }
 
+    private var hasExtractablePlaylistBackdrop: Bool {
+        guard detail?.kind == .playlist, let artwork = detail?.artwork else { return false }
+        switch artwork {
+        case .file, .deferred, .image: return true
+        case .favorites, .playlist, .folder, .missing: return false
+        }
+    }
+
     private var albumBackdrop: AlbumArtworkBackdrop? {
-        guard detail?.kind == .album else { return nil }
-        if let color = detail?.albumBackdrop ?? matchingPreview?.albumBackdrop { return color }
-        if let artwork = detail?.artwork, let cached = artworkLoader.provider.cachedBackdrop(for: artwork) { return cached }
-        return preparedPreview?.1
+        if detail?.kind == .album {
+            if let color = detail?.albumBackdrop ?? matchingPreview?.albumBackdrop { return color }
+            if let artwork = detail?.artwork, let cached = artworkLoader.provider.cachedBackdrop(for: artwork) { return cached }
+            return preparedPreview?.1
+        }
+        guard let detail, detail.kind == .playlist, hasExtractablePlaylistBackdrop else { return nil }
+        if let color = detail.albumBackdrop ?? matchingPreview?.albumBackdrop { return color }
+        if let cached = artworkLoader.provider.cachedBackdrop(for: detail.artwork) { return cached }
+        if resolvedBackdrop?.artwork == detail.artwork { return resolvedBackdrop?.color }
+        return nil
     }
 
     private func pageBackground(for backdrop: AlbumArtworkBackdrop?) -> Color {
@@ -163,9 +180,32 @@ public struct CollectionDetailView: View {
                   let color = await artworkLoader.provider.loadBackdrop(for: file), !Task.isCancelled else { return }
             preparedPreview = (preview, color)
         }
+        .task(id: detail?.artwork) {
+            guard let detail, detail.kind == .playlist else { return }
+            guard hasExtractablePlaylistBackdrop else {
+                resolvedBackdrop = nil
+                return
+            }
+            let artwork = detail.artwork
+            let result = await CollectionBackdropResolver.resolve(artwork: artwork, loadArtwork: artworkLoader)
+            guard !Task.isCancelled else { return }
+            if let result {
+                resolvedBackdrop = (artwork, result)
+            } else {
+                resolvedBackdrop = nil
+            }
+        }
+        .onAppear { detailHasAppeared = true }
         .onChange(of: backdrop, initial: true) { _, backdrop in
-            if detail?.kind == .album { navigationChrome?.setBackdrop(color: backdrop?.uiColor, colorScheme: backdrop?.colorScheme) }
-            else { navigationChrome?.setColorScheme(nil) }
+            if detail?.kind == .album || detail?.kind == .playlist {
+                navigationChrome?.setBackdrop(
+                    color: backdrop?.uiColor,
+                    colorScheme: backdrop?.colorScheme,
+                    animated: detailHasAppeared && !reducesMotion
+                )
+            } else {
+                navigationChrome?.setColorScheme(nil)
+            }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if detail != nil, let loadError {
@@ -229,13 +269,17 @@ private struct CollectionDetailContent: View {
     @State private var headerScrollDistance = PlaylistScrollDistance()
     @State private var searchProjection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
 
-    private var isFavorites: Bool {
+    private var usesDefaultFavoritesStyle: Bool {
         if case .favorites = detail.artwork { return true }
         return false
     }
 
+    private var isFavoritesCollection: Bool {
+        usesDefaultFavoritesStyle || detail.route == .playlist("favorites")
+    }
+
     private var usesSplitHeader: Bool { sizeClass == .regular && !textSize.isAccessibilitySize }
-    private var usesImmersiveHeader: Bool { immersiveEnabled && !isFavorites && !usesSplitHeader }
+    private var usesImmersiveHeader: Bool { immersiveEnabled && !usesDefaultFavoritesStyle && !usesSplitHeader }
 
     private var displayedArtwork: Artwork {
         if case .missing = detail.artwork, let matchingPreview { return matchingPreview.artwork }
@@ -245,7 +289,7 @@ private struct CollectionDetailContent: View {
     private var palette: CollectionPagePalette {
         CollectionPagePalette(
             background: UIColor(pageBackground),
-            isDark: colorScheme == .dark
+            isDark: (albumBackdrop?.colorScheme ?? colorScheme) == .dark
         )
     }
 
@@ -255,7 +299,7 @@ private struct CollectionDetailContent: View {
         }
         .environment(\.collectionPagePalette, palette)
         .libraryTitleDisplayMode(.inline)
-        .modifier(FavoritesTitleHidden(isHidden: isFavorites))
+        .modifier(FavoritesTitleHidden(isHidden: isFavoritesCollection))
         .librarySearchable(text: $query, prompt: pageText("搜索"), enabled: detail.kind != .album && !usesImmersiveHeader)
         .onChange(of: usesImmersiveHeader) { _, immersive in
             if immersive { query = "" }
@@ -373,7 +417,7 @@ private struct CollectionDetailContent: View {
         var list = NativePlaylistTrackList(
             songs: shownSongs,
             title: detail.title,
-            header: AnyView(headerContainer(albumBackground: detail.kind == .album ? detail.albumBackdrop?.color : nil,
+            header: AnyView(headerContainer(albumBackground: albumBackdrop?.color,
                                             onPlay: playAction)),
             banner: nil,
             footer: AnyView(Text(footerText)
@@ -385,17 +429,18 @@ private struct CollectionDetailContent: View {
                 .padding(.bottom, sizeClass == .regular ? 96 : 32)),
             showsAddMusicRow: false,
             pageColor: UIColor(pageBackground),
-            scheme: colorScheme,
+            scheme: albumBackdrop?.colorScheme ?? colorScheme,
             rowCornerRadius: 6,
             headerSeparatorInset: 20,
             lastSongSeparatorLeading: 20,
             swipeMode: .standard(animateFavoriteRemoval: detail.route == .playlist("favorites")),
-            scrollDistance: (isFavorites || usesImmersiveHeader) ? headerScrollDistance : nil,
+            scrollDistance: (usesDefaultFavoritesStyle || usesImmersiveHeader) ? headerScrollDistance : nil,
             footerContentID: "\(footerText)\n\(sizeClass == .regular)",
             onPlaySong: { _, index in songActions.play(shownSongs, index, detail.title) },
             onReachedEnd: (filterInput.followsPlaylistOrder && hasMoreSongs) ? onReachedEnd : nil
         )
         list.usesDetailInk = true
+        list.allowsHeaderOverflow = usesImmersiveHeader
         list.snapsBackToHeader = usesImmersiveHeader
         return list
         .ignoresSafeArea(.container, edges: .vertical)
@@ -484,7 +529,7 @@ private struct CollectionDetailContent: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(detail.title).font(.title.weight(.bold))
-                    if detail.isFavorite && !isFavorites {
+                    if detail.isFavorite && !isFavoritesCollection {
                         Image(systemName: "star.fill")
                             .font(.subheadline)
                             .baselineOffset(2)
@@ -509,7 +554,7 @@ private struct CollectionDetailContent: View {
                 Spacer(minLength: 18)
                 CollectionActions(detail: detail, albumBackground: albumBackground, onPlay: onPlay)
             }
-            .frame(maxWidth: .infinity, minHeight: isFavorites ? 224 : 240, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, minHeight: usesDefaultFavoritesStyle ? 224 : 240, alignment: .bottomLeading)
         }
         .padding(.horizontal, 28)
         .padding(.top, 20)
@@ -523,7 +568,7 @@ private struct CollectionDetailContent: View {
             if usesImmersiveHeader {
                 ImmersiveCollectionHeaderArtwork(
                     pageBackground: pageBackground,
-                    isZoomAlignmentTarget: detail.kind == .album
+                    isZoomAlignmentTarget: detail.kind == .album || !usesDefaultFavoritesStyle
                 ) {
                     ArtworkView(
                         artwork: displayedArtwork,
@@ -538,15 +583,15 @@ private struct CollectionDetailContent: View {
                 }
             } else {
                 headerArtwork
-                    .frame(width: textSize.isAccessibilitySize && !isFavorites ? 180 : 266,
-                           height: textSize.isAccessibilitySize && !isFavorites ? 180 : 266)
+                    .frame(width: textSize.isAccessibilitySize && !usesDefaultFavoritesStyle ? 180 : 266,
+                           height: textSize.isAccessibilitySize && !usesDefaultFavoritesStyle ? 180 : 266)
                     .padding(.top, 13)
-                    .padding(.bottom, isFavorites ? 36 : 23)
+                    .padding(.bottom, usesDefaultFavoritesStyle ? 36 : 23)
             }
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {
                     Text(detail.title).font(.title2.weight(.bold))
-                    if detail.isFavorite && !isFavorites {
+                    if detail.isFavorite && !isFavoritesCollection {
                         Image(systemName: "star.fill")
                             .font(.footnote)
                             .baselineOffset(2)
@@ -563,7 +608,7 @@ private struct CollectionDetailContent: View {
                 }
                 if let caption = detail.caption {
                     Text(caption)
-                        .font(.caption2.weight(isFavorites ? .semibold : .bold))
+                        .font(.caption2.weight(isFavoritesCollection ? .semibold : .bold))
                         .foregroundStyle(palette.secondaryColor)
                         .padding(.top, 5 - 2.0 / 3)
                 }
@@ -595,7 +640,8 @@ private struct CollectionDetailContent: View {
             ArtworkView(artwork: displayedArtwork,
                         contentID: matchingPreview?.contentID ?? detail.route.map { String(describing: $0) },
                         previewArtwork: matchingPreview?.artwork,
-                        cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: detail.kind == .album,
+                        cornerRadius: DesignTokens.Radius.detailCover,
+                        isZoomAlignmentTarget: detail.kind == .album || !usesDefaultFavoritesStyle,
                         onCoverSize: { coverSize = $0 })
                 .detailCoverShadow(on: pageBackground, coverSize: coverSize)
         }

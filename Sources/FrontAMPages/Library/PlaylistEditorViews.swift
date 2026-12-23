@@ -80,6 +80,7 @@ public struct PlaylistEditor: View {
     @State private var loadError: String?
     @State private var loadAttempt = 0
     @State private var artwork: Artwork = .playlist
+    @State private var removesCover = false
     @State private var coverSelection: PlaylistCoverSelection
     @State private var showsDiscard = false
     @State private var showsMusic = false
@@ -92,16 +93,39 @@ public struct PlaylistEditor: View {
         _coverSelection = State(initialValue: coverSelection ?? PlaylistCoverSelection())
     }
 
+    private var hasCoverChange: Bool {
+        coverSelection.image != nil || (removesCover && artwork != .playlist)
+    }
+
     private var hasChanges: Bool {
         draft.original?.hasChanges(title: title, description: description, songIDs: draft.tracks.map(\.id),
-                                 hasCoverChange: coverSelection.image != nil) ?? false
+                                 hasCoverChange: hasCoverChange) ?? false
+    }
+
+    private var coverResetOption: (title: String, action: () -> Void)? {
+        let isAccountEditable = library.playlist(playlistID)?.isAccountEditable == true
+        if isAccountEditable {
+            guard coverSelection.image != nil else { return nil }
+            return (pageText("恢复原封面"), {
+                coverSelection.image = nil
+            })
+        }
+        guard coverSelection.image != nil || (!removesCover && artwork != .playlist) else { return nil }
+        return (pageText("恢复默认封面"), {
+            coverSelection.image = nil
+            removesCover = true
+        })
     }
 
     public var body: some View {
         NavigationStack {
             List(selection: $selectedTracks) {
-                PlaylistEditorFields(title: $title, description: $description, artwork: artwork,
-                                     coverSelection: coverSelection, privacy: privacyField)
+                PlaylistEditorFields(title: $title, description: $description,
+                                     artwork: removesCover ? .playlist : artwork,
+                                     coverSelection: coverSelection,
+                                     resetCoverTitle: coverResetOption?.title,
+                                     onResetCover: coverResetOption?.action,
+                                     privacy: privacyField)
                     .disabled(!draft.isReady)
                     .selectionDisabled(true)
                     .listRowInsets(EdgeInsets(top: 0, leading: 16, bottom: 10, trailing: 16))
@@ -174,6 +198,9 @@ public struct PlaylistEditor: View {
                 .preferredColorScheme(colorScheme)
             }
             .modifier(PlaylistCoverPicker(selection: coverSelection))
+            .onChange(of: coverSelection.image) { _, image in
+                if image != nil { removesCover = false }
+            }
             .interactiveDismissDisabled(hasChanges || submission.busy)
             .onSheetDismissAttempt(requestDismiss)
             .alert("", isPresented: $showsDiscard) {
@@ -200,6 +227,7 @@ public struct PlaylistEditor: View {
                     description = initialText?.description ?? loaded.description
                     showsOnProfile = loaded.showsOnProfile
                     artwork = loaded.artwork
+                    removesCover = false
                 } catch is CancellationError {
                 } catch {
                     if !Task.isCancelled { loadError = error.localizedDescription }
@@ -235,7 +263,13 @@ public struct PlaylistEditor: View {
                 try await writer.apply(.order(original: original.songIDs, tracks: draft.tracks), to: playlistID, draft: submission.draft)
             }
         } else {
-            let result = coverSelection.image.map { Artwork.image(Image(uiImage: $0)) } ?? artwork
+            let result: Artwork = if let image = coverSelection.image {
+                .image(Image(uiImage: image))
+            } else if removesCover {
+                .playlist
+            } else {
+                artwork
+            }
             library.savePlaylist(playlistID, title: name, description: description, showsOnProfile: showsOnProfile, artwork: result, songs: draft.tracks)
         }
         dismiss()
@@ -257,6 +291,8 @@ public struct PlaylistFormCover: View {
     public var artwork: Artwork = .playlist
     public let accessibilityLabel: String
     public let bottomSpacing: CGFloat
+    public var resetTitle: String? = nil
+    public var onReset: (() -> Void)? = nil
 
     public var body: some View {
         ZStack {
@@ -266,7 +302,8 @@ public struct PlaylistFormCover: View {
             } else if case .playlist = artwork { Color.clear } else {
                 ArtworkView(artwork: artwork, cornerRadius: DesignTokens.Radius.songRowCover)
             }
-            PlaylistCoverMenu(selection: selection, accessibilityLabel: accessibilityLabel)
+            PlaylistCoverMenu(selection: selection, accessibilityLabel: accessibilityLabel,
+                              resetTitle: resetTitle, onReset: onReset)
         }
         .frame(width: 180, height: 180)
         .clipShape(.rect(cornerRadius: DesignTokens.Radius.songRowCover))
@@ -281,6 +318,8 @@ private struct PlaylistEditorFields: View {
     @Binding var description: String
     var artwork: Artwork = .playlist
     let coverSelection: PlaylistCoverSelection
+    var resetCoverTitle: String? = nil
+    var onResetCover: (() -> Void)? = nil
     let privacy: AnyView?
     @ScaledMetric(relativeTo: .title3) private var titleSize: CGFloat = DesignTokens.Typography.sectionHeadingSize
     @ScaledMetric(relativeTo: .subheadline) private var descriptionSize: CGFloat = 15
@@ -289,7 +328,8 @@ private struct PlaylistEditorFields: View {
     var body: some View {
         VStack(spacing: 0) {
             PlaylistFormCover(selection: coverSelection, artwork: artwork,
-                              accessibilityLabel: pageText("编辑播放列表封面"), bottomSpacing: 58 + 2.0 / 3)
+                              accessibilityLabel: pageText("编辑播放列表封面"), bottomSpacing: 58 + 2.0 / 3,
+                              resetTitle: resetCoverTitle, onReset: onResetCover)
             TextField(pageText("播放列表标题"), text: $title)
                 .font(.system(size: titleSize, weight: .semibold)).multilineTextAlignment(.center).submitLabel(.done)
                 .frame(minHeight: 44)
@@ -364,16 +404,33 @@ public struct PlaylistDescriptionTextView: UIViewRepresentable {
 
 @MainActor @Observable
 public final class PlaylistCoverSelection {
+    public struct PendingCrop: Identifiable {
+        public let id = UUID()
+        public let image: UIImage
+    }
+
     public var image: UIImage?
+    public var pendingCrop: PendingCrop?
     public var isLoading = false
     public var photo: PhotosPickerItem?
     public var showsCamera = false
     public var showsPhotoPicker = false
     public var showsFilePicker = false
     public var photoError = false
+    @ObservationIgnored public var onConfirmCrop: ((UIImage) -> Void)?
+    @ObservationIgnored private var stagedCameraImage: UIImage?
     private(set) var generation = 0
 
     public init() {}
+
+    public func start(_ source: PlaylistCoverSource) {
+        prepareForSelection()
+        switch source {
+        case .camera: showsCamera = true
+        case .photoLibrary: showsPhotoPicker = true
+        case .files: showsFilePicker = true
+        }
+    }
 
     public func prepareForSelection() {
         cancelPendingLoad()
@@ -382,14 +439,36 @@ public final class PlaylistCoverSelection {
     public func cancelPendingLoad() {
         generation += 1
         photo = nil
+        pendingCrop = nil
+        stagedCameraImage = nil
         isLoading = false
         photoError = false
+    }
+
+    public func stageCameraImage(_ image: UIImage) {
+        stagedCameraImage = image
+    }
+
+    public func presentStagedCameraCropIfNeeded() {
+        guard let image = stagedCameraImage else { return }
+        stagedCameraImage = nil
+        pendingCrop = PendingCrop(image: image)
+    }
+
+    public func confirmCrop(_ cropped: UIImage) {
+        pendingCrop = nil
+        image = cropped
+        onConfirmCrop?(cropped)
+    }
+
+    public func cancelCrop() {
+        pendingCrop = nil
     }
 
     public func loadPhoto(using loader: @MainActor () async throws -> Data?) async {
         await loadImage {
             guard let data = try await loader() else { return nil }
-            return UIImage(data: data)
+            return try await Self.decodePhotoData(data)
         }
     }
 
@@ -413,7 +492,7 @@ public final class PlaylistCoverSelection {
             try Task.checkCancellation()
             guard generation == requestGeneration else { return }
             guard let loaded else { photoError = true; return }
-            image = loaded
+            pendingCrop = PendingCrop(image: loaded)
         } catch {
             if generation == requestGeneration, !Task.isCancelled, !Self.isCancellation(error) {
                 photoError = true
@@ -430,11 +509,19 @@ public final class PlaylistCoverSelection {
         return data
     }
 
+    @concurrent private static func decodePhotoData(_ data: Data) async throws -> UIImage? {
+        try Task.checkCancellation()
+        if let cgImage = ImageSourceThumbnail.image(data, maxPixels: 2048) {
+            return UIImage(cgImage: cgImage)
+        }
+        return UIImage(data: data)
+    }
+
     @concurrent private static func decodeFile(_ url: URL) async throws -> UIImage? {
         try Task.checkCancellation()
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        return ImageSourceThumbnail.image(at: url, maxPixels: 1536).map { UIImage(cgImage: $0) }
+        return ImageSourceThumbnail.image(at: url, maxPixels: 2048).map { UIImage(cgImage: $0) }
     }
 
     private static func isCancellation(_ error: Error) -> Bool {
@@ -447,21 +534,25 @@ public final class PlaylistCoverSelection {
 public struct PlaylistCoverMenu: View {
     public let selection: PlaylistCoverSelection
     public let accessibilityLabel: String
+    public var resetTitle: String? = nil
+    public var onReset: (() -> Void)? = nil
 
     public var body: some View {
         Menu {
             Button(pageText("拍照"), systemImage: "camera") {
-                selection.prepareForSelection()
-                selection.showsCamera = true
+                selection.start(.camera)
             }
             .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
             Button(pageText("选取照片"), systemImage: "photo.on.rectangle") {
-                selection.prepareForSelection()
-                selection.showsPhotoPicker = true
+                selection.start(.photoLibrary)
             }
             Button(pageText("选取文件"), systemImage: "folder") {
-                selection.prepareForSelection()
-                selection.showsFilePicker = true
+                selection.start(.files)
+            }
+            if let resetTitle, let onReset {
+                Section {
+                    Button(resetTitle, systemImage: "arrow.uturn.backward", role: .destructive, action: onReset)
+                }
             }
         } label: {
             Group {
@@ -484,12 +575,27 @@ public struct PlaylistCoverPicker: ViewModifier {
     @Bindable public var selection: PlaylistCoverSelection
     @Environment(\.colorScheme) private var colorScheme
 
+    public init(selection: PlaylistCoverSelection) {
+        self.selection = selection
+    }
+
     public func body(content: Content) -> some View {
         content
-            .fullScreenCover(isPresented: $selection.showsCamera) {
-                PlaylistCoverCamera(image: $selection.image)
-                    .ignoresSafeArea()
-                    .preferredColorScheme(colorScheme)
+            .fullScreenCover(isPresented: $selection.showsCamera, onDismiss: {
+                selection.presentStagedCameraCropIfNeeded()
+            }) {
+                PlaylistCoverCamera { captured in
+                    selection.stageCameraImage(captured)
+                }
+                .ignoresSafeArea()
+                .preferredColorScheme(colorScheme)
+            }
+            .fullScreenCover(item: $selection.pendingCrop) { pending in
+                PlaylistCoverCropperView(
+                    image: pending.image,
+                    onCancel: { selection.cancelCrop() },
+                    onConfirm: { cropped in selection.confirmCrop(cropped) }
+                )
             }
             .photosPicker(isPresented: $selection.showsPhotoPicker, selection: $selection.photo, matching: .images)
             .fileImporter(isPresented: $selection.showsFilePicker, allowedContentTypes: [.image]) { result in
@@ -498,6 +604,7 @@ public struct PlaylistCoverPicker: ViewModifier {
             .task(id: selection.photo) {
                 guard let photo = selection.photo else { return }
                 await selection.loadPhoto { try await photo.loadTransferable(type: Data.self) }
+                if selection.photo == photo { selection.photo = nil }
             }
             .onDisappear { selection.cancelPendingLoad() }
             .alert(pageText("无法读取图片"), isPresented: $selection.photoError) {
@@ -544,7 +651,7 @@ public struct PlaylistDestinationPicker: View {
 }
 
 private struct PlaylistCoverCamera: UIViewControllerRepresentable {
-    @Binding var image: UIImage?
+    let onCapture: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -563,7 +670,9 @@ private struct PlaylistCoverCamera: UIViewControllerRepresentable {
         let parent: PlaylistCoverCamera
         init(_ parent: PlaylistCoverCamera) { self.parent = parent }
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            parent.image = info[.originalImage] as? UIImage
+            if let captured = info[.originalImage] as? UIImage {
+                parent.onCapture(captured)
+            }
             parent.dismiss()
         }
         func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }

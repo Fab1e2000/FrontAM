@@ -1162,6 +1162,57 @@ extension View {
                                   colorScheme: ColorScheme? = nil) -> some View {
         modifier(PlaylistEditSheet(library: library, songs: songs, colorScheme: colorScheme))
     }
+
+    public func playlistCoverCustomization(_ library: any FrontAMPlaylistSource,
+                                           colorScheme: ColorScheme? = nil) -> some View {
+        modifier(PlaylistCoverCustomization(library: library, colorScheme: colorScheme))
+    }
+}
+
+private struct PlaylistCoverCustomization: ViewModifier {
+    let library: any FrontAMPlaylistSource
+    let colorScheme: ColorScheme?
+    @State private var selection = PlaylistCoverSelection()
+    @State private var activePlaylistID: String?
+
+    func body(content: Content) -> some View {
+        let pendingReset = library.pendingCoverReset
+        return content
+            .modifier(PlaylistCoverPicker(selection: selection))
+            .onChange(of: library.pendingCoverEdit?.id) { _, _ in
+                guard let request = library.pendingCoverEdit else { return }
+                library.pendingCoverEdit = nil
+                activePlaylistID = request.playlistID
+                selection.onConfirmCrop = { cropped in
+                    guard let playlistID = activePlaylistID else { return }
+                    activePlaylistID = nil
+                    LibraryHaptics.success()
+                    library.setPlaylistArtwork(playlistID, artwork: .image(Image(uiImage: cropped)))
+                }
+                selection.start(request.source)
+            }
+            .nativeAlert(
+                pageText("恢复默认封面？"),
+                message: pageText("将移除当前的自定义封面，并恢复为默认样式。"),
+                isPresented: Binding(
+                    get: { library.pendingCoverReset != nil },
+                    set: {
+                        if !$0, pendingReset?.id == library.pendingCoverReset?.id {
+                            library.pendingCoverReset = nil
+                        }
+                    }
+                ),
+                colorScheme: colorScheme,
+                actions: [
+                    NativeAlertAction(pageText("恢复默认封面"), style: .destructive) {
+                        guard let playlist = pendingReset else { return }
+                        LibraryHaptics.success()
+                        library.resetPlaylistArtwork(playlist.id)
+                    },
+                    NativeAlertAction(pageText("取消"), style: .cancel),
+                ]
+            )
+    }
 }
 
 private struct PlaylistEditSheet: ViewModifier {
