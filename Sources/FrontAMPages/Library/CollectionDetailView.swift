@@ -223,6 +223,8 @@ private struct CollectionDetailContent: View {
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
     @ScaledMetric(relativeTo: .subheadline) private var albumFooterFontSize: CGFloat = 15
     @State private var query = ""
+    @State private var sort = DetailSort.order
+    @State private var pendingSortedPlay = false
     @State private var isConfirmingAlbumDeletion = false
     @State private var headerScrollDistance = PlaylistScrollDistance()
     @State private var searchProjection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
@@ -277,7 +279,16 @@ private struct CollectionDetailContent: View {
                 if let route = detail.route {
                     let item = LibraryShelfItem(id: detail.title, title: detail.title, artwork: detail.artwork, route: route,
                         isFavorite: detail.isFavorite, isPinned: detail.isPinned)
-                    LibraryMenuContents(sections: toolbarActions.toolbarSections(for: item, route: route), firstSectionIsRow: detail.kind == .album)
+                    let sections = toolbarActions.toolbarSections(for: item, route: route)
+                    if detail.kind == .playlist, sections.count >= 2 {
+                        LibraryMenuContents(sections: Array(sections.prefix(2)), firstSectionIsRow: false)
+                        Section {
+                            DetailSortMenu(sort: $sort)
+                        }
+                        LibraryMenuContents(sections: Array(sections.dropFirst(2)), firstSectionIsRow: false)
+                    } else {
+                        LibraryMenuContents(sections: sections, firstSectionIsRow: detail.kind == .album)
+                    }
                 }
             } label: {
                 Label(pageText("更多"), systemImage: "ellipsis").foregroundStyle(palette.iconColor)
@@ -322,18 +333,48 @@ private struct CollectionDetailContent: View {
         let hasMore: Bool
     }
 
+    private struct SortedPlayTrigger: Equatable {
+        let pending: Bool
+        let hasMore: Bool
+        let input: TrackFilterProjectionInput
+    }
+
     private var legacyList: some View {
-        let filterInput = query.isEmpty ? nil : TrackFilterProjectionInput(tracks: detail.songs, query: query)
-        let shownSongs = filterInput.map { input in
-            searchProjection.currentValue(for: input, fastPath: TrackFilterProjection.fastPath, placeholder: { _ in .empty }).tracks
-        } ?? detail.songs
+        let activeSort = detail.kind == .playlist ? sort : .order
+        let filterInput = TrackFilterProjectionInput(tracks: detail.songs, query: query, sort: activeSort)
+        let needsProjection = !filterInput.followsPlaylistOrder
+        let shownSongs: [LibrarySongItem] = if needsProjection {
+            searchProjection.currentValue(
+                for: filterInput,
+                fastPath: TrackFilterProjection.fastPath,
+                placeholder: { input in
+                    input.query.isEmpty
+                        ? TrackFilterProjectionResult(input: input.tracks, totalDuration: input.tracks.reduce(0) { $0 + $1.duration })
+                        : .empty
+                }
+            ).tracks
+        } else {
+            detail.songs
+        }
         let footerText = (query.isEmpty && hasMoreSongs)
             ? pageText("\(totalSongCount ?? shownSongs.count)首歌")
             : summary(for: shownSongs)
+        let playAction: (() -> Void)? = needsProjection ? {
+            LibraryHaptics.impact()
+            if (!hasMoreSongs || LibraryNetworkAccess.isOffline),
+               searchProjection.isResolved(for: filterInput, fastPath: TrackFilterProjection.fastPath) {
+                pendingSortedPlay = false
+                guard !shownSongs.isEmpty else { return }
+                songActions.play(shownSongs, 0, detail.title)
+            } else {
+                pendingSortedPlay = true
+            }
+        } : nil
         var list = NativePlaylistTrackList(
             songs: shownSongs,
             title: detail.title,
-            header: AnyView(headerContainer(albumBackground: detail.kind == .album ? detail.albumBackdrop?.color : nil)),
+            header: AnyView(headerContainer(albumBackground: detail.kind == .album ? detail.albumBackdrop?.color : nil,
+                                            onPlay: playAction)),
             banner: nil,
             footer: AnyView(Text(footerText)
                 .font(.subheadline)
@@ -352,19 +393,44 @@ private struct CollectionDetailContent: View {
             scrollDistance: (isFavorites || usesImmersiveHeader) ? headerScrollDistance : nil,
             footerContentID: "\(footerText)\n\(sizeClass == .regular)",
             onPlaySong: { _, index in songActions.play(shownSongs, index, detail.title) },
-            onReachedEnd: (query.isEmpty && hasMoreSongs) ? onReachedEnd : nil
+            onReachedEnd: (filterInput.followsPlaylistOrder && hasMoreSongs) ? onReachedEnd : nil
         )
         list.usesDetailInk = true
         list.snapsBackToHeader = usesImmersiveHeader
         return list
         .ignoresSafeArea(.container, edges: .vertical)
-        .task(id: CompleteCollectionSearchRequest(active: !query.isEmpty, hasMore: hasMoreSongs)) {
-            if !query.isEmpty && hasMoreSongs { await onPrepareCompleteCollection?() }
+        .task(id: CompleteCollectionSearchRequest(active: needsProjection, hasMore: hasMoreSongs)) {
+            if needsProjection && hasMoreSongs { await onPrepareCompleteCollection?() }
         }
         .task(id: filterInput) {
-            guard let filterInput else { return }
+            guard needsProjection else { return }
             await TrackFilterProjection.update(searchProjection, for: filterInput)
         }
+        .task(id: SortedPlayTrigger(pending: pendingSortedPlay, hasMore: hasMoreSongs, input: filterInput)) {
+            guard pendingSortedPlay else { return }
+            if hasMoreSongs && !LibraryNetworkAccess.isOffline {
+                await onPrepareCompleteCollection?()
+                if !Task.isCancelled && hasMoreSongs { pendingSortedPlay = false }
+                return
+            }
+            let result: TrackFilterProjectionResult
+            if let immediate = searchProjection.resolvedValue(for: filterInput)
+                ?? TrackFilterProjection.fastPath(filterInput) {
+                result = immediate
+            } else if let loaded = await TrackFilterProjection.result(for: filterInput) {
+                result = loaded
+            } else {
+                pendingSortedPlay = false
+                return
+            }
+            guard !Task.isCancelled, pendingSortedPlay else { return }
+            pendingSortedPlay = false
+            guard !result.tracks.isEmpty else { return }
+            songActions.play(result.tracks, 0, detail.title)
+        }
+        .onChange(of: sort) { _, _ in pendingSortedPlay = false }
+        .onChange(of: query) { _, _ in pendingSortedPlay = false }
+        .onDisappear { pendingSortedPlay = false }
     }
 
     private func closeDetail() {
@@ -379,13 +445,13 @@ private struct CollectionDetailContent: View {
         return actions
     }
 
-    @ViewBuilder private func headerContainer(albumBackground: Color?) -> some View {
+    @ViewBuilder private func headerContainer(albumBackground: Color?, onPlay: (() -> Void)? = nil) -> some View {
         if usesSplitHeader {
-            splitHeader(albumBackground: albumBackground)
+            splitHeader(albumBackground: albumBackground, onPlay: onPlay)
         } else {
             VStack(spacing: 0) {
                 header
-                CollectionActions(detail: detail, albumBackground: albumBackground)
+                CollectionActions(detail: detail, albumBackground: albumBackground, onPlay: onPlay)
                     .padding(.top, 13.5 + 4.0 / 3)
                     .padding(.bottom, 23 + 2.0 / 3)
             }
@@ -393,7 +459,7 @@ private struct CollectionDetailContent: View {
         }
     }
 
-    private func splitHeader(albumBackground: Color?) -> some View {
+    private func splitHeader(albumBackground: Color?, onPlay: (() -> Void)? = nil) -> some View {
         HStack(alignment: .bottom, spacing: 28) {
             Group {
                 if case .favorites = detail.artwork {
@@ -441,7 +507,7 @@ private struct CollectionDetailContent: View {
                         .padding(.top, 6)
                 }
                 Spacer(minLength: 18)
-                CollectionActions(detail: detail, albumBackground: albumBackground)
+                CollectionActions(detail: detail, albumBackground: albumBackground, onPlay: onPlay)
             }
             .frame(maxWidth: .infinity, minHeight: isFavorites ? 224 : 240, alignment: .bottomLeading)
         }
@@ -585,6 +651,7 @@ private struct FavoritesHeaderStar: View {
 private struct CollectionActions: View {
     let detail: CollectionDetail
     let albumBackground: Color?
+    var onPlay: (() -> Void)? = nil
     @Environment(\.collectionMenuActions) private var actions
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.collectionPagePalette) private var palette
@@ -604,7 +671,7 @@ private struct CollectionActions: View {
                 .disabled(!canPlay)
                 Button {
                     guard canPlay, let route = detail.route else { return }
-                    actions.play(route, false)
+                    if let onPlay { onPlay() } else { actions.play(route, false) }
                 } label: {
                     HStack(spacing: 5.5) {
                         Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold))

@@ -293,6 +293,48 @@ final class PlaylistTrackObservationTests: XCTestCase {
         }
     }
 
+    @MainActor func testPlaylistTrackSelectionStartsAtFirstTrackInSortedOrder() async {
+        let library = SummaryPlaylistSource()
+        library.tracks = [
+            LibrarySongItem(id: "c", title: "Charlie", artist: "Z", album: "C", albumArtist: "Z",
+                            trackNumber: 1, artwork: .missing, displaySource: .init()),
+            LibrarySongItem(id: "a", title: "Alpha", artist: "M", album: "A", albumArtist: "M",
+                            trackNumber: 2, artwork: .missing, displaySource: .init()),
+            LibrarySongItem(id: "b", title: "Bravo", artist: "A", album: "B", albumArtist: "A",
+                            trackNumber: 3, artwork: .missing, displaySource: .init()),
+        ]
+        library.onlineHasMore.removeAll()
+        let projection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
+
+        let headerPlay = PlaylistTrackSelection(
+            playlistID: library.item.id,
+            ownerID: library.item.sourceOwnerID,
+            songID: "",
+            query: "",
+            sort: .title,
+            startsAtFirstTrack: true
+        )
+        guard case let .ready(queue, index) = await headerPlay.prepare(in: library, projection: projection) else {
+            return XCTFail("Expected sorted header play to succeed")
+        }
+        XCTAssertEqual(queue.map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(index, 0)
+
+        let artistPlay = PlaylistTrackSelection(
+            playlistID: library.item.id,
+            ownerID: library.item.sourceOwnerID,
+            songID: "",
+            query: "",
+            sort: .artist,
+            startsAtFirstTrack: true
+        )
+        guard case let .ready(artistQueue, artistIndex) = await artistPlay.prepare(in: library, projection: projection) else {
+            return XCTFail("Expected artist-sorted header play to succeed")
+        }
+        XCTAssertEqual(artistQueue.map(\.id), ["b", "a", "c"])
+        XCTAssertEqual(artistIndex, 0)
+    }
+
     @MainActor func testTrackMetadataUpdatePreservesCellsAndDuplicateSelectionAcrossSections() throws {
         var songs = [("a", "First"), ("b", "Other"), ("a", "Duplicate")].map { id, title in
             LibrarySongItem(id: id, title: title, artist: "Artist", album: "", albumArtist: "",

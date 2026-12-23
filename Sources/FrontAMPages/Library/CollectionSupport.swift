@@ -7,6 +7,22 @@ public enum DetailSort: String, CaseIterable, Identifiable, Sendable {
     public var title: String { pageText(.init(stringLiteral: rawValue)) }
 }
 
+public struct DetailSortMenu: View {
+    @Binding public var sort: DetailSort
+
+    public init(sort: Binding<DetailSort>) {
+        self._sort = sort
+    }
+
+    public var body: some View {
+        Menu(pageText("排序方式"), systemImage: "arrow.up.arrow.down") {
+            Picker(pageText("排序方式"), selection: $sort) {
+                ForEach(DetailSort.allCases) { value in Text(value.title).tag(value) }
+            }
+        }
+    }
+}
+
 public struct TrackFilterProjectionInput: Equatable {
     public let tracks: [LibrarySongItem]
     public let query: String

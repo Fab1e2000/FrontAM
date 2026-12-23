@@ -184,7 +184,9 @@ public struct PlaylistDetailView: View {
         .task(id: FullCollectionRequest(playlistID: playlistID, query: query, sort: sort,
                                         hasMore: hasMore)) {
             guard !isDownloadedScope else { return }
-            if !query.isEmpty || sort != .order { _ = await library.prepareCompleteCollection(playlistID) }
+            if !query.isEmpty || sort != .order {
+                _ = await library.prepareCompleteCollection(playlistID)
+            }
         }
         .task(id: input) {
             await TrackFilterProjection.update(projection, for: input)
@@ -202,6 +204,7 @@ public struct PlaylistDetailView: View {
         .onChange(of: playlistID) { _, _ in
             pendingPlayback = nil
             backdrop = nil
+            sort = .order
         }
         .onDisappear { pendingPlayback = nil }
         .playlistSubmission(submission, colorScheme: preparedBackdrop?.colorScheme)
@@ -246,7 +249,15 @@ public struct PlaylistDetailView: View {
         let hasMore = self.hasMore
         let displayed = input.followsPlaylistOrder
             ? orderedProjection.value(for: input, calculate: input.calculate)
-            : projection.currentValue(for: input, fastPath: TrackFilterProjection.fastPath, placeholder: { _ in .empty })
+            : projection.currentValue(
+                for: input,
+                fastPath: TrackFilterProjection.fastPath,
+                placeholder: { value in
+                    value.query.isEmpty
+                        ? TrackFilterProjectionResult(input: value.tracks, totalDuration: totalDuration(of: value.tracks))
+                        : .empty
+                }
+            )
         let scheme = preparedBackdrop?.colorScheme ?? colorScheme
         let errorBanner: AnyView?
         if isDownloadedScope {
@@ -297,7 +308,7 @@ public struct PlaylistDetailView: View {
         var list = NativePlaylistTrackList(
             songs: awaitingDetail ? [] : displayed.tracks,
             title: playlist.title,
-            header: AnyView(header(playlist, tracks: tracks)
+            header: AnyView(header(playlist, tracks: tracks, input: input, displayed: displayed)
                 .padding(.horizontal, (hasFeaturedHeader || usesImmersiveHeader || usesSplitHeader) ? 0 : 20)
                 .padding(.bottom, hasFeaturedHeader ? 20 : (tracks.isEmpty ? 39 : (usesSplitHeader ? 28 : 24)))),
             banner: errorBanner,
@@ -320,12 +331,12 @@ public struct PlaylistDetailView: View {
                         animateLocalRemoval: !reducesMotion
                     )
                 }),
-            pendingPlaybackSongID: pendingPlayback?.songID,
+            pendingPlaybackSongID: pendingPlayback?.startsAtFirstTrack == true ? nil : pendingPlayback?.songID,
             footerContentID: footerContentID,
             onPlaySong: { _, index in requestPlayback(at: index, in: playlist, displayed: displayed) },
             onAddMusic: { showsAddMusic = true },
             onReachedEnd: {
-                guard hasMore, query.isEmpty, sort == .order,
+                guard hasMore, input.followsPlaylistOrder,
                       library.onlineErrors[playlistID] == nil else { return }
                 Task { await library.loadMoreOnlinePlaylist?(playlistID) }
             }
@@ -335,7 +346,9 @@ public struct PlaylistDetailView: View {
         list.snapsBackToHeader = !usesSplitHeader && (hasFeaturedHeader || usesImmersiveHeader)
         list.footerContinuationColor = artists.isEmpty ? nil : UIColor(artistsBackground)
         list.rowPositions = awaitingDetail ? [] : displayed.rowPositions
-        list.pendingPlaybackPosition = pendingPlayback.map { .init(songID: $0.songID, occurrence: $0.occurrence) }
+        list.pendingPlaybackPosition = pendingPlayback.flatMap {
+            $0.startsAtFirstTrack ? nil : .init(songID: $0.songID, occurrence: $0.occurrence)
+        }
         if playlist.canEditTracks && !playlist.isAccountEditable {
             list.removeTrackAtIndex = { index in
                 guard displayed.sourceIndices.indices.contains(index) else { return }
@@ -388,15 +401,21 @@ public struct PlaylistDetailView: View {
         }
     }
 
-    @ViewBuilder private func header(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
+    @ViewBuilder private func header(_ playlist: LibraryPlaylistItem,
+                                     tracks: [LibrarySongItem],
+                                     input: TrackFilterProjectionInput,
+                                     displayed: TrackFilterProjectionResult) -> some View {
         if usesSplitHeader {
-            splitPlaylistHeader(playlist, tracks: tracks)
+            splitPlaylistHeader(playlist, tracks: tracks, input: input, displayed: displayed)
         } else {
-            stackedPlaylistHeader(playlist, tracks: tracks)
+            stackedPlaylistHeader(playlist, tracks: tracks, input: input, displayed: displayed)
         }
     }
 
-    private func splitPlaylistHeader(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
+    private func splitPlaylistHeader(_ playlist: LibraryPlaylistItem,
+                                     tracks: [LibrarySongItem],
+                                     input: TrackFilterProjectionInput,
+                                     displayed: TrackFilterProjectionResult) -> some View {
         HStack(alignment: .bottom, spacing: 28) {
             Group {
                 if let featuredStyle {
@@ -516,8 +535,7 @@ public struct PlaylistDetailView: View {
                         .disabled(tracks.isEmpty)
                         Button {
                             guard !self.tracks.isEmpty else { return }
-                            pendingPlayback = nil
-                            collectionActions.play(route, false)
+                            playFromHeader(playlist, input: input, displayed: displayed)
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold))
@@ -560,7 +578,10 @@ public struct PlaylistDetailView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func stackedPlaylistHeader(_ playlist: LibraryPlaylistItem, tracks: [LibrarySongItem]) -> some View {
+    private func stackedPlaylistHeader(_ playlist: LibraryPlaylistItem,
+                                       tracks: [LibrarySongItem],
+                                       input: TrackFilterProjectionInput,
+                                       displayed: TrackFilterProjectionResult) -> some View {
         VStack(spacing: 0) {
             if let featuredStyle {
                 if let ribbonAction = featuredStyle.featuredRibbonAction {
@@ -691,8 +712,7 @@ public struct PlaylistDetailView: View {
                         .disabled(tracks.isEmpty)
                         Button {
                             guard !self.tracks.isEmpty else { return }
-                            pendingPlayback = nil
-                            collectionActions.play(route, false)
+                            playFromHeader(playlist, input: input, displayed: displayed)
                         } label: {
                             HStack(spacing: 5) {
                                 Image(systemName: "play.fill").font(.system(size: 18, weight: .semibold))
@@ -798,6 +818,33 @@ public struct PlaylistDetailView: View {
         durationProjection.value(for: tracks) { tracks.reduce(0) { $0 + $1.duration } }
     }
 
+    private func playFromHeader(_ playlist: LibraryPlaylistItem,
+                                input: TrackFilterProjectionInput,
+                                displayed: TrackFilterProjectionResult) {
+        if input.followsPlaylistOrder {
+            pendingPlayback = nil
+            collectionActions.play(route, false)
+            return
+        }
+        LibraryHaptics.impact()
+        if (isDownloadedScope || LibraryNetworkAccess.isOffline || !hasMore),
+           projection.isResolved(for: input, fastPath: TrackFilterProjection.fastPath) {
+            pendingPlayback = nil
+            guard !displayed.tracks.isEmpty else { return }
+            finishPlayback(.ready(displayed.tracks, index: 0), acknowledged: true)
+            return
+        }
+        pendingPlayback = PlaylistTrackSelection(
+            playlistID: playlistID,
+            ownerID: playlist.sourceOwnerID,
+            songID: "",
+            query: query,
+            sort: sort,
+            startsAtFirstTrack: true
+        )
+        AccessibilityNotification.Announcement(pageText("正在准备播放")).post()
+    }
+
     private func requestPlayback(at index: Int, in playlist: LibraryPlaylistItem, displayed: TrackFilterProjectionResult) {
         guard displayed.tracks.indices.contains(index) else { return }
         if isDownloadedScope || LibraryNetworkAccess.isOffline || !hasMore {
@@ -870,11 +917,7 @@ public struct PlaylistDetailView: View {
         if let moveToFolder = actions.moveToFolder {
             Button(pageText("移到文件夹"), systemImage: "folder", action: moveToFolder)
         }
-        Menu(pageText("排序方式"), systemImage: "arrow.up.arrow.down") {
-            Picker(pageText("排序方式"), selection: $sort) {
-                ForEach(DetailSort.allCases) { value in Text(value.title).tag(value) }
-            }
-        }
+        DetailSortMenu(sort: $sort)
         LibraryMenuContents(sections: [
             collectionActions.queueItems(route, isDisabled: tracks.isEmpty)
         ], firstSectionIsRow: false)
@@ -908,11 +951,7 @@ public struct PlaylistDetailView: View {
         Section {
             if playlist.canEditTracks { Button(pageText("编辑"), systemImage: "pencil") { showsEditor = true } }
             Button(pageText("开始协作"), systemImage: "person.badge.plus") {}.disabled(true)
-            Menu(pageText("排序方式"), systemImage: "arrow.up.arrow.down") {
-                Picker(pageText("排序方式"), selection: $sort) {
-                    ForEach(DetailSort.allCases) { value in Text(value.title).tag(value) }
-                }
-            }
+            DetailSortMenu(sort: $sort)
             if !isDownloadedScope { Menu(pageText("移到文件夹"), systemImage: "folder") {
                 Button { library.move(playlistID: playlistID, to: nil) } label: {
                     Label(pageText("播放列表"), systemImage: library.folderID(of: playlistID) == nil ? "checkmark" : "music.note.list")
@@ -1022,6 +1061,7 @@ public struct PlaylistTrackSelection: Equatable {
     public let occurrence: Int
     public let query: String
     public let sort: DetailSort
+    public let startsAtFirstTrack: Bool
 
     public enum Outcome {
         case ready([LibrarySongItem], index: Int)
@@ -1041,8 +1081,14 @@ public struct PlaylistTrackSelection: Equatable {
             return .failed(library.onlineErrors[playlistID] ?? pageText("播放列表尚未完整加载，请重试"))
         }
 
-        let input = TrackFilterProjectionInput(tracks: library.songs(in: playlistID), query: query, sort: sort)
-        if input.followsPlaylistOrder { return outcome(in: input.tracks) }
+        let input = TrackFilterProjectionInput(tracks: library.songs(in: playlistID),
+                                               query: query, sort: sort)
+        if input.followsPlaylistOrder {
+            if startsAtFirstTrack {
+                return input.tracks.isEmpty ? .failed(pageText("歌曲已不在当前播放列表，请重试")) : .ready(input.tracks, index: 0)
+            }
+            return outcome(in: input.tracks)
+        }
         let result: TrackFilterProjectionResult
         if let immediate = projection.resolvedValue(for: input) ?? TrackFilterProjection.fastPath(input) {
             result = immediate
@@ -1050,6 +1096,9 @@ public struct PlaylistTrackSelection: Equatable {
             guard let loaded = await TrackFilterProjection.result(for: input),
                   isCurrent(in: library) else { return .cancelled }
             result = loaded
+        }
+        if startsAtFirstTrack {
+            return result.tracks.isEmpty ? .failed(pageText("歌曲已不在当前播放列表，请重试")) : .ready(result.tracks, index: 0)
         }
         let key = PlaylistTrackPosition(songID: songID, occurrence: occurrence)
         guard let index = result.rowPositions.firstIndex(of: key) else {
@@ -1086,13 +1135,16 @@ public struct PlaylistTrackSelection: Equatable {
                 ownerID: String? = nil,
                 songID: String,
                 query: String,
-                sort: DetailSort, occurrence: Int = 0) {
+                sort: DetailSort,
+                occurrence: Int = 0,
+                startsAtFirstTrack: Bool = false) {
         self.occurrence = occurrence
         self.playlistID = playlistID
         self.ownerID = ownerID
         self.songID = songID
         self.query = query
         self.sort = sort
+        self.startsAtFirstTrack = startsAtFirstTrack
     }
 }
 
