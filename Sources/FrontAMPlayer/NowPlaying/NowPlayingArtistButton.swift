@@ -1,6 +1,16 @@
 import SwiftUI
 import UIKit
 
+enum NowPlayingArtistLayerRole: Sendable {
+    case combined
+    case visualOnly
+    case interactionOnly
+}
+
+extension EnvironmentValues {
+    @Entry var nowPlayingArtistLayerRole: NowPlayingArtistLayerRole = .combined
+}
+
 struct NowPlayingArtistButton: View {
     let track: PlayerTrack
     var interactive = true
@@ -8,6 +18,7 @@ struct NowPlayingArtistButton: View {
     var fontSize: CGFloat = 20
     var fontSizeIsScaled = false
     @ScaledMetric private var scaledLineHeight: CGFloat
+    @Environment(\.nowPlayingArtistLayerRole) private var layerRole
 
     init(track: PlayerTrack, interactive: Bool = true, lineHeight: CGFloat = 26,
          fontSize: CGFloat = 20, fontSizeIsScaled: Bool = false) {
@@ -25,17 +36,26 @@ struct NowPlayingArtistButton: View {
 
     var body: some View {
         if interactive {
-            label
-                .accessibilityHidden(true)
-                .frame(
-                    maxWidth: .infinity,
-                    minHeight: max(28, resolvedLineHeight),
-                    maxHeight: max(28, resolvedLineHeight),
-                    alignment: .leading
-                )
-                .overlay {
-                    NowPlayingArtistMenuButton(track: track, lineHeight: resolvedLineHeight)
-                }
+            let height = max(28, resolvedLineHeight)
+            switch layerRole {
+            case .combined:
+                label
+                    .accessibilityHidden(true)
+                    .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
+                    .overlay {
+                        NowPlayingArtistMenuButton(track: track, lineHeight: resolvedLineHeight)
+                    }
+            case .visualOnly:
+                label
+                    .accessibilityHidden(true)
+                    .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
+            case .interactionOnly:
+                Color.clear
+                    .frame(maxWidth: .infinity, minHeight: height, maxHeight: height, alignment: .leading)
+                    .overlay {
+                        NowPlayingArtistMenuButton(track: track, lineHeight: resolvedLineHeight)
+                    }
+            }
         } else {
             label.frame(height: resolvedLineHeight)
         }
@@ -138,6 +158,7 @@ private struct NowPlayingArtistMenuButton: UIViewRepresentable {
 
     func makeUIView(context: Context) -> ExpandedHitTestArtistButton {
         let button = ExpandedHitTestArtistButton(type: .system)
+        button.backgroundColor = .clear
         button.contentHorizontalAlignment = .leading
         button.titleLabel?.font = .systemFont(ofSize: 20)
         button.titleLabel?.lineBreakMode = .byTruncatingTail

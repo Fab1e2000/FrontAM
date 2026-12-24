@@ -827,6 +827,11 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
             .clipped()
             .padding(.leading, -viewportInsets.leadingBleed)
             .padding(.trailing, -viewportInsets.trailingBleed)
+            .overlay(alignment: rowSpacing == nil ? .topLeading : .leading) {
+                if !viewportInsets.fadesOnlyWhenSliding {
+                    artistInteractionOverlay(currentSong: displayedSong, pinnedArtist: pinnedArtist)
+                }
+            }
             .contentShape(.rect)
             .modifier(TrackSwipeGestureModifier(
                 isEnabled: sharedController == nil,
@@ -907,20 +912,22 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
             isStationary: false
         )
 
+        let separatesArtistInteraction = !viewportInsets.fadesOnlyWhenSliding
         let rawArtistStack = ZStack(alignment: rowSpacing == nil ? .topLeading : .leading) {
             ForEach(slots) { slot in
                 let slotPinned = slot.isCurrent && pinnedArtist
                 let hidden = !slot.isCurrent && pinnedArtist
                 artist(slot.track, slot.isCurrent)
-                    .environment(\.nowPlayingVibrantDeferBlendMode, !viewportInsets.fadesOnlyWhenSliding)
+                    .environment(\.nowPlayingArtistLayerRole, separatesArtistInteraction ? .visualOnly : .combined)
+                    .environment(\.nowPlayingVibrantDeferBlendMode, separatesArtistInteraction)
                     .modifier(TrackSwipeSlotOffsetModifier(
                         motion: controller.motion,
                         baseOffset: slot.baseOffset,
                         isPinned: slotPinned || hidden
                     ))
                     .opacity(hidden ? 0 : 1)
-                    .allowsHitTesting(slot.isCurrent)
-                    .accessibilityHidden(!slot.isCurrent)
+                    .allowsHitTesting(separatesArtistInteraction ? false : slot.isCurrent)
+                    .accessibilityHidden(separatesArtistInteraction ? true : !slot.isCurrent)
             }
         }
 
@@ -936,6 +943,35 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
                 titleStack
                 artistStack
             }
+        }
+    }
+
+    @ViewBuilder
+    private func artistInteractionOverlay(currentSong: PlayerTrack, pinnedArtist: Bool) -> some View {
+        let interactiveArtist = artist(currentSong, true)
+            .environment(\.nowPlayingArtistLayerRole, .interactionOnly)
+            .modifier(TrackSwipeSlotOffsetModifier(
+                motion: controller.motion,
+                baseOffset: 0,
+                isPinned: pinnedArtist
+            ))
+            .allowsHitTesting(!controller.isDragging)
+
+        if let rowSpacing {
+            VStack(alignment: .leading, spacing: rowSpacing) {
+                title(currentSong, false)
+                    .hidden()
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                interactiveArtist
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            ZStack(alignment: .topLeading) {
+                Color.clear
+                interactiveArtist
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
     }
 
