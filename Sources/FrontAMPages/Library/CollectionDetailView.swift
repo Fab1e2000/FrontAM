@@ -669,6 +669,7 @@ private struct FavoritesHeaderStar: View {
 
     var body: some View {
         let currentDistance = playlistScrollDistance?.distance ?? scrollDistance
+        let searchClearance = min(max(playlistScrollDistance?.searchBarClearance ?? 0, 0), 33)
         let distance = min(max(currentDistance, 0), 490)
         let opacity = 1 - min(max(distance - 130, 0) / 360, 1)
         let blurRadius = reducesMotion ? 0 : min(max(distance - 110, 0) * 0.15, 57)
@@ -682,7 +683,7 @@ private struct FavoritesHeaderStar: View {
                     .scaleEffect(reducesMotion ? 1 : 1 + max(-currentDistance, 0) / 266, anchor: .bottom)
                     .blur(radius: blurRadius)
                     .opacity(opacity)
-                    .offset(y: -33 + (reducesMotion ? 0 : distance * 0.24))
+                    .offset(y: -33 + searchClearance + (reducesMotion ? 0 : distance * 0.24))
                     .accessibilityHidden(true)
             }
         }

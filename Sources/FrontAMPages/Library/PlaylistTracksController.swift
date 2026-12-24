@@ -700,6 +700,11 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
     public override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         layoutFooterContinuation()
+        updateScrollMetrics()
+    }
+
+    public override func scrollViewDidChangeAdjustedContentInset(_ scrollView: UIScrollView) {
+        updateScrollMetrics()
     }
 
     private func layoutFooterContinuation() {
@@ -767,11 +772,56 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             scrollView.contentOffset.y = -scrollView.adjustedContentInset.top
         }
         layoutFooterContinuation()
+        updateScrollMetrics()
+    }
+
+    private func updateScrollMetrics() {
         guard let scrollDistance = model?.scrollDistance else { return }
-        let next = min(scrollView.contentOffset.y + scrollView.adjustedContentInset.top, 500)
+        let next = min(collectionView.contentOffset.y + collectionView.adjustedContentInset.top, 500)
         if abs(scrollDistance.distance - next) > 0.25 {
             scrollDistance.distance = next
         }
+        let clearance = revealedSearchBarHeight()
+        if abs(scrollDistance.searchBarClearance - clearance) > 0.25 {
+            scrollDistance.searchBarClearance = clearance
+        }
+    }
+
+    private func activeSearchBar() -> UISearchBar? {
+        var current: UIViewController? = self
+        while let controller = current {
+            if let search = controller.navigationItem.searchController {
+                return search.searchBar
+            }
+            current = controller.parent
+        }
+        return nil
+    }
+
+    private func revealedSearchBarHeight() -> CGFloat {
+        guard let navBar = navigationController?.navigationBar,
+              let searchBar = activeSearchBar(),
+              searchBar.window != nil,
+              navBar.window != nil,
+              !searchBar.isHidden,
+              searchBar.alpha > 0.01 else { return 0 }
+        var visibleRect = searchBar.bounds
+        guard visibleRect.height > 0.5 else { return 0 }
+        var current: UIView = searchBar
+        while current !== navBar, let parent = current.superview {
+            if parent.isHidden || parent.alpha <= 0.01 || parent.bounds.height <= 0.5 { return 0 }
+            visibleRect = current.convert(visibleRect, to: parent)
+            if parent.clipsToBounds {
+                visibleRect = visibleRect.intersection(parent.bounds)
+            }
+            if visibleRect.isNull || visibleRect.height <= 0.5 { return 0 }
+            current = parent
+        }
+        guard current === navBar else { return 0 }
+        if navBar.clipsToBounds {
+            visibleRect = visibleRect.intersection(navBar.bounds)
+        }
+        return visibleRect.isNull ? 0 : max(0, visibleRect.height)
     }
 
     public func collectionView(_ collectionView: UICollectionView, prefetchItemsAt indexPaths: [IndexPath]) {

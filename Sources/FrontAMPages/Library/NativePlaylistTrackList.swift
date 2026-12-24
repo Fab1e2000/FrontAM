@@ -12,6 +12,7 @@ extension CollectionPagePalette {
 @MainActor @Observable
 public final class PlaylistScrollDistance {
     public var distance: CGFloat = 0
+    public var searchBarClearance: CGFloat = 0
 }
 
 extension EnvironmentValues {
