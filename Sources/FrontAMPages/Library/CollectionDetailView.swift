@@ -592,9 +592,12 @@ private struct CollectionDetailContent: View {
                     .frame(maxWidth: .infinity)
                     .background {
                         if usesDefaultFavoritesStyle {
-                            // Extend only the solid fill during pull-down, keeping the fade anchored to the title.
                             CollectionHeaderGradient(color: pageBackground)
-                                .background { Artwork.favoritesBackground.padding(.top, -500) }
+                                .background {
+                                    Artwork.favoritesBackground
+                                        .padding(.top, -500) // Cover pull-down without stretching the fade.
+                                        .padding(.bottom, 2) // Keep the light edge under the fade during zoom.
+                                }
                                 .padding(.top, -140)
                                 .padding(.bottom, -86)
                         }
