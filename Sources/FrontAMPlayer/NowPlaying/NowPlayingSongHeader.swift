@@ -120,7 +120,7 @@ struct NowPlayingSongHeader: View {
                     .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(playerText("显示播放控件"))
+            .accessibilityLabel(playerText("返回封面"))
             .accessibilityIdentifier("player.header.artwork")
         } else {
             artwork

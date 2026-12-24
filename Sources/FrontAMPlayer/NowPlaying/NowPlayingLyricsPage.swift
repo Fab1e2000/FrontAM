@@ -43,6 +43,7 @@ struct NowPlayingLyricsPage: View {
     let bottomOverlayExtension: CGFloat
     let fontScale: CGFloat
     let onRetry: (() -> Void)?
+    let onArtworkTap: (() -> Void)?
     let onInterfaceInteraction: (() -> Void)?
     let onInterfaceVisibilityChange: ((Bool) -> Void)?
     let onUserInteractionChange: ((Bool) -> Void)?
@@ -62,6 +63,7 @@ struct NowPlayingLyricsPage: View {
         bottomOverlayExtension: CGFloat = 0,
         fontScale: CGFloat = 1,
         onRetry: (() -> Void)? = nil,
+        onArtworkTap: (() -> Void)? = nil,
         onInterfaceInteraction: (() -> Void)? = nil,
         onInterfaceVisibilityChange: ((Bool) -> Void)? = nil,
         onUserInteractionChange: ((Bool) -> Void)? = nil
@@ -80,6 +82,7 @@ struct NowPlayingLyricsPage: View {
         self.bottomOverlayExtension = bottomOverlayExtension
         self.fontScale = fontScale
         self.onRetry = onRetry
+        self.onArtworkTap = onArtworkTap
         self.onInterfaceInteraction = onInterfaceInteraction
         self.onInterfaceVisibilityChange = onInterfaceVisibilityChange
         self.onUserInteractionChange = onUserInteractionChange
@@ -116,7 +119,7 @@ struct NowPlayingLyricsPage: View {
             artworkNamespace: artworkNamespace,
             usesReferenceLayout: usesReferencePortraitLayout,
             usesArtworkTransition: usesArtworkTransition,
-            onArtworkTap: onInterfaceInteraction
+            onArtworkTap: onArtworkTap
         )
     }
 
