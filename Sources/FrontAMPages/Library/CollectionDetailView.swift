@@ -146,7 +146,9 @@ public struct CollectionDetailView: View {
 
     private func pageBackground(for backdrop: AlbumArtworkBackdrop?) -> Color {
         if let backdrop { return backdrop.color }
-        if case .favorites? = detail?.artwork, colorScheme == .light { return Artwork.favoritesBackground }
+        if case .favorites? = detail?.artwork {
+            return colorScheme == .dark ? Color(red: 38 / 255, green: 39 / 255, blue: 42 / 255) : Artwork.favoritesBackground
+        }
         return Color(.systemBackground)
     }
 
@@ -587,6 +589,16 @@ private struct CollectionDetailContent: View {
                            height: textSize.isAccessibilitySize && !usesDefaultFavoritesStyle ? 180 : 266)
                     .padding(.top, 13)
                     .padding(.bottom, usesDefaultFavoritesStyle ? 36 : 23)
+                    .frame(maxWidth: .infinity)
+                    .background {
+                        if usesDefaultFavoritesStyle {
+                            // Extend only the solid fill during pull-down, keeping the fade anchored to the title.
+                            CollectionHeaderGradient(color: pageBackground)
+                                .background { Artwork.favoritesBackground.padding(.top, -500) }
+                                .padding(.top, -140)
+                                .padding(.bottom, -86)
+                        }
+                    }
             }
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 3) {

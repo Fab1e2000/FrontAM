@@ -55,20 +55,23 @@ private struct ImmersiveCollectionArtworkLayer<Content: View>: View {
             }
             .clipped()
             .overlay {
-                LinearGradient(
-                    stops: [
-                        .init(color: .clear, location: 0.45),
-                        .init(color: pageBackground.opacity(0.18), location: 0.60),
-                        .init(color: pageBackground.opacity(0.56), location: 0.74),
-                        .init(color: pageBackground.opacity(0.88), location: 0.85),
-                        .init(color: pageBackground, location: 0.93),
-                        .init(color: pageBackground, location: 1.0)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                .padding(.bottom, -2)
+                CollectionHeaderGradient(color: pageBackground)
+                    .padding(.bottom, -2)
             }
             .background(pageBackground)
+    }
+}
+
+struct CollectionHeaderGradient: View {
+    let color: Color
+
+    var body: some View {
+        // Smoothstep keeps the slope continuous and flat at both ends of the fade.
+        let stops = (0...32).map { index in
+            let t = Double(index) / 32
+            let opacity = t * t * (3 - 2 * t)
+            return Gradient.Stop(color: color.opacity(opacity), location: 0.54 + 0.46 * t)
+        }
+        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 }

@@ -150,10 +150,7 @@ private struct FeaturedRibbonLayer: View {
             .blur(radius: metrics.blurRadius)
             .opacity(metrics.opacity)
             .overlay {
-                LinearGradient(stops: [.init(color: .clear, location: 0.47),
-                                       .init(color: backdrop.color.opacity(0.35), location: 0.72),
-                                       .init(color: backdrop.color, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
+                CollectionHeaderGradient(color: backdrop.color)
             }
             .background(backdrop.color)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: backdrop)
