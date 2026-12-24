@@ -55,6 +55,7 @@ struct NowPlayingVibrantLabel: View {
     var opacity: Double = NowPlayingVisualHierarchy.subtitleOpacity
     @ScaledMetric private var scaledFontSize: CGFloat
     @Environment(\.trackSwipeVibrantEdge) private var trackSwipeEdge
+    @Environment(\.nowPlayingVibrantDeferBlendMode) private var deferBlendMode
 
     init(
         text: String,
@@ -81,10 +82,24 @@ struct NowPlayingVibrantLabel: View {
             .font(.system(size: resolvedFontSize, weight: .regular))
             .lineLimit(1)
             .truncationMode(.tail)
-            .modifier(TrackSwipeVibrantEdgeModifier(edge: trackSwipeEdge))
-            .nowPlayingPlusLighter(opacity)
+            .modifier(TrackSwipeVibrantEdgeModifier(edge: deferBlendMode ? nil : trackSwipeEdge))
+            .foregroundStyle(.white.opacity(opacity))
+            .modifier(OptionalPlusLighterBlend(isEnabled: !deferBlendMode))
             .accessibilityLabel(text)
             .allowsHitTesting(false)
+    }
+}
+
+private struct OptionalPlusLighterBlend: ViewModifier {
+    let isEnabled: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isEnabled {
+            content.blendMode(.plusLighter)
+        } else {
+            content
+        }
     }
 }
 
@@ -127,6 +142,9 @@ private struct NowPlayingArtistMenuButton: UIViewRepresentable {
         button.titleLabel?.font = .systemFont(ofSize: 20)
         button.titleLabel?.lineBreakMode = .byTruncatingTail
         button.setTitleColor(.clear, for: .normal)
+        button.setTitleColor(.clear, for: .highlighted)
+        button.setTitleColor(.clear, for: .selected)
+        button.setTitleColor(.clear, for: .disabled)
         button.accessibilityHint = String(localized: "打开歌曲位置菜单")
         configure(button, coordinator: context.coordinator)
         return button

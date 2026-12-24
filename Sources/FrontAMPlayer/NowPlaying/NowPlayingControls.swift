@@ -93,6 +93,7 @@ final class NowPlayingProgressInteraction {
 }
 
 struct NowPlayingProgressControl: View {
+    @Environment(\.nowPlayingTrackSwipeController) private var swipeController
     @Environment(PlayerState.self) private var player
     @Environment(PlayerActions.self) private var actions
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -150,6 +151,9 @@ struct NowPlayingProgressControl: View {
             interaction: interaction,
             allowsSpatialExpansion: allowsSpatialExpansion
         )
+        .onGeometryChange(for: CGFloat.self) {
+            $0.frame(in: .named(NowPlayingContentCoordinateSpace.name)).minY
+        } action: { swipeController?.progressTopY = $0 }
     }
 
     private func timeLabels(allowsSpatialExpansion: Bool) -> some View {

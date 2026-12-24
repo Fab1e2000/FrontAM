@@ -6,7 +6,7 @@ struct NowPlayingArtworkBackdrop: View {
     let artworkURL: URL?
     var trackID: String? = nil
     let nextArtworkURL: URL?
-    var isPlaying: Bool = true
+    var showsLyrics: Bool = false
     var ignoresSafeArea = true
     var onFrameChange: ((CGRect) -> Void)? = nil
     var onPaletteChange: ((NowPlayingBackdropPalette?) -> Void)? = nil
@@ -24,7 +24,7 @@ struct NowPlayingArtworkBackdrop: View {
         artworkURL: URL?,
         trackID: String? = nil,
         nextArtworkURL: URL? = nil,
-        isPlaying: Bool = true,
+        showsLyrics: Bool = false,
         ignoresSafeArea: Bool = true,
         onFrameChange: ((CGRect) -> Void)? = nil,
         onPaletteChange: ((NowPlayingBackdropPalette?) -> Void)? = nil
@@ -32,7 +32,7 @@ struct NowPlayingArtworkBackdrop: View {
         self.artworkURL = artworkURL
         self.trackID = trackID
         self.nextArtworkURL = nextArtworkURL
-        self.isPlaying = isPlaying
+        self.showsLyrics = showsLyrics
         _renderedTrackID = State(initialValue: trackID)
         self.ignoresSafeArea = ignoresSafeArea
         self.onFrameChange = onFrameChange
@@ -52,7 +52,7 @@ struct NowPlayingArtworkBackdrop: View {
     }
 
     private var animatesGradient: Bool {
-        canPrepare && isPlaying && !accessibilityReduceMotion
+        visualsActive && scenePhase == .active && !accessibilityReduceMotion
     }
 
     private var crossfadesTracks: Bool {
@@ -118,7 +118,8 @@ struct NowPlayingArtworkBackdrop: View {
     }
 
     private func mesh(for palette: NowPlayingBackdropPalette) -> some View {
-        NowPlayingMeshBackdrop(palette: palette, animates: animatesGradient, reduceMotion: accessibilityReduceMotion)
+        NowPlayingMeshBackdrop(palette: palette, animates: animatesGradient,
+                               showsLyrics: showsLyrics)
     }
 
     private func loadPalette(for url: URL) async -> NowPlayingBackdropPalette? {
@@ -134,43 +135,23 @@ struct NowPlayingArtworkBackdrop: View {
 private struct NowPlayingMeshBackdrop: View {
     let palette: NowPlayingBackdropPalette
     let animates: Bool
-    let reduceMotion: Bool
+    let showsLyrics: Bool
 
     @State private var clock = PausableAnimationClock()
 
-    private var runs: Bool { animates && !reduceMotion }
-
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !runs)) { tick in
-            let elapsed = reduceMotion ? 0.0 : clock.elapsed(at: tick.date)
-            let wave = Float(0.5 - 0.5 * cos(elapsed * .pi / 24.0))
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animates)) { tick in
+            let elapsed = clock.elapsed(at: tick.date)
             MeshGradient(
-                width: NowPlayingBackdropPalette.columns,
-                height: NowPlayingBackdropPalette.rows,
-                points: points(drift: wave),
-                colors: palette.swatches.map(\.color)
+                width: NowPlayingBackdropPalette.meshWidth,
+                height: NowPlayingBackdropPalette.meshHeight,
+                points: NowPlayingBackdropPalette.points,
+                colors: palette.frame(at: elapsed, lyrics: showsLyrics).map(\.color)
             )
+            .animation(animates ? .easeInOut(duration: 0.55) : nil, value: showsLyrics)
         }
-        .onAppear { clock.setActive(runs) }
-        .onChange(of: runs) { _, active in clock.setActive(active) }
+        .onAppear { clock.setActive(animates) }
+        .onChange(of: animates) { _, active in clock.setActive(active) }
         .onDisappear { clock.setActive(false) }
-    }
-
-    private func points(drift: Float) -> [SIMD2<Float>] {
-        let seed = palette.seed
-        func direction(_ bit: UInt64) -> Float { (seed >> bit) & 1 == 0 ? -1 : 1 }
-
-        let topX = 0.5 + 0.09 * drift * direction(1)
-        let leftY = 0.5 + 0.08 * drift * direction(3)
-        let centerX = 0.5 + 0.09 * drift * direction(5)
-        let centerY = 0.5 + 0.08 * drift * direction(7)
-        let rightY = 0.5 + 0.08 * drift * direction(9)
-        let bottomX = 0.5 + 0.09 * drift * direction(11)
-
-        return [
-            SIMD2<Float>(0, 0), SIMD2<Float>(topX, 0), SIMD2<Float>(1, 0),
-            SIMD2<Float>(0, leftY), SIMD2<Float>(centerX, centerY), SIMD2<Float>(1, rightY),
-            SIMD2<Float>(0, 1), SIMD2<Float>(bottomX, 1), SIMD2<Float>(1, 1),
-        ]
     }
 }

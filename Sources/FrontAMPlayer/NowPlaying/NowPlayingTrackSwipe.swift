@@ -15,6 +15,183 @@ extension EnvironmentValues {
         get { self[PlayerTrackSwipeGestureRoleKey.self] }
         set { self[PlayerTrackSwipeGestureRoleKey.self] = newValue }
     }
+
+    @Entry var nowPlayingTrackSwipeController: TrackSwipeController? = nil
+    @Entry var nowPlayingVibrantDeferBlendMode: Bool = false
+}
+
+struct TrackSwipeThresholds: Equatable, Sendable {
+    let commitFraction: CGFloat
+    let hapticRearmFraction: CGFloat
+    let commitVelocity: CGFloat
+    let minimumFlickDistance: CGFloat
+
+    static let compact = Self(
+        commitFraction: 0.30,
+        hapticRearmFraction: 0.22,
+        commitVelocity: 600,
+        minimumFlickDistance: 0
+    )
+
+    static let fullScreen = Self(
+        commitFraction: 0.58,
+        hapticRearmFraction: 0.49,
+        commitVelocity: 1400,
+        minimumFlickDistance: 88
+    )
+
+    static func fullScreenTriggerDistance(viewportWidth: CGFloat) -> CGFloat {
+        min(max(viewportWidth, 240) * 0.72, 200)
+    }
+
+    static func fullScreenVisualGain(slotDistance: CGFloat, triggerDistance: CGFloat) -> CGFloat {
+        guard triggerDistance > 1 else { return 1 }
+        return (max(slotDistance, 1) * fullScreen.commitFraction) / triggerDistance
+    }
+}
+
+struct LandscapeSongHeaderLayout {
+    let collapseDistance: CGFloat
+    let titleY: CGFloat
+    let opacity: CGFloat
+    let queueBottom: CGFloat
+
+    static let queueTop: CGFloat = 44
+
+    init(page: NowPlayingPage, height: CGFloat, rawPoints: CGFloat) {
+        collapseDistance = max(0, height * NowPlayingColumns.lyricsTopFraction - Self.queueTop)
+        let travel = page == .queue ? min(collapseDistance, -rawPoints) : 0
+        titleY = height * (page == .artwork ? 0.245 : 0.185) - travel
+        queueBottom = height * 0.78
+        opacity = page == .queue ? max(0, min(1, 1 - travel / 44, (queueBottom - titleY - 22) / 32)) : 1
+    }
+
+    func visibleFrame(minX: CGFloat, size: CGSize) -> CGRect? {
+        guard opacity > 0, size.width > 1, size.height > 0 else { return nil }
+        let frame = CGRect(x: minX, y: titleY - size.height / 2, width: size.width, height: size.height)
+        return frame.intersection(CGRect(x: minX, y: 0, width: size.width, height: queueBottom))
+    }
+}
+
+struct NowPlayingTrackSwipeHitPolicy: Equatable, Sendable {
+    enum Mode: Equatable, Sendable {
+        case portrait(contentMinX: CGFloat, contentMaxX: CGFloat, progressTopY: CGFloat, compactHeaderFrame: CGRect?)
+        case padSplit(controlsMinX: CGFloat, controlsMaxX: CGFloat, progressTopY: CGFloat, sidePanelMinX: CGFloat)
+        case landscapeColumns(artworkMaxX: CGFloat, controlsMinX: CGFloat, progressTopY: CGFloat, compactHeaderFrame: CGRect?)
+    }
+
+    let page: NowPlayingPage
+    let mode: Mode
+
+    var dismissalFrame: CGRect = .null
+
+    @MainActor
+    static func portraitHeader(
+        page: NowPlayingPage, contentMinX: CGFloat, size: CGSize,
+        queue: QueueHeaderOffset, layout: ReferenceNowPlayingLayout, progressTop: CGFloat
+    ) -> CGRect? {
+        guard page != .artwork, size.width > 1, size.height > 0 else { return nil }
+        let isQueue = page == .queue
+        guard !isQueue || !queue.isArtworkOffscreen else { return nil }
+        let origin = NowPlayingDismissalHandleLayout.height
+        let side = NowPlayingSongHeader.referenceHeight
+        let top = origin + NowPlayingSongHeader.sharedTopInset + (isQueue ? queue.rawPoints : 0)
+        let title = CGRect(x: contentMinX + side + 12, y: top + max(0, (side - size.height) / 2),
+                           width: size.width, height: size.height)
+        guard isQueue else { return title }
+        // The queue viewport starts above the page by 'lift', just like QueueArtworkScrollMask.
+        let maskTop = origin - NowPlayingSongHeader.lift
+        let height = queue.viewportHeight > 0 ? queue.viewportHeight - NowPlayingSongHeader.lift : progressTop
+        let bottom = min(progressTop, origin + layout.visiblePageHeight(height))
+        return title.intersection(CGRect(x: title.minX, y: maskTop, width: title.width, height: max(0, bottom - maskTop)))
+    }
+
+    func allowsCompactHeaderTouch(at point: CGPoint) -> Bool {
+        guard page != .artwork, !dismissalFrame.contains(point) else { return false }
+        switch mode {
+        case let .portrait(_, _, _, frame), let .landscapeColumns(_, _, _, frame):
+            return frame?.contains(point) == true
+        case .padSplit:
+            return false
+        }
+    }
+
+    func allowsTouch(at point: CGPoint) -> Bool {
+        guard !dismissalFrame.contains(point) else { return false }
+        if allowsCompactHeaderTouch(at: point) { return true }
+        switch mode {
+        case let .portrait(contentMinX, contentMaxX, progressTopY, _):
+            let isInSideMargin = point.x < contentMinX || point.x > contentMaxX
+            switch page {
+            case .artwork:
+                return point.y < progressTopY || isInSideMargin
+            case .lyrics:
+                return isInSideMargin
+            case .queue:
+                return point.y >= progressTopY && isInSideMargin
+            }
+
+        case let .padSplit(controlsMinX, controlsMaxX, progressTopY, sidePanelMinX):
+            if point.x >= sidePanelMinX {
+                return false
+            }
+            let isInSideMargin = point.x < controlsMinX || point.x > controlsMaxX
+            return point.y < progressTopY || isInSideMargin
+
+        case let .landscapeColumns(artworkMaxX, controlsMinX, progressTopY, _):
+            if point.x <= artworkMaxX {
+                return true
+            }
+            if page == .artwork {
+                return point.x < controlsMinX || point.y < progressTopY
+            }
+            return point.x < controlsMinX
+        }
+    }
+
+    enum Target { case header, surface }
+
+    @MainActor
+    func target(at point: CGPoint, view: UIView?) -> Target? {
+        guard allowsTouch(at: point) else { return nil }
+        if allowsCompactHeaderTouch(at: point) {
+            return Self.isSliderTouchView(view) ? nil : .header
+        }
+        return Self.isExcludedTouchView(view) ? nil : .surface
+    }
+
+    @MainActor
+    static func isSliderTouchView(_ view: UIView?) -> Bool {
+        var current = view
+        while let candidate = current {
+            if candidate is NowPlayingScrubbingSlider
+                || candidate is AlignedSystemVolumeView
+                || candidate is UISlider {
+                return true
+            }
+            current = candidate.superview
+        }
+        return false
+    }
+
+    @MainActor
+    static func isExcludedTouchView(_ view: UIView?) -> Bool {
+        var current = view
+        while let candidate = current {
+            if candidate is NowPlayingScrubbingSlider
+                || candidate is AlignedSystemVolumeView
+                || candidate is UISlider
+                || candidate is NowPlayingQueueList.OverflowContainer
+                || candidate is NowPlayingQueueList.EdgeFadedCollectionView
+                || candidate is NativeLyricsViewportView
+                || candidate is NativeLyricsScrollView
+                || candidate is UIScrollView {
+                return true
+            }
+            current = candidate.superview
+        }
+        return false
+    }
 }
 
 @Observable @MainActor
@@ -80,11 +257,26 @@ struct TrackSwipeViewportInsets: Equatable {
 final class TrackSwipeController {
     static let spring = Spring(duration: 0.22, bounce: 0.26)
     static let maxSpringVelocity: CGFloat = 700
-    static let thresholdFraction: CGFloat = 0.3
-    static let hapticRearmFraction: CGFloat = 0.22
-    static let thresholdVelocity: CGFloat = 600
+    private static let rubberBandLimit: CGFloat = 0.45
+    static let thresholdFraction: CGFloat = TrackSwipeThresholds.compact.commitFraction
+    static let hapticRearmFraction: CGFloat = TrackSwipeThresholds.compact.hapticRearmFraction
+    static let thresholdVelocity: CGFloat = TrackSwipeThresholds.compact.commitVelocity
 
-    var isDragging = false
+    @ObservationIgnored let thresholds: TrackSwipeThresholds
+
+    init(thresholds: TrackSwipeThresholds = .compact) {
+        self.thresholds = thresholds
+    }
+
+    private struct Drag {
+        let distance: CGFloat
+        let trigger: CGFloat
+        let gain: CGFloat
+        let base: CGFloat
+    }
+
+    private var drag: Drag?
+    var isDragging: Bool { drag != nil }
     var isSettling = false
     var currentStep = 0
 
@@ -98,7 +290,6 @@ final class TrackSwipeController {
 
     @ObservationIgnored let motion = TrackSwipeOffsetModel()
     @ObservationIgnored private var rawDragOffset: CGFloat = 0
-    @ObservationIgnored private var dragBaseOffset: CGFloat = 0
     @ObservationIgnored private var springStartOffset: CGFloat = 0
     @ObservationIgnored private var springVelocity: CGFloat = 0
     @ObservationIgnored private var springStartDate: Date = .now
@@ -107,6 +298,29 @@ final class TrackSwipeController {
     @ObservationIgnored private var settleTask: Task<Void, Never>?
     @ObservationIgnored private var lastTrackKey: String?
     @ObservationIgnored private var hapticArmedDirection = 0
+
+    @ObservationIgnored private(set) var activeDistance: CGFloat?
+    @ObservationIgnored private(set) var titleSize = CGSize.zero
+    @ObservationIgnored var dismissalFrame = CGRect.null
+    @ObservationIgnored var landscapeHeight: CGFloat?
+    @ObservationIgnored var progressTopY: CGFloat?
+    @ObservationIgnored weak var rootPan: UIPanGestureRecognizer?
+
+    func recordTitle(size: CGSize, pageDistance: CGFloat?) {
+        if size.width > 1, size.height > 0 { titleSize = size }
+        guard size.width > 1 || pageDistance != nil else { return }
+        let distance = pageDistance ?? (size.width + Self.slotSpacing)
+        if distance.isFinite, distance > 1 { activeDistance = distance }
+    }
+
+    static let slotSpacing: CGFloat = 24
+    var draggingDistance: CGFloat? { drag?.distance }
+
+    func viewportChanged(from old: CGSize, to new: CGSize) {
+        if abs(old.width - new.width) > 1 || abs(old.height - new.height) > 1 {
+            cancelMotion()
+        }
+    }
 
     @ObservationIgnored var feedbackHandler: () -> Void = { ReferenceTrackSwipeFeedback.selection() }
     @ObservationIgnored var prepareFeedbackHandler: () -> Void = { ReferenceTrackSwipeFeedback.prepare() }
@@ -164,46 +378,57 @@ final class TrackSwipeController {
         return false
     }
 
+    // UIKit translations and velocities stay in finger points for the entire session.
     func panBegan(
         translation: CGFloat,
         distance: CGFloat,
+        triggerDistance: CGFloat? = nil,
         previous: PlayerAdjacentTrack?,
         next: PlayerAdjacentTrack?
     ) {
-        let now = nowProvider?() ?? .now
-        let live = currentOffset(at: now)
+        let live = currentOffset(at: nowProvider?() ?? .now)
         stopSpringDrivers()
         isSettling = false
-        isDragging = true
-        dragBaseOffset = live
-
-        let safeDistance = max(distance, 1)
-        let threshold = safeDistance * Self.thresholdFraction
-        if live >= threshold, previous != nil {
-            hapticArmedDirection = 1
-        } else if live <= -threshold, next != nil {
-            hapticArmedDirection = -1
-        } else {
-            hapticArmedDirection = 0
+        let fullScreen = thresholds == .fullScreen
+        let slot = max(fullScreen ? activeDistance ?? distance : distance, 1)
+        let trigger = (fullScreen ? triggerDistance : nil) ?? (slot * thresholds.commitFraction)
+        let gain = (fullScreen && triggerDistance != nil)
+            ? TrackSwipeThresholds.fullScreenVisualGain(slotDistance: slot, triggerDistance: trigger)
+            : 1
+        let session = Drag(distance: slot, trigger: trigger, gain: gain, base: live)
+        drag = session
+        hapticArmedDirection = 0
+        if !fullScreen {
+            if live >= trigger, previous != nil { hapticArmedDirection = 1 }
+            if live <= -trigger, next != nil { hapticArmedDirection = -1 }
         }
-
         prepareFeedbackHandler()
-        applyDrag(translation: translation, distance: safeDistance, previous: previous, next: next)
+        applyDrag(session, translation: translation, previous: previous, next: next)
     }
 
     func panChanged(
         translation: CGFloat,
-        distance: CGFloat,
         previous: PlayerAdjacentTrack?,
         next: PlayerAdjacentTrack?
     ) {
-        if !isDragging {
-            panBegan(translation: translation, distance: distance, previous: previous, next: next)
-            return
-        }
-        applyDrag(translation: translation, distance: max(distance, 1), previous: previous, next: next)
+        guard let drag else { return }
+        applyDrag(drag, translation: translation, previous: previous, next: next)
     }
 
+    private static func fullScreenCommit(
+        translation: CGFloat, velocity: CGFloat, trigger: CGFloat,
+        previous: PlayerAdjacentTrack?, next: PlayerAdjacentTrack?
+    ) -> (entry: PlayerAdjacentTrack, direction: CGFloat)? {
+        let limits = TrackSwipeThresholds.fullScreen
+        let flick = abs(translation) >= limits.minimumFlickDistance
+            && abs(velocity) > limits.commitVelocity && translation.sign == velocity.sign
+        guard abs(translation) >= trigger || flick else { return nil }
+        if translation < 0, let next { return (next, -1) }
+        if translation > 0, let previous { return (previous, 1) }
+        return nil
+    }
+
+    // Mini player keeps its original 1:1 travel, velocity and half-slot interruption rules.
     static func resolveCommit(
         rawDragOffset: CGFloat,
         dragBaseOffset: CGFloat,
@@ -243,25 +468,24 @@ final class TrackSwipeController {
     func panEnded(
         translation: CGFloat,
         velocity: CGFloat,
-        distance: CGFloat,
         song: PlayerTrack,
         previous: PlayerAdjacentTrack?,
         next: PlayerAdjacentTrack?,
         reduceMotion: Bool,
         select: (Int) -> Void
     ) {
-        guard isDragging else { return }
-        let safeDistance = max(distance, 1)
-
-        if let chosen = Self.resolveCommit(
-            rawDragOffset: rawDragOffset,
-            dragBaseOffset: dragBaseOffset,
-            translation: translation,
-            velocity: velocity,
-            distance: safeDistance,
-            previous: previous,
-            next: next
-        ) {
+        guard let session = drag else { return }
+        let safeDistance = session.distance
+        // UIKit may deliver the last movement only in .ended. Only the chosen track
+        // can fire feedback here, and only if .changed did not already arm it.
+        updateDragOffset(session, translation: translation, previous: previous, next: next)
+        let chosen = thresholds == .fullScreen
+            ? Self.fullScreenCommit(translation: translation, velocity: velocity, trigger: session.trigger,
+                                    previous: previous, next: next)
+            : Self.resolveCommit(rawDragOffset: rawDragOffset, dragBaseOffset: session.base,
+                                 translation: translation, velocity: velocity, distance: safeDistance,
+                                 previous: previous, next: next)
+        if let chosen {
             let entry = chosen.entry
             let direction = chosen.direction
             let expectedArm = direction == 1 ? 1 : -1
@@ -275,12 +499,11 @@ final class TrackSwipeController {
             lastTrackKey = "\(entry.index):\(entry.track.id)"
 
             let rebased = rawDragOffset - direction * safeDistance
-            isDragging = false
+            drag = nil
             rawDragOffset = 0
-            dragBaseOffset = 0
             hapticArmedDirection = 0
 
-            startSpring(from: rebased, velocity: velocity, reduceMotion: reduceMotion)
+            startSpring(from: rebased, velocity: velocity * session.gain, reduceMotion: reduceMotion)
             select(entry.index)
             return
         }
@@ -294,19 +517,17 @@ final class TrackSwipeController {
         }
 
         let releaseOffset = rawDragOffset
-        isDragging = false
+        drag = nil
         rawDragOffset = 0
-        dragBaseOffset = 0
         hapticArmedDirection = 0
-        startSpring(from: releaseOffset, velocity: velocity, reduceMotion: reduceMotion)
+        startSpring(from: releaseOffset, velocity: velocity * session.gain, reduceMotion: reduceMotion)
     }
 
     func panCancelled(reduceMotion: Bool) {
         guard isDragging else { return }
         let releaseOffset = rawDragOffset
-        isDragging = false
+        drag = nil
         rawDragOffset = 0
-        dragBaseOffset = 0
         hapticArmedDirection = 0
         startSpring(from: releaseOffset, velocity: 0, reduceMotion: reduceMotion)
     }
@@ -319,18 +540,43 @@ final class TrackSwipeController {
         updateMotionOutput(offset: 0)
     }
 
-    private func applyDrag(
+    private func updateDragOffset(
+        _ session: Drag,
         translation: CGFloat,
-        distance: CGFloat,
         previous: PlayerAdjacentTrack?,
         next: PlayerAdjacentTrack?
     ) {
-        let raw = dragBaseOffset + translation
+        let distance = session.distance
         let canPrevious = previous != nil
         let canNext = next != nil
-
+        let fullScreen = thresholds == .fullScreen
+        // Carry the spring visually, retiring an opposing slot by the earliest new flick.
+        let delta = translation * session.gain
+        let opposing = fullScreen && session.base * delta < 0
+        let carry = opposing ? max(0, 1 - abs(translation) / thresholds.minimumFlickDistance) : 1
+        let base = session.base * carry
+        let raw = base + delta
         if (raw > 0 && !canPrevious) || (raw < 0 && !canNext) {
-            rawDragOffset = Self.rubberBand(raw, dimension: distance)
+            // Keep an already damped base intact. Dampen only further outward travel.
+            if base * raw <= 0 {
+                rawDragOffset = Self.rubberBand(raw, dimension: distance)
+            } else if base * delta > 0 {
+                let remaining = max(0, distance - abs(base) / Self.rubberBandLimit)
+                rawDragOffset = base + (remaining > 0 ? Self.rubberBand(delta, dimension: remaining) : 0)
+            } else {
+                rawDragOffset = raw
+            }
+        } else if fullScreen {
+            // Unit slope at the trigger, asymptotically approaching the adjacent slot.
+            let start = max(distance * thresholds.commitFraction, abs(base))
+            let excess = abs(raw) - start
+            let room = max(0, distance - start)
+            if excess > 0 {
+                let bounded = start + room * excess / (room + excess)
+                rawDragOffset = raw < 0 ? -bounded : bounded
+            } else {
+                rawDragOffset = raw
+            }
         } else {
             rawDragOffset = raw
         }
@@ -343,20 +589,29 @@ final class TrackSwipeController {
         } else if pinnedArtistDuringTransition != nil, abs(translation) > 8 {
             pinnedArtistDuringTransition = nil
         }
+    }
 
-        let threshold = distance * Self.thresholdFraction
-        let rearm = distance * Self.hapticRearmFraction
-        if rawDragOffset >= threshold, canPrevious {
+    private func applyDrag(
+        _ session: Drag,
+        translation: CGFloat,
+        previous: PlayerAdjacentTrack?,
+        next: PlayerAdjacentTrack?
+    ) {
+        updateDragOffset(session, translation: translation, previous: previous, next: next)
+        let travel = thresholds == .fullScreen ? translation : rawDragOffset
+        let threshold = session.trigger
+        let rearm = threshold * thresholds.hapticRearmFraction / thresholds.commitFraction
+        if travel >= threshold, previous != nil {
             if hapticArmedDirection != 1 {
                 hapticArmedDirection = 1
                 feedbackHandler()
             }
-        } else if rawDragOffset <= -threshold, canNext {
+        } else if travel <= -threshold, next != nil {
             if hapticArmedDirection != -1 {
                 hapticArmedDirection = -1
                 feedbackHandler()
             }
-        } else if abs(rawDragOffset) <= rearm {
+        } else if abs(travel) <= rearm {
             hapticArmedDirection = 0
         }
 
@@ -399,11 +654,15 @@ final class TrackSwipeController {
     }
 
     func cancelMotion() {
+        // Invalidate before disabling UIKit: cancellation callbacks can be synchronous.
+        drag = nil
+        if let rootPan, rootPan.isEnabled {
+            rootPan.isEnabled = false
+            rootPan.isEnabled = true
+        }
         stopSpringDrivers()
         isSettling = false
-        isDragging = false
         rawDragOffset = 0
-        dragBaseOffset = 0
         exitingSlot = nil
         pinnedArtistDuringTransition = nil
         hapticArmedDirection = 0
@@ -489,7 +748,7 @@ final class TrackSwipeController {
 
     private static func rubberBand(_ offset: CGFloat, dimension: CGFloat) -> CGFloat {
         let absOffset = abs(offset)
-        let damped = (1 - 1 / ((absOffset * 0.55 / dimension) + 1)) * dimension * 0.45
+        let damped = (1 - 1 / ((absOffset * 0.55 / dimension) + 1)) * dimension * rubberBandLimit
         return offset >= 0 ? damped : -damped
     }
 }
@@ -508,10 +767,20 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
     @Environment(PlayerState.self) private var player
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.playerTrackSwipeGestureRole) private var gestureRole
-    @State private var controller = TrackSwipeController()
-    @State private var measuredWidth: CGFloat = 0
+    @Environment(\.nowPlayingTrackSwipeController) private var sharedController
+    @Environment(\.playerVisualsActive) private var visualsActive
+    @State private var localController = TrackSwipeController()
+    @State private var measuredSize = CGSize.zero
 
-    private static var spacing: CGFloat { 24 }
+    private var controller: TrackSwipeController {
+        sharedController ?? localController
+    }
+
+    private struct ActiveDistanceKey: Equatable {
+        let isActive: Bool
+        let size: CGSize
+        let pageDistance: CGFloat?
+    }
 
     private struct Slot: Identifiable {
         let id: String
@@ -527,7 +796,7 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
     }
 
     private var activeWidth: CGFloat {
-        viewportWidth ?? measuredWidth
+        viewportWidth ?? measuredSize.width
     }
 
     var body: some View {
@@ -535,7 +804,7 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
         let displayedQueueIndex = player.presentedQueueIndex
         let previous = player.presentedPreviousInOrder
         let next = player.presentedNextInOrder
-        let distance = max(pageDistance ?? (activeWidth + Self.spacing), 1)
+        let distance = controller.draggingDistance ?? max(pageDistance ?? (activeWidth + TrackSwipeController.slotSpacing), 1)
         let pinnedArtist = controller.isArtistPinned(
             at: CGFloat(controller.offsetSign),
             song: displayedSong,
@@ -560,6 +829,7 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
             .padding(.trailing, -viewportInsets.trailingBleed)
             .contentShape(.rect)
             .modifier(TrackSwipeGestureModifier(
+                isEnabled: sharedController == nil,
                 usesUIKitTouchSurface: usesUIKitTouchSurface,
                 pan: NowPlayingHorizontalPan(
                     controller: controller,
@@ -575,7 +845,6 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
                     onChange: { translation in
                         controller.panChanged(
                             translation: translation,
-                            distance: distance,
                             previous: previous,
                             next: next
                         )
@@ -584,7 +853,6 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
                         controller.panEnded(
                             translation: translation,
                             velocity: velocity,
-                            distance: distance,
                             song: displayedSong,
                             previous: previous,
                             next: next,
@@ -597,17 +865,27 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
                     }
                 )
             ))
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width in
-                guard viewportWidth == nil, measuredWidth != width else { return }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { size in
+                guard viewportWidth == nil, measuredSize != size else { return }
                 var transaction = Transaction(animation: nil)
                 transaction.disablesAnimations = true
-                withTransaction(transaction) { measuredWidth = width }
+                withTransaction(transaction) { measuredSize = size }
+            }
+            .onChange(of: ActiveDistanceKey(
+                isActive: visualsActive,
+                size: CGSize(width: activeWidth, height: measuredSize.height),
+                pageDistance: pageDistance
+            ), initial: true) { _, state in
+                guard let sharedController, state.isActive else { return }
+                sharedController.recordTitle(size: state.size, pageDistance: state.pageDistance)
             }
             .onChange(of: "\(displayedQueueIndex):\(displayedSong.id)", initial: true) { _, _ in
-                controller.syncTrack(song: displayedSong, queueIndex: displayedQueueIndex)
+                guard sharedController == nil else { return }
+                localController.syncTrack(song: displayedSong, queueIndex: displayedQueueIndex)
             }
             .onDisappear {
-                controller.cancelMotion()
+                guard sharedController == nil else { return }
+                localController.cancelMotion()
             }
     }
 
@@ -634,19 +912,7 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
                 let slotPinned = slot.isCurrent && pinnedArtist
                 let hidden = !slot.isCurrent && pinnedArtist
                 artist(slot.track, slot.isCurrent)
-                    .environment(
-                        \.trackSwipeVibrantEdge,
-                        viewportInsets.fadesOnlyWhenSliding
-                            ? nil
-                            : TrackSwipeVibrantEdge(
-                                motion: controller.motion,
-                                baseOffset: slot.baseOffset,
-                                isPinned: slotPinned || hidden,
-                                isActive: controller.isActive,
-                                slotWidth: activeWidth,
-                                insets: viewportInsets
-                            )
-                    )
+                    .environment(\.nowPlayingVibrantDeferBlendMode, !viewportInsets.fadesOnlyWhenSliding)
                     .modifier(TrackSwipeSlotOffsetModifier(
                         motion: controller.motion,
                         baseOffset: slot.baseOffset,
@@ -678,7 +944,8 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
         if viewportInsets.fadesOnlyWhenSliding {
             applyEdgeFade(layer, isStationary: isStationary)
         } else {
-            layer
+            applyEdgeFade(layer, isStationary: isStationary)
+                .blendMode(.plusLighter)
         }
     }
 
@@ -772,15 +1039,264 @@ struct NowPlayingTrackSwipe<Title: View, Artist: View>: View {
     }
 }
 
-private struct NowPlayingHorizontalPan: UIGestureRecognizerRepresentable {
+struct NowPlayingRootTrackSwipeInstaller: UIViewRepresentable {
+    typealias Target = NowPlayingTrackSwipeHitPolicy.Target
+    let controller: TrackSwipeController
+    let safeInsets: UIEdgeInsets
+    let gestureRole: @MainActor (UIGestureRecognizer) -> PlayerTrackSwipeGestureRole?
+    let shouldReceiveTouch: @MainActor (CGPoint, UIView?) -> Target?
+    let onStart: (CGFloat, Target?) -> Void
+    let onChange: (CGFloat) -> Void
+    let onEnd: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(
+            controller: controller, safeInsets: safeInsets,
+            gestureRole: gestureRole,
+            shouldReceiveTouch: shouldReceiveTouch,
+            onStart: onStart,
+            onChange: onChange,
+            onEnd: onEnd,
+            onCancel: onCancel
+        )
+    }
+
+    func makeUIView(context: Context) -> AnchorView {
+        let view = AnchorView()
+        view.coordinator = context.coordinator
+        return view
+    }
+
+    func updateUIView(_ view: AnchorView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.safeInsets = safeInsets
+        coordinator.gestureRole = gestureRole
+        coordinator.shouldReceiveTouch = shouldReceiveTouch
+        coordinator.onStart = onStart
+        coordinator.onChange = onChange
+        coordinator.onEnd = onEnd
+        coordinator.onCancel = onCancel
+        view.coordinator = coordinator
+        view.attachIfNeeded()
+    }
+
+    static func dismantleUIView(_ view: AnchorView, coordinator: Coordinator) {
+        coordinator.detach()
+    }
+
+    final class AnchorView: UIView {
+        weak var coordinator: Coordinator?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            accessibilityElementsHidden = true
+            backgroundColor = .clear
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override func didMoveToSuperview() {
+            super.didMoveToSuperview()
+            attachIfNeeded()
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if window == nil {
+                coordinator?.detach()
+            } else {
+                attachIfNeeded()
+            }
+        }
+
+        func attachIfNeeded() {
+            guard window != nil else { return }
+            let targetHost = nearestHostingView() ?? superview
+            coordinator?.attach(to: targetHost, referenceView: self)
+        }
+
+        private func nearestHostingView() -> UIView? {
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController {
+                    return vc.view
+                }
+                responder = current.next
+            }
+            return nil
+        }
+    }
+
+    @MainActor final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        let controller: TrackSwipeController
+        var safeInsets: UIEdgeInsets
+        private weak var headerScrollPan: UIPanGestureRecognizer?
+        private var activeTarget: Target?
+        var gestureRole: @MainActor (UIGestureRecognizer) -> PlayerTrackSwipeGestureRole?
+        var shouldReceiveTouch: @MainActor (CGPoint, UIView?) -> Target?
+        var onStart: (CGFloat, Target?) -> Void
+        var onChange: (CGFloat) -> Void
+        var onEnd: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
+        var onCancel: () -> Void
+
+        private lazy var pan: UIPanGestureRecognizer = {
+            let recognizer = UIPanGestureRecognizer(target: self, action: #selector(handle(_:)))
+            recognizer.maximumNumberOfTouches = 1
+            recognizer.name = PlayerInteraction.trackSwipeGestureName
+            recognizer.cancelsTouchesInView = true
+            recognizer.delaysTouchesBegan = false
+            recognizer.delaysTouchesEnded = false
+            recognizer.delegate = self
+            return recognizer
+        }()
+
+        private weak var attachedHostView: UIView?
+        private weak var referenceView: UIView?
+
+        init(
+            controller: TrackSwipeController, safeInsets: UIEdgeInsets,
+            gestureRole: @escaping @MainActor (UIGestureRecognizer) -> PlayerTrackSwipeGestureRole?,
+            shouldReceiveTouch: @escaping @MainActor (CGPoint, UIView?) -> Target?,
+            onStart: @escaping (CGFloat, Target?) -> Void,
+            onChange: @escaping (CGFloat) -> Void,
+            onEnd: @escaping (_ translation: CGFloat, _ velocity: CGFloat) -> Void,
+            onCancel: @escaping () -> Void
+        ) {
+            self.controller = controller
+            self.safeInsets = safeInsets
+            self.gestureRole = gestureRole
+            self.shouldReceiveTouch = shouldReceiveTouch
+            self.onStart = onStart
+            self.onChange = onChange
+            self.onEnd = onEnd
+            self.onCancel = onCancel
+        }
+
+        func attach(to hostView: UIView?, referenceView: UIView) {
+            guard attachedHostView !== hostView || self.referenceView !== referenceView else { return }
+            detach()
+            guard let hostView else { return }
+            self.referenceView = referenceView
+            attachedHostView = hostView
+            controller.rootPan = pan
+            hostView.addGestureRecognizer(pan)
+        }
+
+        func detach() {
+            if controller.rootPan === pan {
+                controller.cancelMotion()
+                controller.rootPan = nil
+            }
+            headerScrollPan = nil
+            activeTarget = nil
+            attachedHostView?.removeGestureRecognizer(pan)
+            attachedHostView = nil
+            referenceView = nil
+        }
+
+        @objc private func handle(_ recognizer: UIPanGestureRecognizer) {
+            let view = referenceView ?? recognizer.view
+            let translation = recognizer.translation(in: view).x
+            let velocity = recognizer.velocity(in: view).x
+            switch recognizer.state {
+            case .began:
+                cancelHighlight(from: recognizer.view)
+                onStart(translation, activeTarget)
+            case .changed:
+                onChange(translation)
+            case .ended:
+                onEnd(translation, velocity)
+            case .cancelled, .failed:
+                onCancel()
+            default:
+                break
+            }
+        }
+
+        private func cancelHighlight(from view: UIView?) {
+            var cursor = view
+            while let current = cursor {
+                for recognizer in current.gestureRecognizers ?? []
+                where gestureRole(recognizer) == .highlight && recognizer.isEnabled {
+                    recognizer.isEnabled = false
+                    recognizer.isEnabled = true
+                }
+                cursor = current.superview
+            }
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            guard let referenceView, let window = referenceView.window, touch.window === window,
+                  let host = attachedHostView, referenceView.isDescendant(of: host),
+                  !referenceView.isHidden, referenceView.alpha > 0.01 else { return false }
+            return receive(at: touch.location(in: referenceView), in: referenceView.bounds, view: touch.view)
+        }
+
+        func receive(at point: CGPoint, in bounds: CGRect, view: UIView?) -> Bool {
+            headerScrollPan = nil
+            activeTarget = nil
+            let valid = bounds.inset(by: UIEdgeInsets(top: -safeInsets.top, left: -safeInsets.left,
+                                                     bottom: -safeInsets.bottom, right: -safeInsets.right))
+            guard !bounds.isEmpty, valid.contains(point), let target = shouldReceiveTouch(point, view) else { return false }
+            activeTarget = target
+            if target == .header {
+                // Scope priority to the scroll view under this touch, including plain SwiftUI lyrics.
+                var cursor = view
+                while let candidate = cursor, candidate !== attachedHostView {
+                    if let scroll = candidate as? UIScrollView {
+                        headerScrollPan = scroll.panGestureRecognizer
+                        break
+                    }
+                    cursor = candidate.superview
+                }
+            }
+            return true
+        }
+
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let host = pan.view?.window ?? pan.view
+            let translation = pan.translation(in: host)
+            let dx = abs(translation.x)
+            let dy = abs(translation.y)
+            if dx > 0 || dy > 0 {
+                return dx > dy * 1.15
+            }
+            let velocity = pan.velocity(in: host)
+            return abs(velocity.x) > abs(velocity.y) * 1.15
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            guard otherGestureRecognizer !== gestureRecognizer else { return false }
+            return otherGestureRecognizer === headerScrollPan || gestureRole(otherGestureRecognizer) == .yieldsToTrackSwipe
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            gestureRole(otherGestureRecognizer) == .highlight
+        }
+    }
+}
+
+struct NowPlayingHorizontalPan: UIGestureRecognizerRepresentable {
     let controller: TrackSwipeController
     let gestureRole: @MainActor (UIGestureRecognizer) -> PlayerTrackSwipeGestureRole?
+    var shouldReceiveTouch: (@MainActor (UITouch, UIGestureRecognizer) -> Bool)? = nil
     let onStart: (CGFloat) -> Void
     let onChange: (CGFloat) -> Void
     let onEnd: (_ translation: CGFloat, _ velocity: CGFloat) -> Void
     let onCancel: () -> Void
 
-    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator(gestureRole: gestureRole) }
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator {
+        Coordinator(gestureRole: gestureRole, shouldReceiveTouch: shouldReceiveTouch)
+    }
 
     func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
         let pan = UIPanGestureRecognizer()
@@ -798,6 +1314,7 @@ private struct NowPlayingHorizontalPan: UIGestureRecognizerRepresentable {
 
     func updateUIGestureRecognizer(_ recognizer: UIPanGestureRecognizer, context: Context) {
         context.coordinator.gestureRole = gestureRole
+        context.coordinator.shouldReceiveTouch = shouldReceiveTouch
     }
 
     func handle(_ recognizer: UIPanGestureRecognizer) {
@@ -845,9 +1362,18 @@ private struct NowPlayingHorizontalPan: UIGestureRecognizerRepresentable {
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
         var gestureRole: @MainActor (UIGestureRecognizer) -> PlayerTrackSwipeGestureRole?
+        var shouldReceiveTouch: (@MainActor (UITouch, UIGestureRecognizer) -> Bool)?
 
-        init(gestureRole: @escaping @MainActor (UIGestureRecognizer) -> PlayerTrackSwipeGestureRole?) {
+        init(
+            gestureRole: @escaping @MainActor (UIGestureRecognizer) -> PlayerTrackSwipeGestureRole?,
+            shouldReceiveTouch: (@MainActor (UITouch, UIGestureRecognizer) -> Bool)? = nil
+        ) {
             self.gestureRole = gestureRole
+            self.shouldReceiveTouch = shouldReceiveTouch
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            shouldReceiveTouch?(touch, gestureRecognizer) ?? true
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
@@ -881,11 +1407,14 @@ private struct NowPlayingHorizontalPan: UIGestureRecognizerRepresentable {
 }
 
 private struct TrackSwipeGestureModifier: ViewModifier {
+    let isEnabled: Bool
     let usesUIKitTouchSurface: Bool
     let pan: NowPlayingHorizontalPan
 
     @ViewBuilder func body(content: Content) -> some View {
-        if usesUIKitTouchSurface {
+        if !isEnabled {
+            content
+        } else if usesUIKitTouchSurface {
             content.overlay { TrackSwipeTouchSurface(pan: pan) }
         } else {
             content.gesture(pan)
