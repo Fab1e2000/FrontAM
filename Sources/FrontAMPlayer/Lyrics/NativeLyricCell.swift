@@ -274,7 +274,7 @@ private struct LyricsInterludeDots: View {
     }
 }
 
-private struct LocalLyricsRow: View {
+struct LocalLyricsRow: View {
     let line: PlayerLyricLine
     let fontSize: CGFloat
     let translationFontSize: CGFloat
@@ -324,8 +324,28 @@ private struct LocalLyricsRow: View {
             ) { progress in
                 VStack(alignment: .leading, spacing: 0) {
                     if line.hasOriginalText {
-                        Text(line.text)
-                            .font(.system(size: fontSize, weight: .bold))
+                        let original = Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
+                        if !line.words.isEmpty {
+                            // Keep the same text layer across focus changes. Cross-fading
+                            // an unmasked Text would briefly light the unsung tail.
+                            let focused = appearance.focused
+                            let anchor = appearance.timelineAnchor
+                            let interaction = appearance.progressInteraction
+                            let paused = !focused || !appearance.isPageActive || anchor.rate <= 0
+                                || interaction?.scrubbingProgress != nil
+                            TimelineView(.animation(paused: paused)) { _ in
+                                let live = anchor.elapsed()
+                                original.textRenderer(TimedLyricsRenderer(
+                                    words: line.words, time: interaction?.displayProgress(live: live) ?? live,
+                                    fontSize: fontSize, reducesMotion: appearance.reducesMotion,
+                                    increasedContrast: appearance.increasedContrast,
+                                    inactiveOpacity: focused ? nil : opacity))
+                            }
+                            .foregroundStyle(foreground)
+                            .transaction { $0.animation = nil }
+                        } else {
+                            original
+                        }
                     }
                     if !translation.isEmpty {
                         let translationTopSpacing = (typography.translationTopSpacing * max(1, fontSize / typography.primaryFontSize)).rounded()

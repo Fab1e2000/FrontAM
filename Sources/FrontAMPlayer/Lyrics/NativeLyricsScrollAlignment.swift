@@ -164,6 +164,8 @@ extension NativeLyricsScrollView {
                 if appearance.interludeInterval != interval {
                     appearance.interludeInterval = interval
                 }
+            }
+            if isInterlude || !renderedLines[row].words.isEmpty {
                 if appearance.timelineAnchor != input.timelineAnchor {
                     appearance.timelineAnchor = input.timelineAnchor
                 }

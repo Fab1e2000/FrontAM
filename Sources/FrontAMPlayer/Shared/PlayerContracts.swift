@@ -109,16 +109,35 @@ public struct PlayerHistoryEntry: Identifiable, Equatable, Sendable {
     }
 }
 
+public struct PlayerLyricWord: Equatable, Sendable {
+    public let text: String
+    public let start: TimeInterval
+    public let end: TimeInterval
+
+    public init(text: String, start: TimeInterval, end: TimeInterval) {
+        self.text = text
+        self.start = start
+        self.end = end
+    }
+}
+
 public struct PlayerLyricLine: Identifiable, Equatable, Sendable {
     public let id: Int
     public let time: TimeInterval
     public let text: String
     public let translation: String
-    public init(id: Int, time: TimeInterval, text: String, translation: String = "") {
+    public let words: [PlayerLyricWord]
+    public init(id: Int, time: TimeInterval, text: String, translation: String = "", words: [PlayerLyricWord] = []) {
+        self.words = words
         self.id = id
         self.time = time
         self.text = text
         self.translation = translation
+    }
+
+    public func addingWordTimings(_ timings: [(text: String, start: TimeInterval, end: TimeInterval)]) -> Self {
+        Self(id: id, time: time, text: text, translation: translation,
+             words: timings.map { PlayerLyricWord(text: $0.text, start: $0.start, end: $0.end) })
     }
 
     var hasOriginalText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
