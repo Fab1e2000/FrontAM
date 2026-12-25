@@ -2,6 +2,8 @@ import SwiftUI
 
 // The sweep follows the media clock, including rests. The lift has its own
 // envelope, so several fast syllables can still be rising at once.
+// Long sustained syllables add a subtle scale bloom and soft outer glow that
+// settle cleanly back to baseline before the next line takes over.
 nonisolated struct TimedLyricsRenderer: TextRenderer {
     let words: [PlayerLyricWord]
     let time: TimeInterval
@@ -9,6 +11,45 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
     let reducesMotion: Bool
     let increasedContrast: Bool
     var inactiveOpacity: Double? = nil
+    /// Progress of the line-exit catch-up and settle transition (`0` active, `1` settled inactive).
+    var exitProgress: Double = 0
+
+    static let emphasisMinimumDuration: TimeInterval = 0.85
+    static let emphasisFullDuration: TimeInterval = 1.60
+    static let emphasisMaximumScaleIncrease: CGFloat = 0.055
+
+    static func smoothstep(_ x: Double) -> Double {
+        let t = min(1, max(0, x))
+        return t * t * (3 - 2 * t)
+    }
+
+    static func emphasisStrength(for word: PlayerLyricWord) -> Double {
+        let duration = word.end - word.start
+        guard duration >= emphasisMinimumDuration,
+              word.text.contains(where: { $0.isLetter || $0.isNumber }) else {
+            return 0
+        }
+        return smoothstep((duration - emphasisMinimumDuration) / (emphasisFullDuration - emphasisMinimumDuration))
+    }
+
+    static func emphasisPulse(
+        at time: TimeInterval,
+        glyphStart: TimeInterval,
+        wordEnd: TimeInterval,
+        wordDuration: TimeInterval
+    ) -> Double {
+        let span = wordEnd - glyphStart
+        guard span > 0.01 else { return 0 }
+        let release = min(0.32, wordDuration * 0.25)
+        let elapsed = time - glyphStart
+        guard elapsed > 0, elapsed < span + release else { return 0 }
+        let peak = span * 0.50
+        if elapsed <= peak {
+            return smoothstep(elapsed / max(0.001, peak))
+        }
+        let fallSpan = max(0.001, (span - peak) + release)
+        return 1 - smoothstep((elapsed - peak) / fallSpan)
+    }
 
     private func lift(start: TimeInterval, duration: TimeInterval) -> CGFloat {
         guard !reducesMotion else { return 0 }
@@ -18,12 +59,14 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
     }
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
-        if let inactiveOpacity {
+        let clampedExit = min(1, max(0, exitProgress))
+        if let inactiveOpacity, clampedExit <= 0 || clampedExit >= 1 {
             context.opacity *= inactiveOpacity
             for line in layout { context.draw(line) }
             return
         }
         guard let origin = layout.first?.first?.characterIndices.first, !words.isEmpty else {
+            if let inactiveOpacity { context.opacity *= inactiveOpacity }
             for line in layout { context.draw(line) }
             return
         }
@@ -64,30 +107,102 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
         // Use the same advances as the sweep, including across wrapped lines.
         // Native ligatures stay together. Non-Latin syllables retain their timing.
         let stagger = words.map { $0.text.contains { $0.isASCII && $0.isLetter } }
+        let strengths = reducesMotion ? Array(repeating: 0.0, count: words.count) : words.map(Self.emphasisStrength(for:))
+        let settle = 1 - clampedExit
+        let activeLitOpacity: Double
+        let activeUnlitOpacity: Double
+        let baseUnlit = increasedContrast ? 0.55 : 0.34
+        if let inactiveOpacity, clampedExit > 0 {
+            activeLitOpacity = 1 + (inactiveOpacity - 1) * clampedExit
+            activeUnlitOpacity = baseUnlit + (inactiveOpacity - baseUnlit) * clampedExit
+        } else {
+            activeLitOpacity = 1
+            activeUnlitOpacity = baseUnlit
+        }
+        let baseGlowRadius = CGFloat(AppleMusicLyricsMotionProfile.iOS26_6.glowRadius) * (fontSize / 34)
+
         for (line, glyphs) in zip(layout, rows) {
             let bounds = line.typographicBounds.rect
             let x = bounds.minX + edge
-            context.drawLayer { layer in
-                for (glyph, index, advance) in glyphs {
-                    let word = words[index]
-                    var start = word.start
-                    var duration = word.end - word.start
-                    if stagger[index], widths[index] > 0 {
-                        let secondsPerPoint = duration / widths[index]
-                        start += advance * secondsPerPoint
-                        duration = glyph.typographicBounds.width * secondsPerPoint
+            var maxLineEmphasis = 0.0
+            var transforms: [(glyph: Text.Layout.RunSlice, liftY: CGFloat, scale: CGFloat, emphasis: Double)] = []
+            transforms.reserveCapacity(glyphs.count)
+
+            for (glyph, index, advance) in glyphs {
+                let word = words[index]
+                let wordDuration = word.end - word.start
+                var start = word.start
+                var duration = wordDuration
+                if stagger[index], widths[index] > 0 {
+                    let secondsPerPoint = duration / widths[index]
+                    start += advance * secondsPerPoint
+                    duration = glyph.typographicBounds.width * secondsPerPoint
+                }
+                let rawEmphasis: Double
+                if strengths[index] > 0 {
+                    rawEmphasis = strengths[index] * Self.emphasisPulse(
+                        at: time,
+                        glyphStart: start,
+                        wordEnd: word.end,
+                        wordDuration: wordDuration
+                    ) * settle
+                } else {
+                    rawEmphasis = 0
+                }
+                if rawEmphasis > maxLineEmphasis { maxLineEmphasis = rawEmphasis }
+                let liftY = (lift(start: start, duration: duration) + fontSize * 0.032 * CGFloat(rawEmphasis)) * CGFloat(settle)
+                let scale = 1 + Self.emphasisMaximumScaleIncrease * CGFloat(rawEmphasis)
+                transforms.append((glyph, liftY, scale, rawEmphasis))
+            }
+
+            if maxLineEmphasis > 0.01 {
+                let glowRadius = baseGlowRadius * (0.65 + 0.35 * CGFloat(maxLineEmphasis))
+                context.drawLayer { glowLayer in
+                    glowLayer.drawLayer { blurred in
+                        blurred.addFilter(.blur(radius: glowRadius))
+                        for item in transforms where item.emphasis > 0.01 {
+                            var copy = blurred
+                            copy.opacity *= 0.52 * item.emphasis
+                            Self.drawTransformed(item.glyph, liftY: item.liftY, scale: item.scale, in: &copy)
+                        }
                     }
+                    glowLayer.blendMode = .destinationIn
+                    glowLayer.fill(Path(bounds.insetBy(dx: -fontSize, dy: -fontSize)), with: .linearGradient(
+                        Gradient(colors: [.white, .clear]),
+                        startPoint: CGPoint(x: x - feather / 2, y: 0),
+                        endPoint: CGPoint(x: x + feather / 2, y: 0)))
+                }
+            }
+
+            context.drawLayer { layer in
+                for item in transforms {
                     var copy = layer
-                    copy.translateBy(x: 0, y: -lift(start: start, duration: duration))
-                    copy.draw(glyph, options: .disablesSubpixelQuantization)
+                    Self.drawTransformed(item.glyph, liftY: item.liftY, scale: item.scale, in: &copy)
                 }
                 layer.blendMode = .destinationIn
                 layer.fill(Path(bounds.insetBy(dx: -fontSize, dy: -fontSize)), with: .linearGradient(
-                    Gradient(colors: [.white, .white.opacity(increasedContrast ? 0.55 : 0.34)]),
+                    Gradient(colors: [.white.opacity(activeLitOpacity), .white.opacity(activeUnlitOpacity)]),
                     startPoint: CGPoint(x: x - feather / 2, y: 0),
                     endPoint: CGPoint(x: x + feather / 2, y: 0)))
             }
             edge -= glyphs.reduce(0) { $0 + $1.slice.typographicBounds.width }
         }
+    }
+
+    private static func drawTransformed(
+        _ glyph: Text.Layout.RunSlice,
+        liftY: CGFloat,
+        scale: CGFloat,
+        in context: inout GraphicsContext
+    ) {
+        if scale > 1.0005 {
+            let rect = glyph.typographicBounds.rect
+            context.translateBy(x: rect.midX, y: rect.midY - liftY)
+            context.scaleBy(x: scale, y: scale)
+            context.translateBy(x: -rect.midX, y: -rect.midY)
+        } else if liftY != 0 {
+            context.translateBy(x: 0, y: -liftY)
+        }
+        context.draw(glyph, options: .disablesSubpixelQuantization)
     }
 }

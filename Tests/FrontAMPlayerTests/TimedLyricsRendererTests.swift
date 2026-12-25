@@ -80,4 +80,59 @@ final class TimedLyricsRendererTests: XCTestCase {
         XCTAssertEqual(topBefore - topAfter, 6, accuracy: 1)
         XCTAssertEqual(try pixels(for: line, at: 1.8), mid)
     }
+
+    @MainActor func testLongSyllableEmphasisGlowAndSettle() throws {
+        let shortWord = PlayerLyricWord(text: "春", start: 1.0, end: 1.4)
+        let longWord = PlayerLyricWord(text: "田", start: 1.0, end: 3.0)
+        XCTAssertEqual(TimedLyricsRenderer.emphasisStrength(for: shortWord), 0)
+        XCTAssertEqual(TimedLyricsRenderer.emphasisStrength(for: longWord), 1, accuracy: 0.001)
+        XCTAssertEqual(TimedLyricsRenderer.emphasisPulse(at: 1.0, glyphStart: 1.0, wordEnd: 3.0, wordDuration: 2.0), 0)
+        XCTAssertGreaterThan(TimedLyricsRenderer.emphasisPulse(at: 2.0, glyphStart: 1.0, wordEnd: 3.0, wordDuration: 2.0), 0.95)
+        XCTAssertEqual(TimedLyricsRenderer.emphasisPulse(at: 3.4, glyphStart: 1.0, wordEnd: 3.0, wordDuration: 2.0), 0)
+
+        let longLine = PlayerLyricLine(id: 0, time: 1, text: "田")
+            .addingWordTimings([("田", 1.0, 3.0)])
+        let shortLine = PlayerLyricLine(id: 0, time: 1, text: "田")
+            .addingWordTimings([("田", 1.0, 1.4)])
+
+        // At peak of the 2s sustained note vs already-finished 0.4s note: the sustained note emits a soft glow aura.
+        let sustainedPeak = try pixels(for: longLine, at: 2.0)
+        let normalLit = try pixels(for: shortLine, at: 2.0)
+        let reducedSustained = try pixels(for: longLine, at: 2.0, reducesMotion: true)
+        let glowSampleCount: ([UInt8]) -> Int = { img in img.filter { $0 >= 6 && $0 <= 120 }.count }
+        XCTAssertGreaterThan(glowSampleCount(sustainedPeak), glowSampleCount(normalLit) + 40)
+        XCTAssertLessThan(glowSampleCount(reducedSustained), glowSampleCount(sustainedPeak))
+    }
+
+    @MainActor func testExitProgressSmoothlySettlesToInactiveOpacity() throws {
+        let line = PlayerLyricLine(id: 0, time: 1, text: "田田")
+            .addingWordTimings([("田", 1.0, 1.5), ("田", 1.5, 2.0)])
+        func render(inactive: Double?, exit: Double, at time: Double) throws -> [UInt8] {
+            let view = Text(verbatim: line.text).font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.white)
+                .textRenderer(TimedLyricsRenderer(
+                    words: line.words, time: time, fontSize: 34,
+                    reducesMotion: false, increasedContrast: false,
+                    inactiveOpacity: inactive, exitProgress: exit
+                ))
+                .frame(width: 80, height: 48, alignment: .leading).background(.black)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.cgImage)
+            var pixels = [UInt8](repeating: 0, count: 240 * 144)
+            try pixels.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 240, height: 144,
+                    bitsPerComponent: 8, bytesPerRow: 240, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: 240, height: 144))
+            }
+            return pixels
+        }
+        let activePeak = (try render(inactive: nil, exit: 0, at: 2.1)).max() ?? 0
+        let midExitPeak = (try render(inactive: 0.175, exit: 0.5, at: 2.1)).max() ?? 0
+        let settled = try render(inactive: 0.175, exit: 1.0, at: 2.1)
+        let plainInactive = try render(inactive: 0.175, exit: 0, at: 2.1)
+        XCTAssertGreaterThan(activePeak, midExitPeak)
+        XCTAssertGreaterThan(midExitPeak, settled.max() ?? 0)
+        XCTAssertEqual(settled, plainInactive)
+    }
 }

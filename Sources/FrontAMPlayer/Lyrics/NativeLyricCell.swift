@@ -274,6 +274,117 @@ private struct LyricsInterludeDots: View {
     }
 }
 
+private struct TimedLineExitTransition: Equatable {
+    let startedAt: TimeInterval
+    let duration: TimeInterval
+    let fromTime: TimeInterval
+    let toTime: TimeInterval
+
+    func progress(at uptime: TimeInterval) -> Double {
+        guard duration > 0 else { return 1 }
+        return TimedLyricsRenderer.smoothstep((uptime - startedAt) / duration)
+    }
+
+    func sweepTime(at uptime: TimeInterval) -> TimeInterval {
+        let p = progress(at: uptime)
+        return fromTime + (toTime - fromTime) * p
+    }
+}
+
+private struct TimedLyricsLineText: View {
+    let line: PlayerLyricLine
+    let fontSize: CGFloat
+    let foreground: Color
+    let inactiveOpacity: Double
+    let appearance: LyricsRowAppearance
+    let exitDuration: TimeInterval
+    @State private var exitTransition: TimedLineExitTransition?
+
+    var body: some View {
+        let original = Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
+        let focused = appearance.focused
+        let anchor = appearance.timelineAnchor
+        let interaction = appearance.progressInteraction
+        let activeExit = focused ? nil : exitTransition
+        let paused = !appearance.isPageActive
+            || (activeExit == nil && (!focused || anchor.rate <= 0 || interaction?.scrubbingProgress != nil))
+
+        TimelineView(.animation(paused: paused)) { _ in
+            let live = anchor.elapsed()
+            let currentTime = interaction?.displayProgress(live: live) ?? live
+            if let activeExit {
+                let uptime = ProcessInfo.processInfo.systemUptime
+                let progress = activeExit.progress(at: uptime)
+                original.textRenderer(TimedLyricsRenderer(
+                    words: line.words,
+                    time: activeExit.sweepTime(at: uptime),
+                    fontSize: fontSize,
+                    reducesMotion: appearance.reducesMotion,
+                    increasedContrast: appearance.increasedContrast,
+                    inactiveOpacity: inactiveOpacity,
+                    exitProgress: progress
+                ))
+            } else {
+                original.textRenderer(TimedLyricsRenderer(
+                    words: line.words,
+                    time: currentTime,
+                    fontSize: fontSize,
+                    reducesMotion: appearance.reducesMotion,
+                    increasedContrast: appearance.increasedContrast,
+                    inactiveOpacity: focused ? nil : inactiveOpacity
+                ))
+            }
+        }
+        .foregroundStyle(foreground)
+        .transaction { $0.animation = nil }
+        .onChange(of: appearance.focused) { wasFocused, isFocused in
+            if isFocused {
+                exitTransition = nil
+                return
+            }
+            guard wasFocused,
+                  appearance.animated,
+                  !appearance.reducesMotion,
+                  !appearance.browsing,
+                  appearance.isPageActive,
+                  let firstWord = line.words.first,
+                  let lastWord = line.words.last,
+                  exitDuration > 0 else {
+                exitTransition = nil
+                return
+            }
+            let live = appearance.timelineAnchor.elapsed()
+            let nowTime = appearance.progressInteraction?.displayProgress(live: live) ?? live
+            guard nowTime >= firstWord.start else {
+                exitTransition = nil
+                return
+            }
+            exitTransition = TimedLineExitTransition(
+                startedAt: ProcessInfo.processInfo.systemUptime,
+                duration: exitDuration,
+                fromTime: nowTime,
+                toTime: max(nowTime, lastWord.end + 0.08)
+            )
+        }
+        .onChange(of: appearance.browsing) { _, isBrowsing in
+            if isBrowsing { exitTransition = nil }
+        }
+        .onChange(of: appearance.reducesMotion) { _, reduces in
+            if reduces { exitTransition = nil }
+        }
+        .onChange(of: line.id) { _, _ in
+            exitTransition = nil
+        }
+        .task(id: exitTransition?.startedAt) {
+            guard let transition = exitTransition else { return }
+            let delay = max(0, transition.duration + 0.02)
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, exitTransition?.startedAt == transition.startedAt else { return }
+            exitTransition = nil
+        }
+    }
+}
+
 struct LocalLyricsRow: View {
     let line: PlayerLyricLine
     let fontSize: CGFloat
@@ -324,27 +435,19 @@ struct LocalLyricsRow: View {
             ) { progress in
                 VStack(alignment: .leading, spacing: 0) {
                     if line.hasOriginalText {
-                        let original = Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
                         if !line.words.isEmpty {
                             // Keep the same text layer across focus changes. Cross-fading
                             // an unmasked Text would briefly light the unsung tail.
-                            let focused = appearance.focused
-                            let anchor = appearance.timelineAnchor
-                            let interaction = appearance.progressInteraction
-                            let paused = !focused || !appearance.isPageActive || anchor.rate <= 0
-                                || interaction?.scrubbingProgress != nil
-                            TimelineView(.animation(paused: paused)) { _ in
-                                let live = anchor.elapsed()
-                                original.textRenderer(TimedLyricsRenderer(
-                                    words: line.words, time: interaction?.displayProgress(live: live) ?? live,
-                                    fontSize: fontSize, reducesMotion: appearance.reducesMotion,
-                                    increasedContrast: appearance.increasedContrast,
-                                    inactiveOpacity: focused ? nil : opacity))
-                            }
-                            .foregroundStyle(foreground)
-                            .transaction { $0.animation = nil }
+                            TimedLyricsLineText(
+                                line: line,
+                                fontSize: fontSize,
+                                foreground: foreground,
+                                inactiveOpacity: opacity,
+                                appearance: appearance,
+                                exitDuration: motion.lineFinishProgressAnimationDuration
+                            )
                         } else {
-                            original
+                            Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
                         }
                     }
                     if !translation.isEmpty {
