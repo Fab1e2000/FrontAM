@@ -50,7 +50,7 @@ final class CollectionMenuTests: XCTestCase {
         XCTAssertNotNil(customizeMenu)
         XCTAssertEqual(customizeMenu?.children.count, 3)
         XCTAssertFalse(defaultContext.contains { $0.systemImage == "arrow.uturn.backward" })
-        customizeMenu?.children.first { $0.systemImage == "photo.on.rectangle" }?.perform()
+        customizeMenu?.children.first { $0.systemImage == "photo.on.rectangle.angled" }?.perform()
         XCTAssertEqual(chosenSource, .photoLibrary)
 
         let defaultToolbar = actions.toolbarSections(for: item, route: route).flatMap { $0 }

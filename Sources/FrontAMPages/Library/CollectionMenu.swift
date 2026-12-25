@@ -211,7 +211,7 @@ public struct CollectionMenuActions {
                             isDisabled: !UIImagePickerController.isSourceTypeAvailable(.camera)) {
                 customizeCover(route, .camera)
             },
-            LibraryMenuItem(title: pageText("选取照片"), systemImage: "photo.on.rectangle") {
+            LibraryMenuItem(title: pageText("选取照片"), systemImage: "photo.on.rectangle.angled") {
                 customizeCover(route, .photoLibrary)
             },
             LibraryMenuItem(title: pageText("选取文件"), systemImage: "folder") {

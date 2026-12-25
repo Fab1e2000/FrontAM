@@ -543,7 +543,7 @@ public struct PlaylistCoverMenu: View {
                 selection.start(.camera)
             }
             .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
-            Button(pageText("选取照片"), systemImage: "photo.on.rectangle") {
+            Button(pageText("选取照片"), systemImage: "photo.on.rectangle.angled") {
                 selection.start(.photoLibrary)
             }
             Button(pageText("选取文件"), systemImage: "folder") {
@@ -581,23 +581,28 @@ public struct PlaylistCoverPicker: ViewModifier {
 
     public func body(content: Content) -> some View {
         content
-            .fullScreenCover(isPresented: $selection.showsCamera, onDismiss: {
-                selection.presentStagedCameraCropIfNeeded()
-            }) {
-                PlaylistCoverCamera { captured in
-                    selection.stageCameraImage(captured)
+            .fullScreenCover(isPresented: $selection.showsCamera) {
+                PlaylistCoverSystemImagePicker(sourceType: .camera) { cropped in
+                    selection.confirmCrop(cropped)
                 }
                 .ignoresSafeArea()
                 .preferredColorScheme(colorScheme)
             }
-            .fullScreenCover(item: $selection.pendingCrop) { pending in
+            .sheet(isPresented: $selection.showsPhotoPicker) {
+                PlaylistCoverSystemImagePicker(sourceType: .photoLibrary) { cropped in
+                    selection.confirmCrop(cropped)
+                }
+                .ignoresSafeArea()
+                .preferredColorScheme(colorScheme)
+            }
+            .sheet(item: $selection.pendingCrop) { pending in
                 PlaylistCoverCropperView(
                     image: pending.image,
                     onCancel: { selection.cancelCrop() },
                     onConfirm: { cropped in selection.confirmCrop(cropped) }
                 )
+                .interactiveDismissDisabled()
             }
-            .photosPicker(isPresented: $selection.showsPhotoPicker, selection: $selection.photo, matching: .images)
             .fileImporter(isPresented: $selection.showsFilePicker, allowedContentTypes: [.image]) { result in
                 Task { await selection.importFile(result) }
             }
@@ -650,14 +655,16 @@ public struct PlaylistDestinationPicker: View {
     }
 }
 
-private struct PlaylistCoverCamera: UIViewControllerRepresentable {
-    let onCapture: (UIImage) -> Void
+private struct PlaylistCoverSystemImagePicker: UIViewControllerRepresentable {
+    let sourceType: UIImagePickerController.SourceType
+    let onPick: (UIImage) -> Void
     @Environment(\.dismiss) private var dismiss
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
-        picker.sourceType = .camera
+        picker.sourceType = sourceType
+        picker.allowsEditing = true
         picker.overrideUserInterfaceStyle = UIUserInterfaceStyle(context.environment.colorScheme)
         picker.delegate = context.coordinator
         return picker
@@ -667,11 +674,11 @@ private struct PlaylistCoverCamera: UIViewControllerRepresentable {
     }
 
     final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
-        let parent: PlaylistCoverCamera
-        init(_ parent: PlaylistCoverCamera) { self.parent = parent }
+        let parent: PlaylistCoverSystemImagePicker
+        init(_ parent: PlaylistCoverSystemImagePicker) { self.parent = parent }
         func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            if let captured = info[.originalImage] as? UIImage {
-                parent.onCapture(captured)
+            if let cropped = PlaylistCoverCropGeometry.extractEditedImage(from: info) {
+                parent.onPick(cropped)
             }
             parent.dismiss()
         }

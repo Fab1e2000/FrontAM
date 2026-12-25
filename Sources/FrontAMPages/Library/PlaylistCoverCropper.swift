@@ -99,6 +99,107 @@ public enum PlaylistCoverCropGeometry {
             image.draw(in: drawRect)
         }
     }
+
+    public static func crop(
+        _ image: UIImage,
+        pixelCropRect: CGRect,
+        maxPixels: Int = defaultOutputPixels
+    ) -> UIImage {
+        let pixelWidth = image.size.width * image.scale
+        let pixelHeight = image.size.height * image.scale
+        guard pixelWidth > 0, pixelHeight > 0 else { return image }
+
+        let imageBounds = CGRect(x: 0, y: 0, width: pixelWidth, height: pixelHeight)
+        guard pixelCropRect.width > 0, pixelCropRect.height > 0,
+              pixelCropRect.origin.x.isFinite, pixelCropRect.origin.y.isFinite,
+              pixelCropRect.width.isFinite, pixelCropRect.height.isFinite else {
+            return centerAspectFillSquare(image, maxPixels: maxPixels)
+        }
+
+        let squareSide: CGFloat
+        if abs(pixelCropRect.width - pixelCropRect.height) <= 2 {
+            squareSide = max(1, min(pixelCropRect.width, pixelCropRect.height))
+        } else {
+            squareSide = max(1, max(pixelCropRect.width, pixelCropRect.height))
+        }
+
+        var originX = pixelCropRect.midX - squareSide / 2
+        var originY = pixelCropRect.midY - squareSide / 2
+        if squareSide <= pixelWidth {
+            originX = min(max(0, originX), pixelWidth - squareSide)
+        } else {
+            originX = min(0, max(pixelWidth - squareSide, originX))
+        }
+        if squareSide <= pixelHeight {
+            originY = min(max(0, originY), pixelHeight - squareSide)
+        } else {
+            originY = min(0, max(pixelHeight - squareSide, originY))
+        }
+
+        let squareRect = CGRect(x: originX, y: originY, width: squareSide, height: squareSide)
+        guard squareRect.intersects(imageBounds) else {
+            return centerAspectFillSquare(image, maxPixels: maxPixels)
+        }
+
+        let sourceSide = min(squareSide, max(pixelWidth, pixelHeight))
+        let targetSide = min(CGFloat(max(1, maxPixels)), max(1, sourceSide.rounded()))
+        let scale = targetSide / squareSide
+        let drawRect = CGRect(
+            x: -squareRect.minX * scale,
+            y: -squareRect.minY * scale,
+            width: pixelWidth * scale,
+            height: pixelHeight * scale
+        )
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: targetSide, height: targetSide), format: format)
+        return renderer.image { context in
+            UIColor.black.setFill()
+            context.fill(CGRect(origin: .zero, size: CGSize(width: targetSide, height: targetSide)))
+            image.draw(in: drawRect)
+        }
+    }
+
+    public static func centerAspectFillSquare(
+        _ image: UIImage,
+        maxPixels: Int = defaultOutputPixels
+    ) -> UIImage {
+        let pixelWidth = image.size.width * image.scale
+        let pixelHeight = image.size.height * image.scale
+        guard pixelWidth > 0, pixelHeight > 0 else { return image }
+        let side = min(pixelWidth, pixelHeight)
+        let normalized = CGRect(
+            x: (pixelWidth - side) / (2 * pixelWidth),
+            y: (pixelHeight - side) / (2 * pixelHeight),
+            width: side / pixelWidth,
+            height: side / pixelHeight
+        )
+        return crop(image, normalizedRect: normalized, maxPixels: maxPixels)
+    }
+
+    public static func extractEditedImage(
+        from info: [UIImagePickerController.InfoKey: Any],
+        maxPixels: Int = defaultOutputPixels
+    ) -> UIImage? {
+        if let original = info[.originalImage] as? UIImage {
+            if let rectValue = info[.cropRect] as? NSValue {
+                return crop(original, pixelCropRect: rectValue.cgRectValue, maxPixels: maxPixels)
+            }
+            if let cropRect = info[.cropRect] as? CGRect {
+                return crop(original, pixelCropRect: cropRect, maxPixels: maxPixels)
+            }
+            if let edited = info[.editedImage] as? UIImage {
+                return centerAspectFillSquare(edited, maxPixels: maxPixels)
+            }
+            return centerAspectFillSquare(original, maxPixels: maxPixels)
+        }
+        if let edited = info[.editedImage] as? UIImage {
+            return centerAspectFillSquare(edited, maxPixels: maxPixels)
+        }
+        return nil
+    }
 }
 
 public struct PlaylistCoverCropperView: View {
@@ -121,13 +222,6 @@ public struct PlaylistCoverCropperView: View {
                 .ignoresSafeArea()
 
             VStack(spacing: 0) {
-                Text(pageText("移动和缩放"))
-                    .font(.headline.weight(.medium))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.45), radius: 6, y: 1)
-                    .padding(.top, 18)
-                    .allowsHitTesting(false)
-
                 Spacer(minLength: 0)
 
                 HStack {
@@ -135,23 +229,23 @@ public struct PlaylistCoverCropperView: View {
                         .font(.body)
                         .foregroundStyle(.white)
                         .padding(.horizontal, 12)
-                        .padding(.vertical, 10)
+                        .padding(.vertical, 14)
                         .contentShape(.rect)
 
                     Spacer(minLength: 0)
 
-                    Button(pageText("完成")) {
+                    Button(pageText("选取")) {
                         let cropped = controller.makeCroppedImage(fallback: image)
                         onConfirm(cropped)
                     }
-                    .font(.body.weight(.semibold))
+                    .font(.body)
                     .foregroundStyle(.white)
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 10)
+                    .padding(.vertical, 14)
                     .contentShape(.rect)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 16)
+                .padding(.horizontal, 8)
+                .background(Color(white: 0.11).ignoresSafeArea(edges: .bottom))
             }
         }
         .preferredColorScheme(.dark)
@@ -188,7 +282,6 @@ private final class CoverCropCanvasView: UIView, UIScrollViewDelegate {
     private let imageView = UIImageView()
     private let maskLayer = CAShapeLayer()
     private let borderLayer = CAShapeLayer()
-    private let gridLayer = CAShapeLayer()
     private let overlayView = UIView()
 
     private var image: UIImage
@@ -226,12 +319,6 @@ private final class CoverCropCanvasView: UIView, UIScrollViewDelegate {
         maskLayer.fillColor = UIColor.black.withAlphaComponent(0.62).cgColor
         overlayView.layer.addSublayer(maskLayer)
 
-        gridLayer.strokeColor = UIColor.white.withAlphaComponent(0.35).cgColor
-        gridLayer.fillColor = UIColor.clear.cgColor
-        gridLayer.lineWidth = 0.5
-        gridLayer.opacity = 0
-        overlayView.layer.addSublayer(gridLayer)
-
         borderLayer.strokeColor = UIColor.white.withAlphaComponent(0.85).cgColor
         borderLayer.fillColor = UIColor.clear.cgColor
         borderLayer.lineWidth = 1
@@ -262,8 +349,8 @@ private final class CoverCropCanvasView: UIView, UIScrollViewDelegate {
         super.layoutSubviews()
         guard bounds.width > 0, bounds.height > 0 else { return }
 
-        let topSafe = max(safeAreaInsets.top, 20) + 56
-        let bottomSafe = max(safeAreaInsets.bottom, 20) + 72
+        let topSafe = max(safeAreaInsets.top, 20) + 24
+        let bottomSafe = max(safeAreaInsets.bottom, 20) + 64
         let availableHeight = max(120, bounds.height - topSafe - bottomSafe)
         let horizontalPadding: CGFloat = bounds.width > 500 ? 48 : 0
         let availableWidth = max(120, bounds.width - horizontalPadding * 2)
@@ -320,23 +407,11 @@ private final class CoverCropCanvasView: UIView, UIScrollViewDelegate {
     }
 
     private func updateOverlayPaths(cropRect: CGRect) {
-        gridLayer.lineWidth = 1 / max(traitCollection.displayScale, 1)
         let maskPath = UIBezierPath(rect: bounds)
         maskPath.append(UIBezierPath(rect: cropRect))
         maskLayer.path = maskPath.cgPath
 
         borderLayer.path = UIBezierPath(rect: cropRect).cgPath
-
-        let gridPath = UIBezierPath()
-        let third = cropRect.width / 3
-        for index in 1...2 {
-            let offset = CGFloat(index) * third
-            gridPath.move(to: CGPoint(x: cropRect.minX + offset, y: cropRect.minY))
-            gridPath.addLine(to: CGPoint(x: cropRect.minX + offset, y: cropRect.maxY))
-            gridPath.move(to: CGPoint(x: cropRect.minX, y: cropRect.minY + offset))
-            gridPath.addLine(to: CGPoint(x: cropRect.maxX, y: cropRect.minY + offset))
-        }
-        gridLayer.path = gridPath.cgPath
     }
 
     func croppedImage() -> UIImage {
@@ -351,41 +426,6 @@ private final class CoverCropCanvasView: UIView, UIScrollViewDelegate {
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? {
         imageView
-    }
-
-    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
-        setGridVisible(true)
-    }
-
-    func scrollViewWillBeginZooming(_ scrollView: UIScrollView, with view: UIView?) {
-        setGridVisible(true)
-    }
-
-    func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
-        if !decelerate && !scrollView.isZooming {
-            setGridVisible(false)
-        }
-    }
-
-    func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
-        if !scrollView.isZooming {
-            setGridVisible(false)
-        }
-    }
-
-    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
-        if !scrollView.isDragging && !scrollView.isDecelerating {
-            setGridVisible(false)
-        }
-    }
-
-    private func setGridVisible(_ visible: Bool) {
-        let target: Float = visible ? 1 : 0
-        guard gridLayer.opacity != target else { return }
-        CATransaction.begin()
-        CATransaction.setAnimationDuration(0.2)
-        gridLayer.opacity = target
-        CATransaction.commit()
     }
 
     @objc private func handleDoubleTap(_ gesture: UITapGestureRecognizer) {
