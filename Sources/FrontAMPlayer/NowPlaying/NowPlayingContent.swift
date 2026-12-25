@@ -1006,7 +1006,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private func playerControls(for song: PlayerTrack, wide: Bool) -> some View {
-        let hidesControls = !wide && hidesLyricsControls
+        let hidesControls = !wide && (hidesLyricsControls || (page == .queue && queueHeaderOffset.isReordering))
         return NowPlayingBottomControls(
             song: song, page: page, onPageTap: { selectPage(page == $0 ? .artwork : $0) },
             hasLyrics: lyricsAvailability.canOpenPage, onImportLyrics: importLyricsAction(for: song),
@@ -1126,6 +1126,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     ) -> some View {
         ZStack(alignment: .top) {
             residentQueuePage(for: song, wide: wide)
+                .zIndex(page == .queue && queueHeaderOffset.hasLiftedRow ? 1 : 0)
 
             residentAppleMusicLyricsPage(for: song, wide: wide, bottomExtension: lyricsBottomExtension)
 
@@ -1263,7 +1264,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .clipped()
         .modifier(NowPlayingPagePresentation(
             isVisible: isVisible, page: .queue, selectedPage: page, change: pageChange,
-            animates: animatesPageChanges, usesVerticalSlide: usesVerticalSlide
+            animates: animatesPageChanges, clipsAboveControls: !isVisible || pageChange != nil,
+            usesVerticalSlide: usesVerticalSlide
         ))
         .padding(.top, wide ? 0 : -NowPlayingSongHeader.lift)
         .padding(.horizontal, wide ? 0 : -portraitHorizontalPadding)
@@ -1535,6 +1537,8 @@ struct LyricsControlSurfaceHitShield: ViewModifier {
 @MainActor @Observable
 final class QueueHeaderOffset {
     @ObservationIgnored weak var queue: NowPlayingQueueList.Coordinator?
+    var isReordering = false
+    var hasLiftedRow = false
     var rawPoints: CGFloat = 0
     var viewportHeight: CGFloat = 0
     var points: CGFloat { max(-NowPlayingQueuePage.songHeaderHeight, rawPoints) }
@@ -1832,9 +1836,13 @@ private struct QueueArtworkScrollMask: ViewModifier {
                     : clipsQueue ? -NowPlayingSongHeader.lift
                     : (matchesQueueArtwork ? artworkTransitionScreenTop ?? 0 : -overflow)
                 let bottomInset = NowPlayingQueuePage.bottomContentInset(layout: layout, controlsOverflow: controlsOverflow)
-                let bottom = clipsQueue || matchesQueueArtwork
-                    ? layout.visiblePageHeight(max(0, geometry.size.height - bottomInset))
-                    : geometry.size.height + overflow
+                let bottom: CGFloat = if isQueue && offset.isReordering {
+                    geometry.size.height
+                } else if clipsQueue || matchesQueueArtwork {
+                    layout.visiblePageHeight(max(0, geometry.size.height - bottomInset))
+                } else {
+                    geometry.size.height + overflow
+                }
                 let topFade = isQueue && clipsQueue && !startsAboveScreen
                     ? min(24, max(0, -offset.points), bottom) : 0
                 // A distant gradient isolates the header's plusLighter text from the backdrop.

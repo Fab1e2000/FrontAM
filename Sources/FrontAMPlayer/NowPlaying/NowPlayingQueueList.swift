@@ -62,7 +62,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
         // The plain list appearance pins its supplementary header.
         queueConfiguration.headerMode = .supplementary
         queueConfiguration.headerTopPadding = 0
-        let layout = UICollectionViewCompositionalLayout { [weak coordinator = context.coordinator] section, environment in
+        let layout = QueueLayout { [weak coordinator = context.coordinator] section, environment in
             let identifier = coordinator?.dataSource?.sectionIdentifier(for: section)
             if identifier == .history {
                 let rowSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
@@ -138,6 +138,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ container: OverflowContainer, coordinator: Coordinator) {
+        container.collectionView.cancelInteractiveMovement()
         container.collectionView.prefetchDataSource = nil
         coordinator.cancelArtworkRequests()
     }
@@ -158,6 +159,53 @@ struct NowPlayingQueueList: UIViewRepresentable {
         required init?(coder: NSCoder) { super.init(coder: coder) }
     }
 
+    private final class QueueLayout: UICollectionViewCompositionalLayout {
+        override func layoutAttributesForInteractivelyMovingItem(
+            at indexPath: IndexPath, withTargetPosition position: CGPoint
+        ) -> UICollectionViewLayoutAttributes {
+            // Keep the raw touch position for UIKit's edge scrolling. Only constrain the visible row.
+            let attributes = super.layoutAttributesForInteractivelyMovingItem(at: indexPath, withTargetPosition: position)
+            if let bounds = collectionView?.bounds {
+                let halfHeight = attributes.size.height / 2
+                attributes.center.y = min(bounds.maxY - halfHeight, max(bounds.minY + halfHeight, attributes.center.y))
+            }
+            return attributes
+        }
+    }
+
+    private final class LiftedRowMaterial: UIVisualEffectView {
+        private let blur = UIViewPropertyAnimator(duration: 1, curve: .linear)
+
+        init() {
+            super.init(effect: nil)
+            isUserInteractionEnabled = false
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            if blur.state == .active { blur.stopAnimation(true) }
+            effect = nil
+            guard window != nil else { return }
+            if UIAccessibility.isReduceTransparencyEnabled {
+                effect = UIBlurEffect(style: .systemMaterialDark)
+                contentView.backgroundColor = .clear
+                return
+            }
+
+            // Set the tint after UIKit has applied the list's appearance to the new row.
+            // The light blur retains chroma. Limit its luminance for white queue labels.
+            contentView.backgroundColor = UIColor.black.withAlphaComponent(0.10)
+            // Cell installation can run inside UIKit's animation-disabled configuration pass.
+            DispatchQueue.main.async { [weak self] in
+                guard let self, window != nil, blur.state == .inactive else { return }
+                blur.addAnimations { [weak self] in self?.effect = UIBlurEffect(style: .light) }
+                blur.fractionComplete = 0.38
+            }
+        }
+
+        required init?(coder: NSCoder) { nil }
+    }
+
     @objc(FrontAMEdgeFadedListCell)
     final class EdgeFadedListCell: UICollectionViewListCell {
         weak var edgeFadeCollectionView: EdgeFadedCollectionView?
@@ -166,7 +214,60 @@ struct NowPlayingQueueList: UIViewRepresentable {
         var transitionGeneration: UInt64 = 0
         fileprivate var edgeMaskTransition: (spring: CABasicAnimation, deltaY: CGFloat)?
 
+        private(set) var isLifted = false
+
+        private var landing: Task<Void, Never>?
+
+        override func updateConfiguration(using state: UICellConfigurationState) {
+            super.updateConfiguration(using: state)
+            if state.isReordering {
+                landing?.cancel()
+                landing = nil
+                setLifted(true)
+                edgeFadeCollectionView?.setReordering(true, for: self)
+            } else if isLifted && landing == nil {
+                // Reverse the controls immediately, even when the row is still returning.
+                edgeFadeCollectionView?.setReordering(false, for: self)
+                // Keep the material above the pinned header until the row reaches its slot.
+                layer.zPosition = 3
+                landing = Task { [weak self] in
+                    guard let self else { return }
+                    let deadline = CACurrentMediaTime() + 0.5
+                    repeat {
+                        do { try await Task.sleep(for: .milliseconds(16)) } catch { return }
+                    } while CACurrentMediaTime() < deadline && window != nil
+                        && abs((layer.presentation()?.position.y ?? layer.position.y) - layer.position.y) > 1
+                    setLifted(false)
+                }
+            }
+        }
+
+        private func setLifted(_ lifted: Bool) {
+            guard lifted != isLifted else { return }
+            isLifted = lifted
+            if lifted {
+                edgeFadeCollectionView?.clearEdgeMasks(for: self)
+                var background = UIBackgroundConfiguration.clear()
+                background.customView = LiftedRowMaterial()
+                background.shadowProperties.opacity = 0.07
+                background.shadowProperties.radius = 10
+                background.shadowProperties.offset = CGSize(width: 0, height: 2)
+                backgroundConfiguration = background
+            } else {
+                landing?.cancel()
+                landing = nil
+                layer.zPosition = 0
+                backgroundConfiguration = .clear()
+                edgeFadeCollectionView?.updateEdgeMask(for: self)
+                if edgeFadeCollectionView?.liftedCell === self {
+                    edgeFadeCollectionView?.setReordering(false, for: self)
+                    edgeFadeCollectionView?.liftedCell = nil
+                }
+            }
+        }
+
         override func prepareForReuse() {
+            setLifted(false)
             super.prepareForReuse()
             transitionGeneration &+= 1
             if isAnimatingTrackTransition {
@@ -193,6 +294,21 @@ struct NowPlayingQueueList: UIViewRepresentable {
 
     @objc(FrontAMEdgeFadedCollectionView)
     final class EdgeFadedCollectionView: UICollectionView {
+        weak var headerOffset: QueueHeaderOffset?
+        fileprivate weak var liftedCell: EdgeFadedListCell? {
+            didSet { headerOffset?.hasLiftedRow = liftedCell != nil }
+        }
+
+        fileprivate func setReordering(_ active: Bool, for cell: EdgeFadedListCell) {
+            if active { liftedCell = cell }
+            guard liftedCell === cell, let headerOffset, headerOffset.isReordering != active else { return }
+            withAnimation(NowPlayingInterfaceTransition.interfaceAnimation(
+                isVisible: !active, reducesMotion: UIAccessibility.isReduceMotionEnabled
+            )) {
+                headerOffset.isReordering = active
+            }
+        }
+
         var queueHeader: UICollectionViewListCell? { header(in: .queue) }
         var historyHeader: UICollectionViewListCell? { header(in: .history) }
         var historyHeight: CGFloat = 0
@@ -389,6 +505,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
 
         private func applyEdgeMask(to cell: UICollectionViewCell, metrics: EdgeFadeMetrics) {
             let listCell = cell as? EdgeFadedListCell
+            guard listCell?.isLifted != true else { return }
             let cellFrame = convert(cell.bounds, from: cell)
             if listCell?.isAnimatingTrackTransition != true,
                cellFrame.minY >= metrics.fadeTopEnd && cellFrame.maxY <= metrics.fadeBottomStart {
@@ -601,6 +718,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
             latest = initial
             self.collectionView = collectionView
             initial.headerOffset?.queue = self
+            collectionView.headerOffset = initial.headerOffset
             scrollFeedback = UIImpactFeedbackGenerator(style: .soft, view: collectionView)
             // Different UIHostingConfiguration content types need separate reuse pools.
             func makeRegistration() -> UICollectionView.CellRegistration<EdgeFadedListCell, Item> {
@@ -1160,9 +1278,11 @@ struct NowPlayingQueueList: UIViewRepresentable {
             )
             cell.configurationUpdateHandler = nil
             if case .track = item {
-                var background = cell.defaultBackgroundConfiguration()
-                background.backgroundColor = .clear
-                cell.backgroundConfiguration = background
+                cell.automaticallyUpdatesBackgroundConfiguration = false
+                // Keep the lifted material across metadata refreshes during a drag.
+                if (cell as? EdgeFadedListCell)?.isLifted != true {
+                    cell.backgroundConfiguration = .clear()
+                }
             } else {
                 if !cell.accessories.isEmpty { cell.accessories = [] }
                 cell.backgroundConfiguration = .clear()

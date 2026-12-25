@@ -8,6 +8,7 @@ struct NowPlayingQueuePage: View {
     @Environment(\.nowPlayingLayout) private var layout
     @Environment(\.nowPlayingControlsOverflow) private var controlsOverflow
     @Environment(\.playerVisualsActive) private var visualsActive
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let header: NowPlayingQueueSongHeader
     var showsSongHeader = true
@@ -22,6 +23,8 @@ struct NowPlayingQueuePage: View {
         + NowPlayingSongHeader.bottomSpacing
 
     var body: some View {
+        let expanded = !layout.hasSeparateControls && headerOffset?.isReordering == true
+        let inset = Self.bottomContentInset(layout: layout, controlsOverflow: controlsOverflow)
         NowPlayingQueueList(
             entries: visualsActive ? player.upcomingQueueEntries : [],
             version: player.upcomingQueueVersion,
@@ -39,12 +42,32 @@ struct NowPlayingQueuePage: View {
             onScroll: onScroll,
             headerOffset: headerOffset
         )
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { onViewportHeightChange($0) }
-        .padding(.bottom, Self.bottomContentInset(layout: layout, controlsOverflow: controlsOverflow))
+        .modifier(QueueViewportInset(animatableData: expanded ? 0 : inset))
+        .animation(
+            NowPlayingInterfaceTransition.controlAnimation(for: .progress, isVisible: !expanded, reducesMotion: reduceMotion),
+            value: expanded
+        )
+        // Header visibility and swipe hit testing only need the destination viewport.
+        // Publishing each intermediate height makes the whole player relayout during a drag.
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            max(0, proxy.size.height - (expanded ? 0 : inset))
+        } action: { onViewportHeightChange($0) }
     }
 
     static func bottomContentInset(layout: ReferenceNowPlayingLayout, controlsOverflow: CGFloat) -> CGFloat {
         layout.hasSeparateControls ? 0 : max(0, layout.contentSize.height - 3 - layout.contentY(554)) + controlsOverflow
+    }
+}
+
+// Drive the UIKit viewport and its row fades with the current inset on every frame.
+// Animating padding alone sends the collection view straight to its final height.
+private struct QueueViewportInset: ViewModifier, Animatable {
+    var animatableData: CGFloat
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.bottom, max(0, animatableData))
+            .transaction { $0.animation = nil }
     }
 }
 
