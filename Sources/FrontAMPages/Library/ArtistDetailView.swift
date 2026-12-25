@@ -74,6 +74,7 @@ public struct ArtistDetailView: View {
     /// Scroll-driven dimming lives in an observable box so only the page fill and backdrop
     /// re-render while scrolling; the rest of the page body stays untouched.
     @State private var shade = ArtistScrollShade()
+    @State private var scrollOffset = ArtistScrollOffset()
     @State private var menuCenter: CGPoint?
     @State private var headerMenuScheme: ColorScheme?
     @State private var artworkBackground: (artwork: Artwork?, color: ArtistBackdropColor?)?
@@ -196,16 +197,21 @@ public struct ArtistDetailView: View {
                             .contentMargins(.horizontal, 20).scrollTargetBehavior(.viewAligned).scrollIndicators(.hidden)
                     }.padding(.top, 24)
                 }
-            }.padding(.bottom, sizeClass == .regular ? 96 : 24).background {
-                let artwork = detail.artwork
-                ArtistDetailBackdrop(artwork: artwork, theme: background.color) { color in
-                    guard detail.artwork == artwork else { return }
-                    artworkBackground = (artwork, color)
-                }
-                .menuBackground(at: menuCenter) { background.fill(shade: shade.value) }
-            }
+            }.padding(.bottom, sizeClass == .regular ? 96 : 24)
         }
-        .ignoresSafeArea(edges: .top).scrollEdgeEffectHidden(true, for: .top).foregroundStyle(.white)
+        .ignoresSafeArea(edges: .top).scrollEdgeEffectHidden(true, for: .top)
+        .background(alignment: .top) {
+            let artwork = detail.artwork
+            // Keep the backdrop outside the ScrollView so its top edge can never detach on fast pull-down.
+            ArtistDetailBackdrop(artwork: artwork, theme: background.color) { color in
+                guard detail.artwork == artwork else { return }
+                artworkBackground = (artwork, color)
+            }
+            .menuBackground(at: menuCenter) { background.fill(shade: shade.value) }
+            .pinnedToScrollTop { scrollOffset.y }
+            .ignoresSafeArea(edges: .top)
+        }
+        .foregroundStyle(.white)
         .environment(\.collectionPagePalette, palette)
         .libraryTitleDisplayMode(.inline)
         .toolbar {
@@ -243,6 +249,9 @@ public struct ArtistDetailView: View {
             let raw = max(44, 96 - max(0, $0.contentOffset.y + $0.contentInsets.top - 192) * 0.047)
             return Int((raw * 2).rounded())
         } action: { _, quantized in shade.value = CGFloat(quantized) / 2 }
+        .onScrollGeometryChange(for: CGFloat.self) {
+            -($0.contentOffset.y + $0.contentInsets.top)
+        } action: { _, y in scrollOffset.y = y }
         .background { ArtistPageFill(background: background, shade: shade).ignoresSafeArea() }
         .background { if detail.shareURL != nil { ArtistShareAnchor(source: shareSource) } }
         .sheet(isPresented: $biography) {
@@ -261,6 +270,7 @@ public struct ArtistDetailView: View {
             .presentationDetents([.large])
             .presentationBackground(sheetFill)
             .preferredColorScheme(.dark)
+            .environment(\.colorScheme, .dark)
         }
     }
     private var pageBackground: ArtistPageBackground {
@@ -320,6 +330,11 @@ public struct ArtistDetailView: View {
 private final class ArtistScrollShade {
     static let top: CGFloat = 96
     var value: CGFloat = top
+}
+
+@MainActor @Observable
+private final class ArtistScrollOffset {
+    var y: CGFloat = 0
 }
 
 private struct ArtistPageFill: View {

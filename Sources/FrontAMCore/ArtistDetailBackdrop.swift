@@ -7,6 +7,7 @@ public struct ArtistDetailBackdrop: View {
     public let theme: ArtistBackdropColor?
     private var menuCenter: CGPoint?
     private var pageFill: () -> Color = { .black }
+    private var pinnedScrollOffset: (() -> CGFloat)?
     public let onBackgroundReady: (ArtistBackdropColor?) -> Void
     @State private var shown: (artwork: Artwork?, backdrop: PreparedArtistBackdrop)?
     @State private var fadeMask: (size: CGSize, image: UIImage)? = ArtistDetailBackdrop.lastFadeMask
@@ -50,11 +51,14 @@ public struct ArtistDetailBackdrop: View {
                                                 isRegular: isRegular, scale: displayScale)
             let cached = request.url.flatMap { Self.cache.object(forKey: $0 as NSURL) }
             let ready = cached?.request == request ? cached : nil
-            let y = geometry.frame(in: .scrollView).minY
+            let y = pinnedScrollOffset?() ?? geometry.frame(in: .scrollView).minY
             let metrics = ImmersiveHeaderScrollMetrics(scrollDistance: -y, reduceMotion: reducesMotion)
             let maskSize = CGSize(width: geometry.size.width * displayScale, height: extent * displayScale)
             let pull = max(0, y)
             let magnification = 1 + pull / 500
+            let verticalOffset = pinnedScrollOffset != nil
+                ? min(0, y) + metrics.parallaxOffset
+                : metrics.parallaxOffset - (reducesMotion ? 0 : pull)
 
             let displayed = ready ?? (shown?.backdrop.request == request && shown?.artwork == artwork ? shown?.backdrop : nil)
             let currentMask = fadeMask?.size == maskSize ? fadeMask?.image : nil
@@ -112,7 +116,7 @@ public struct ArtistDetailBackdrop: View {
                 }
             }
             .scaleEffect(reducesMotion ? 1 : magnification, anchor: .top)
-            .offset(y: metrics.parallaxOffset - (reducesMotion ? 0 : pull))
+            .offset(y: verticalOffset)
             .opacity(metrics.opacity)
             .task(id: maskSize) {
                 guard fadeMask?.size != maskSize else { return }
@@ -177,6 +181,14 @@ public struct ArtistDetailBackdrop: View {
         var view = self
         view.menuCenter = center
         view.pageFill = fill
+        return view
+    }
+
+    /// Reads the scroll offset (positive when pulling down, negative when scrolling up) when the
+    /// backdrop is pinned outside the `ScrollView`, keeping the top edge locked to `y = 0` on pull.
+    package func pinnedToScrollTop(offset: @escaping () -> CGFloat) -> Self {
+        var view = self
+        view.pinnedScrollOffset = offset
         return view
     }
 
