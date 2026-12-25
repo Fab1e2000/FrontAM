@@ -26,10 +26,12 @@ struct NowPlayingBackdropPalette: Hashable, Sendable {
     let seed: UInt64
 
     private struct Source: Hashable, Sendable {
-        let rgb: SIMD3<Float>
+        let lab: SIMD3<Float>
         let weight: Float
+        let isAccent: Bool
     }
     private var sources: [Source] = []
+    private var maxAllowedL: Float = 0.56
 
     init(swatches: [Swatch], seed: UInt64) {
         self.swatches = swatches
@@ -64,92 +66,236 @@ struct NowPlayingBackdropPalette: Hashable, Sendable {
     static func make(fromRGBA8 bytes: UnsafePointer<UInt8>, width: Int, height: Int) -> Self {
         guard width >= columns, height >= rows else { return .fallback }
 
-        var colorSamples: [ColorSample] = []
-        var seed: UInt64 = 0xcbf2_9ce4_8422_2325
         let lut = sRGBToLinearLUT
-        for y in stride(from: 0, to: height, by: 4) {
-            for x in stride(from: 0, to: width, by: 4) {
+        var seed: UInt64 = 0xcbf2_9ce4_8422_2325
+        for y in stride(from: 0, to: height, by: 8) {
+            for x in stride(from: 0, to: width, by: 8) {
                 let px = bytes + (y * width + x) * 4
-                let lab = ArtworkColorSpace.linearToOKLab(
-                    r: lut[Int(px[0])], g: lut[Int(px[1])], b: lut[Int(px[2])]
-                ) { cbrt(max($0, 0)) }
-                colorSamples.append(ColorSample(l: lab.l, a: lab.a, b: lab.b))
-                if x % 8 == 0, y % 8 == 0 {
-                    for channel in 0..<3 {
-                        seed = (seed ^ UInt64(px[channel])) &* 0x0000_0100_0000_01b3
-                    }
+                for channel in 0..<3 {
+                    seed = (seed ^ UInt64(px[channel])) &* 0x0000_0100_0000_01b3
                 }
             }
         }
 
-        let dominant = dominantColors(in: colorSamples)
-        guard !dominant.isEmpty else { return .fallback }
-        var palette = Self(swatches: [], seed: seed)
-        // Keep the original clusters separate. Averaging them into fixed cells
-        // loses contrast when two colors share the same artwork centroid.
-        palette.sources = dominant.map { cluster in
-            let linear = ArtworkColorSpace.oklabToLinearSRGB(l: cluster.l, a: cluster.a, b: cluster.b)
-            let rgb = SIMD3(ArtworkColorSpace.linearToSRGB(linear.x),
-                            ArtworkColorSpace.linearToSRGB(linear.y),
-                            ArtworkColorSpace.linearToSRGB(linear.z))
-            let peak = max(rgb.max(), 0.01)
-            // Compress bright neutrals more than saturated colors for white controls.
-            let chroma = peak - rgb.min()
-            let gain = min(0.48 + 0.11 * chroma, (0.35 + 0.23 * chroma) / peak)
-            let floor = 0.085 - 0.05 * chroma
-            let color = rgb * gain + SIMD3(repeating: floor)
-            return Source(rgb: color, weight: pow(cluster.weight, 1.35))
+        // Downsample into a 32x32 linear-light grid and apply one optical diffusion pass
+        // so thin neon strokes and tiny details naturally blend with their spatial neighbors.
+        let gridW = min(32, width)
+        let gridH = min(32, height)
+        var rawLinear = [SIMD3<Float>](repeating: .zero, count: gridW * gridH)
+        for gy in 0..<gridH {
+            let y0 = gy * height / gridH
+            let y1 = max(y0 + 1, (gy + 1) * height / gridH)
+            for gx in 0..<gridW {
+                let x0 = gx * width / gridW
+                let x1 = max(x0 + 1, (gx + 1) * width / gridW)
+                var sum = SIMD3<Float>.zero
+                var count: Float = 0
+                for y in y0..<y1 {
+                    for x in x0..<x1 {
+                        let px = bytes + (y * width + x) * 4
+                        sum += SIMD3(lut[Int(px[0])], lut[Int(px[1])], lut[Int(px[2])])
+                        count += 1
+                    }
+                }
+                rawLinear[gy * gridW + gx] = sum / max(count, 1)
+            }
         }
-        let frame = palette.frame(at: 0, lyrics: false)
-        palette.swatches = [0, 4, 8].flatMap { row in
-            [0, 2, 4].map { frame[row * meshWidth + $0] }
+
+        var diffusedLinear = rawLinear
+        if width >= 48, height >= 48 {
+            var horizontal = diffusedLinear
+            for y in 0..<gridH {
+                for x in 0..<gridW {
+                    let xm = max(0, x - 1)
+                    let xp = min(gridW - 1, x + 1)
+                    horizontal[y * gridW + x] = (diffusedLinear[y * gridW + xm]
+                        + diffusedLinear[y * gridW + x] * 2
+                        + diffusedLinear[y * gridW + xp]) * 0.25
+                }
+            }
+            for y in 0..<gridH {
+                let ym = max(0, y - 1)
+                let yp = min(gridH - 1, y + 1)
+                for x in 0..<gridW {
+                    diffusedLinear[y * gridW + x] = (horizontal[ym * gridW + x]
+                        + horizontal[y * gridW + x] * 2
+                        + horizontal[yp * gridW + x]) * 0.25
+                }
+            }
+        }
+
+        let colorSamples: [ColorSample] = diffusedLinear.map { rgb in
+            let lab = ArtworkColorSpace.linearToOKLab(r: rgb.x, g: rgb.y, b: rgb.z) { cbrt(max($0, 0)) }
+            return ColorSample(l: lab.l, a: lab.a, b: lab.b)
+        }
+        let rawSamples: [ColorSample] = rawLinear.map { rgb in
+            let lab = ArtworkColorSpace.linearToOKLab(r: rgb.x, g: rgb.y, b: rgb.z) { cbrt(max($0, 0)) }
+            return ColorSample(l: lab.l, a: lab.a, b: lab.b)
+        }
+
+        var dominant = dominantColors(in: colorSamples)
+        guard !dominant.isEmpty else { return .fallback }
+
+        let sampleCount = colorSamples.count
+        var sortedL = colorSamples.map(\.l)
+        sortedL.sort()
+        let p10L = sortedL[min(sampleCount - 1, Int(Float(sampleCount - 1) * 0.10))]
+        let p90L = sortedL[min(sampleCount - 1, Int(Float(sampleCount - 1) * 0.90))]
+        let rangeL = max(p90L - p10L, 0.14)
+
+        var sumL: Float = 0
+        var sumAB = SIMD2<Float>.zero
+        var sumPointChroma: Float = 0
+        for sample in colorSamples {
+            sumL += sample.l
+            sumAB += SIMD2(sample.a, sample.b)
+            sumPointChroma += hypot(sample.a, sample.b)
+        }
+        let invCount = 1.0 / Float(max(sampleCount, 1))
+        let meanL = sumL * invCount
+        let meanAB = sumAB * invCount
+        let meanChroma = hypot(meanAB.x, meanAB.y)
+        let chromaGate = smoothstep(edge0: 0.012, edge1: 0.055, x: max(meanChroma, sumPointChroma * invCount))
+
+        // Give single-tone chromatic covers subtle highlight and shadow companions so the canvas still breathes.
+        if dominant.count == 1, chromaGate > 0.25 {
+            let base = dominant[0]
+            dominant = [
+                ColorCluster(l: base.l, a: base.a, b: base.b, weight: 0.52),
+                ColorCluster(l: min(base.l + 0.14, 0.92), a: base.a * 0.95, b: base.b * 0.95, weight: 0.28),
+                ColorCluster(l: max(base.l - 0.16, 0.08), a: base.a * 0.85, b: base.b * 0.85, weight: 0.20),
+            ]
+        }
+
+        if let accent = salientAccent(rawSamples: rawSamples, diffusedSamples: colorSamples, excluding: dominant) {
+            dominant.append(accent)
+        }
+
+        // Adapt tonal key to the artwork: dark covers stay moody, bright pastel covers stay airy and translucent,
+        // and pure neutral white stays below 0.50 sRGB for white text and control contrast.
+        let highKey = max(meanL - 0.50, 0) / 0.50
+        let maxCenter: Float = 0.465 + 0.120 * chromaGate
+        let rawCenter = 0.170 + meanL * (0.43 + 0.095 * chromaGate) + pow(highKey, 1.2) * 0.075 * chromaGate
+        let centerL = min(rawCenter, maxCenter)
+        let spreadScale = min(max(0.27 / rangeL, 0.62), 0.92)
+        let maxClusterL: Float = 0.480 + 0.122 * chromaGate
+
+        var palette = Self(swatches: [], seed: seed)
+        palette.maxAllowedL = maxClusterL
+        palette.sources = dominant.map { cluster in
+            let deltaL = (cluster.l - meanL) * spreadScale
+            let targetL = min(max(centerL + deltaL, 0.16), maxClusterL)
+
+            let rawC = hypot(cluster.a, cluster.b)
+            var a = cluster.a
+            var b = cluster.b
+            if rawC > 1e-5 {
+                let boost: Float = cluster.isAccent ? 0.88 : 1.15
+                let cap: Float = cluster.isAccent ? 0.082 : 0.122
+                let targetC = cap * tanh((rawC * boost) / cap)
+                a *= targetC / rawC
+                b *= targetC / rawC
+            }
+            if !cluster.isAccent, meanChroma > 0.015 {
+                let shadowWash: Float = 0.30 * (1 - smoothstep(edge0: 0.14, edge1: 0.44, x: cluster.l))
+                a += (meanAB.x * 1.10 - a) * shadowWash
+                b += (meanAB.y * 1.10 - b) * shadowWash
+            }
+            let weight = cluster.isAccent ? cluster.weight : pow(cluster.weight, 0.54)
+            return Source(lab: SIMD3(targetL, a, b), weight: weight, isAccent: cluster.isAccent)
+        }
+        let frame = palette.frame(at: 0, lyricsMix: 0)
+        palette.swatches = [0, meshHeight / 2, meshHeight - 1].flatMap { row in
+            [0, meshWidth / 2, meshWidth - 1].map { frame[row * meshWidth + $0] }
         }
         return palette
     }
 
-    static let meshWidth = 5
-    static let meshHeight = 9
+    static let meshWidth = 7
+    static let meshHeight = 11
     static let points: [SIMD2<Float>] = (0..<(meshWidth * meshHeight)).map {
         SIMD2(Float($0 % meshWidth) / Float(meshWidth - 1), Float($0 / meshWidth) / Float(meshHeight - 1))
     }
 
     func frame(at elapsed: TimeInterval, lyrics: Bool) -> [Swatch] {
+        frame(at: elapsed, lyricsMix: lyrics ? 1 : 0)
+    }
+
+    func frame(at elapsed: TimeInterval, lyricsMix: Float) -> [Swatch] {
         guard let first = sources.first else {
             return Self.points.map { p in swatches[Int((p.y * 2).rounded()) * 3 + Int((p.x * 2).rounded())] }
         }
+        let mix = min(max(lyricsMix, 0), 1)
         let phase = Float(seed & 0xffff) * (2 * .pi / 65536)
+        let phase2 = Float((seed >> 16) & 0xffff) * (2 * .pi / 65536)
+        let dirSign: Float = ((seed >> 32) & 1) == 0 ? 1 : -1
         let t = Float(elapsed)
-        // Two independent orbits let a highlight cross the edges without
-        // reversing the whole field in lockstep. Work only at mesh vertices.
-        let a = phase - t * 0.145
-        let b = phase * 3.7 + t * 0.083
+
+        // A slowly rotating near-orthogonal 2D frame paired with continuous traveling phase
+        // keeps highlights and deep shadows coexisting on screen without turnaround stalls.
+        let a = phase + dirSign * t * 0.050
+        let b = a + .pi * 0.5 + 0.24 * sin(t * 0.064 + phase2)
         let axis = SIMD2(cos(a), sin(a))
         let bend = SIMD2(cos(b), sin(b))
-        let bias = 0.48 * sin(t * 0.107 + phase)
-        let contrast: Float = lyrics ? 1.6 : 0.85
+        let travelA = t * 0.102
+        let travelB = t * 0.079
+        let contrast: Float = 1.25 + (2.40 - 1.25) * mix
+
+        let mainDirs = [
+            SIMD2<Float>(1.0, 0.0),
+            SIMD2<Float>(-0.5, 0.8660254),
+            SIMD2<Float>(-0.5, -0.8660254),
+        ]
+        let nonAccentCount = sources.reduce(0) { $0 + ($1.isAccent ? 0 : 1) }
+
         return Self.points.map { point in
-            let p = (point - SIMD2(repeating: 0.5)) * SIMD2<Float>(1.5, 2.7)
-            let u = (p * axis).sum()
-            let v = (p * bend).sum()
-            let wave = sin(1.65 * u + 0.85 * sin(2.1 * v + b) + bias)
-            let second = cos(2.2 * v + 0.7 * u + a)
-            let field = contrast * (wave + 0.42 * second + bias)
-            let factor = exp(field)
-            var weight = first.weight * factor
-            var rgb = first.rgb * weight
-            if sources.count > 1 {
-                let w = sources[1].weight / factor
-                rgb += sources[1].rgb * w
-                weight += w
+            let p = (point - SIMD2(repeating: 0.5)) * SIMD2<Float>(1.85, 2.90)
+            let u = (p * axis).sum() + travelA
+            let v = (p * bend).sum() - travelB
+            let wave = sin(1.55 * u + 0.52 * sin(1.42 * v))
+            let second = cos(1.48 * v - 0.50 * sin(1.35 * u))
+            let state = SIMD2(wave, second)
+
+            var totalW: Float = 0
+            var lab = SIMD3<Float>.zero
+            var mainIndex = 0
+            var accentSource: Source?
+
+            for source in sources {
+                if source.isAccent {
+                    accentSource = source
+                    continue
+                }
+                let dir = mainDirs[min(mainIndex, 2)]
+                mainIndex += 1
+                let projection = (nonAccentCount == 2 && mainIndex == 2) ? -wave : (state * dir).sum()
+                let w = source.weight * exp(contrast * projection)
+                lab += source.lab * w
+                totalW += w
             }
-            if sources.count > 2 {
-                let w = sources[2].weight * exp(contrast * (second - wave))
-                rgb += sources[2].rgb * w
-                weight += w
+
+            if totalW > 1e-6 {
+                lab /= totalW
+            } else {
+                lab = first.lab
             }
-            let shade = 1 - 0.34 * Self.smoothstep(edge0: 0.38, edge1: 1, x: point.y)
-            let color = rgb * ((shade + 0.055 * second) / weight)
-            return Swatch(red: color.x, green: color.y, blue: color.z)
+
+            if let accent = accentSource {
+                let lobe = 0.58 * sin(1.05 * u - 0.85 * v + phase2) + 0.42 * cos(1.15 * v + 0.65 * u - phase)
+                let pocket = Self.smoothstep(edge0: 0.46, edge1: 0.93, x: lobe)
+                    * min(accent.weight * 8.5, 0.38) * (0.72 + 0.28 * mix)
+                if pocket > 0.001 {
+                    lab = lab * (1 - pocket) + accent.lab * pocket
+                }
+            }
+
+            let bottomRamp = Self.smoothstep(edge0: 0.44, edge1: 1, x: point.y)
+            let topSoften = 1 - 0.03 * (1 - Self.smoothstep(edge0: 0, edge1: 0.22, x: point.y))
+            let lShade = topSoften * (1 - 0.26 * bottomRamp) + 0.012 * second
+            let cShade = 1 - 0.24 * bottomRamp
+            let finalL = min(max(lab.x * lShade, 0.14), maxAllowedL)
+            let rgb = Self.oklabToGamutSRGB(l: finalL, a: lab.y * cShade, b: lab.z * cShade)
+            return Swatch(red: rgb.x, green: rgb.y, blue: rgb.z)
         }
     }
 
@@ -164,6 +310,76 @@ struct NowPlayingBackdropPalette: Hashable, Sendable {
         var a: Float
         var b: Float
         var weight: Float
+        var isAccent = false
+    }
+
+    private static func salientAccent(
+        rawSamples: [ColorSample],
+        diffusedSamples: [ColorSample],
+        excluding clusters: [ColorCluster]
+    ) -> ColorCluster? {
+        guard rawSamples.count == diffusedSamples.count, !rawSamples.isEmpty, !clusters.isEmpty else { return nil }
+        var sum = SIMD3<Float>.zero
+        var weightSum: Float = 0
+        var count = 0
+        for index in rawSamples.indices {
+            let raw = rawSamples[index]
+            let diffused = diffusedSamples[index]
+            let chroma = hypot(raw.a, raw.b)
+            guard chroma > 0.085, raw.l > 0.16 else { continue }
+            var minRawDistSq = Float.greatestFiniteMagnitude
+            for cluster in clusters {
+                let da = raw.a - cluster.a
+                let db = raw.b - cluster.b
+                minRawDistSq = min(minRawDistSq, da * da + db * db)
+            }
+            guard minRawDistSq > 0.0055 else { continue }
+
+            // Blend the small accent with its local diffused neighborhood so its brightness
+            // and saturation match how an optical blur embeds it into surrounding colors.
+            let blended = SIMD3(diffused.l, diffused.a, diffused.b) * 0.62
+                + SIMD3(raw.l, raw.a, raw.b) * 0.38
+            var minBlendedDistSq = Float.greatestFiniteMagnitude
+            for cluster in clusters {
+                let da = blended.y - cluster.a
+                let db = blended.z - cluster.b
+                minBlendedDistSq = min(minBlendedDistSq, da * da + db * db)
+            }
+            if minBlendedDistSq > 0.0012 {
+                let w = chroma * chroma
+                sum += blended * w
+                weightSum += w
+                count += 1
+            }
+        }
+        let fraction = Float(count) / Float(rawSamples.count)
+        guard count >= 2, fraction >= 0.002, fraction <= 0.08, weightSum > 0 else { return nil }
+        let avg = sum / weightSum
+        let effectiveWeight = min(max(fraction * 5.0, 0.035), 0.12)
+        return ColorCluster(l: avg.x, a: avg.y, b: avg.z, weight: effectiveWeight, isAccent: true)
+    }
+
+    private static func oklabToGamutSRGB(l: Float, a: Float, b: Float) -> SIMD3<Float> {
+        var linear = ArtworkColorSpace.oklabToLinearSRGB(l: l, a: a, b: b)
+        if linear.min() < 0 || linear.max() > 1 {
+            var low: Float = 0
+            var high: Float = 1
+            for _ in 0..<8 {
+                let mid = 0.5 * (low + high)
+                let candidate = ArtworkColorSpace.oklabToLinearSRGB(l: l, a: a * mid, b: b * mid)
+                if candidate.min() >= -0.001, candidate.max() <= 1.001 {
+                    low = mid
+                } else {
+                    high = mid
+                }
+            }
+            linear = ArtworkColorSpace.oklabToLinearSRGB(l: l, a: a * low, b: b * low)
+        }
+        return SIMD3(
+            ArtworkColorSpace.linearToSRGB(linear.x),
+            ArtworkColorSpace.linearToSRGB(linear.y),
+            ArtworkColorSpace.linearToSRGB(linear.z)
+        )
     }
 
     private static func dominantColors(in samples: [ColorSample]) -> [ColorCluster] {

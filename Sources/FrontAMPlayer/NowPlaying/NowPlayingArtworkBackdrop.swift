@@ -137,21 +137,66 @@ private struct NowPlayingMeshBackdrop: View {
     let animates: Bool
     let showsLyrics: Bool
 
+    private static let modeTransitionDuration: TimeInterval = 0.55
+
     @State private var clock = PausableAnimationClock()
+    @State private var transitionFromMix: Float
+    @State private var transitionTargetMix: Float
+    @State private var transitionStartElapsed: TimeInterval?
+
+    init(palette: NowPlayingBackdropPalette, animates: Bool, showsLyrics: Bool) {
+        self.palette = palette
+        self.animates = animates
+        self.showsLyrics = showsLyrics
+        let initial: Float = showsLyrics ? 1 : 0
+        _transitionFromMix = State(initialValue: initial)
+        _transitionTargetMix = State(initialValue: initial)
+        _transitionStartElapsed = State(initialValue: nil)
+    }
+
+    private func currentLyricsMix(at elapsed: TimeInterval) -> Float {
+        guard animates, let start = transitionStartElapsed else {
+            return showsLyrics ? 1 : 0
+        }
+        let progress = Float(min(max((elapsed - start) / Self.modeTransitionDuration, 0), 1))
+        let eased = progress * progress * (3 - 2 * progress)
+        return transitionFromMix + (transitionTargetMix - transitionFromMix) * eased
+    }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animates)) { tick in
             let elapsed = clock.elapsed(at: tick.date)
+            let lyricsMix = currentLyricsMix(at: elapsed)
             MeshGradient(
                 width: NowPlayingBackdropPalette.meshWidth,
                 height: NowPlayingBackdropPalette.meshHeight,
                 points: NowPlayingBackdropPalette.points,
-                colors: palette.frame(at: elapsed, lyrics: showsLyrics).map(\.color)
+                colors: palette.frame(at: elapsed, lyricsMix: lyricsMix).map(\.color)
             )
-            .animation(animates ? .easeInOut(duration: 0.55) : nil, value: showsLyrics)
         }
         .onAppear { clock.setActive(animates) }
-        .onChange(of: animates) { _, active in clock.setActive(active) }
+        .onChange(of: animates) { _, active in
+            clock.setActive(active)
+            if !active {
+                let snapped: Float = showsLyrics ? 1 : 0
+                transitionFromMix = snapped
+                transitionTargetMix = snapped
+                transitionStartElapsed = nil
+            }
+        }
+        .onChange(of: showsLyrics) { _, nextShowsLyrics in
+            let target: Float = nextShowsLyrics ? 1 : 0
+            guard animates else {
+                transitionFromMix = target
+                transitionTargetMix = target
+                transitionStartElapsed = nil
+                return
+            }
+            let now = clock.elapsed(at: .now)
+            transitionFromMix = currentLyricsMix(at: now)
+            transitionTargetMix = target
+            transitionStartElapsed = now
+        }
         .onDisappear { clock.setActive(false) }
     }
 }
