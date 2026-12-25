@@ -185,7 +185,7 @@ public final class SpectrumBarsView: UIView {
         guard active, window != nil else { stop(); return }
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: target, selector: #selector(DisplayTarget.tick))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 24, maximum: 60, preferred: 30)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         displayLink = link
         subscription = analyzer?.subscribeSpectrum()
