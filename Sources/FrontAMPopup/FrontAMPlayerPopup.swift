@@ -190,11 +190,13 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     }
 
     private var barImage: PopupItemViewImage {
-        PopupItemViewImage {
+        let scheme = barColorScheme ?? colorScheme
+        return PopupItemViewImage {
             if let artwork = displayedArtwork {
                 NowPlayingBackdropImage(image: artwork, animated: !reducesMotion)
             } else {
                 missingArtwork()
+                    .environment(\.colorScheme, scheme)
             }
         }
     }

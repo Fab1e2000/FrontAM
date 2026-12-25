@@ -11,9 +11,11 @@ struct ArtworkImage: View {
     var decodeSize: CGSize? = nil
     var contentMode: ContentMode = .fill
     var fillsFrame = false
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.playerVisualsActive) private var visualsActive
+    @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
     @Environment(PlayerServices.self) private var services: PlayerServices?
     @State private var displayedImage: UIImage?
     @State private var displayedContentID: String?
@@ -130,6 +132,10 @@ struct ArtworkImage: View {
                                     pixelHeight: dimension(pixels.height), fits: contentMode == .fit)
     }
 
+    private var placeholderAppearance: ArtworkPlaceholderAppearance {
+        (geometry?.presentationColorScheme ?? colorScheme) == .dark ? .dark : .light
+    }
+
     @ViewBuilder private func content(image: UIImage?) -> some View {
         if let image {
             if fillsFrame {
@@ -141,9 +147,9 @@ struct ArtworkImage: View {
                 Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
             }
         } else if failed || url == nil {
-            MusicArtworkPlaceholder(appearance: .dark)
+            MusicArtworkPlaceholder(appearance: placeholderAppearance)
         } else {
-            MusicArtworkPlaceholder.darkCardColor
+            placeholderAppearance == .dark ? MusicArtworkPlaceholder.darkCardColor : MusicArtworkPlaceholder.lightCardColor
         }
     }
 }
