@@ -10,10 +10,10 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
     let increasedContrast: Bool
     var inactiveOpacity: Double? = nil
 
-    func lift(_ word: PlayerLyricWord) -> CGFloat {
+    private func lift(start: TimeInterval, duration: TimeInterval) -> CGFloat {
         guard !reducesMotion else { return 0 }
-        let delay = min(0.23, (word.end - word.start) * 0.35)
-        let t = min(1, max(0, (time - word.start - delay) / 1.1))
+        let delay = min(0.23, duration * 0.35)
+        let t = min(1, max(0, (time - start - delay) / 1.1))
         return fontSize / 16 * (1 - (1 + 5 * t) * exp(-5 * t)) / (1 - 6 * exp(-5))
     }
 
@@ -31,9 +31,10 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
             Array(repeating: index, count: word.text.utf16.count)
         }
         var widths = Array(repeating: CGFloat.zero, count: words.count)
-        var rows: [[(Text.Layout.RunSlice, Int)]] = []
+        typealias Glyph = (slice: Text.Layout.RunSlice, word: Int, advance: CGFloat)
+        var rows: [[Glyph]] = []
         for line in layout {
-            var glyphs: [(Text.Layout.RunSlice, Int)] = []
+            var glyphs: [Glyph] = []
             for run in line {
                 for glyph in run {
                     guard let position = glyph.characterIndices.first else { continue }
@@ -43,7 +44,7 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
                         return
                     }
                     let index = indices[offset]
-                    glyphs.append((glyph, index))
+                    glyphs.append((glyph, index, widths[index]))
                     widths[index] += glyph.typographicBounds.width
                 }
             }
@@ -60,14 +61,24 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
             if index == words.count - 1 { edge += feather * 0.65 * fraction }
         }
         edge -= feather * 0.15
-        let lifts = words.map(lift)
+        // Use the same advances as the sweep, including across wrapped lines.
+        // Native ligatures stay together. Non-Latin syllables retain their timing.
+        let stagger = words.map { $0.text.contains { $0.isASCII && $0.isLetter } }
         for (line, glyphs) in zip(layout, rows) {
             let bounds = line.typographicBounds.rect
             let x = bounds.minX + edge
             context.drawLayer { layer in
-                for (glyph, index) in glyphs {
+                for (glyph, index, advance) in glyphs {
+                    let word = words[index]
+                    var start = word.start
+                    var duration = word.end - word.start
+                    if stagger[index], widths[index] > 0 {
+                        let secondsPerPoint = duration / widths[index]
+                        start += advance * secondsPerPoint
+                        duration = glyph.typographicBounds.width * secondsPerPoint
+                    }
                     var copy = layer
-                    copy.translateBy(x: 0, y: -lifts[index])
+                    copy.translateBy(x: 0, y: -lift(start: start, duration: duration))
                     copy.draw(glyph, options: .disablesSubpixelQuantization)
                 }
                 layer.blendMode = .destinationIn
@@ -76,7 +87,7 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
                     startPoint: CGPoint(x: x - feather / 2, y: 0),
                     endPoint: CGPoint(x: x + feather / 2, y: 0)))
             }
-            edge -= glyphs.reduce(0) { $0 + $1.0.typographicBounds.width }
+            edge -= glyphs.reduce(0) { $0 + $1.slice.typographicBounds.width }
         }
     }
 }
