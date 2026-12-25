@@ -652,7 +652,9 @@ struct NowPlayingTransportControls: View {
     @Environment(\.nowPlayingLayout) private var layout
 
     private var controlConfiguration: ControlConfiguration {
-        ControlConfiguration(
+        var motion = ControlMotionConfiguration.standard
+        motion.actionCommitDelay = 0
+        return ControlConfiguration(
             metrics: ControlMetrics(
                 hitSize: 62,
                 playSymbolSize: 38,
@@ -665,7 +667,7 @@ struct NowPlayingTransportControls: View {
                 hapticFeedback: .none,
                 showsPressHighlight: false
             ),
-            motion: .standard,
+            motion: motion,
             accessibilityLabels: ControlAccessibilityLabels(
                 play: playerText("播放"),
                 pause: playerText("暂停"),
@@ -720,7 +722,9 @@ struct NowPlayingPadTransportControls: View {
     @Environment(PlayerState.self) private var player
 
     private func transportConfiguration(hitSize: CGFloat, scale s: CGFloat) -> ControlConfiguration {
-        ControlConfiguration(
+        var motion = ControlMotionConfiguration.standard
+        motion.actionCommitDelay = 0
+        return ControlConfiguration(
             metrics: ControlMetrics(
                 hitSize: hitSize,
                 playSymbolSize: 33 * s,
@@ -733,7 +737,7 @@ struct NowPlayingPadTransportControls: View {
                 hapticFeedback: .none,
                 showsPressHighlight: false
             ),
-            motion: .standard,
+            motion: motion,
             accessibilityLabels: ControlAccessibilityLabels(
                 play: playerText("播放"),
                 pause: playerText("暂停"),

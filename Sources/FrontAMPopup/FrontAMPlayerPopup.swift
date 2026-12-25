@@ -475,6 +475,12 @@ private func miniPlayerControlTint(for colorScheme: ColorScheme) -> ControlColor
     return ControlColor(UIColor.label.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)))
 }
 
+private var miniPlayerControlMotion: ControlMotionConfiguration {
+    var motion = ControlMotionConfiguration.standard
+    motion.actionCommitDelay = 0
+    return motion
+}
+
 private var miniPlayerAccessibilityLabels: ControlAccessibilityLabels {
     ControlAccessibilityLabels(
         play: popupText("播放"),
@@ -504,7 +510,7 @@ private struct PadMiniPlayerLeadingControls: View {
                 hapticFeedback: .none,
                 showsPressHighlight: false
             ),
-            motion: .standard,
+            motion: miniPlayerControlMotion,
             accessibilityLabels: miniPlayerAccessibilityLabels
         )
     }
@@ -650,7 +656,7 @@ private struct MiniPlayerControls: View {
                 hapticFeedback: .none,
                 showsPressHighlight: false
             ),
-            motion: .standard,
+            motion: miniPlayerControlMotion,
             accessibilityLabels: miniPlayerAccessibilityLabels
         )
     }
