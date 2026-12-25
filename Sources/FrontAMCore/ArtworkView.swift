@@ -150,7 +150,7 @@ public struct ArtworkView: View {
                     }
             }
         case .missing:
-            placeholder(systemImage: "music.note")
+            MusicArtworkPlaceholder()
         case .image, .file, .deferred:
             EmptyView()
         }
@@ -203,14 +203,131 @@ private struct ArtworkPlaceholderView: View {
     let kind: ArtworkPlaceholder
 
     var body: some View {
-        GeometryReader { proxy in
-            Color(.secondarySystemFill)
-                .overlay {
-                    Image(systemName: kind == .playlist ? "music.note.list" : "music.note")
-                        .font(.system(size: proxy.size.width * (kind == .playlist ? 0.38 : 0.3)))
-                        .foregroundStyle(.tertiary)
-                }
+        if kind == .playlist {
+            GeometryReader { proxy in
+                Color(.secondarySystemFill)
+                    .overlay {
+                        Image(systemName: "music.note.list")
+                            .font(.system(size: proxy.size.width * 0.38))
+                            .foregroundStyle(.tertiary)
+                    }
+            }
+        } else {
+            MusicArtworkPlaceholder()
         }
+    }
+}
+
+public enum ArtworkPlaceholderAppearance: Sendable {
+    case automatic, light, dark
+}
+
+public struct MusicNotePlaceholderShape: Shape {
+    public init() {}
+
+    public func path(in rect: CGRect) -> Path {
+        Path(Self.cgPath(in: rect))
+    }
+
+    public static func cgPath(in rect: CGRect) -> CGPath {
+        let side = min(rect.width, rect.height)
+        guard side > 0 else { return CGMutablePath() }
+        let ox = rect.midX - side / 2
+        let oy = rect.midY - side / 2
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: ox + x * side, y: oy + y * side)
+        }
+
+        let rOuter = 0.020 * side
+        let rInner = 0.014 * side
+        let path = CGMutablePath()
+
+        path.move(to: p(0.4005, 0.390))
+        path.addArc(tangent1End: p(0.4005, 0.339), tangent2End: p(0.6470, 0.257), radius: rOuter)
+        path.addArc(tangent1End: p(0.6470, 0.257), tangent2End: p(0.6470, 0.595), radius: rOuter)
+        path.addLine(to: p(0.6470, 0.588))
+
+        // Right notehead & concave fillet into right stem
+        path.addCurve(to: p(0.562, 0.664), control1: p(0.6470, 0.635), control2: p(0.606, 0.664))
+        path.addCurve(to: p(0.509, 0.616), control1: p(0.526, 0.664), control2: p(0.509, 0.644))
+        path.addCurve(to: p(0.585, 0.542), control1: p(0.509, 0.574), control2: p(0.544, 0.546))
+        path.addCurve(to: p(0.6190, 0.502), control1: p(0.609, 0.539), control2: p(0.6190, 0.527))
+
+        // Inner beam & left stem
+        path.addArc(tangent1End: p(0.6190, 0.388), tangent2End: p(0.4275, 0.453), radius: rInner)
+        path.addArc(tangent1End: p(0.4275, 0.453), tangent2End: p(0.4275, 0.662), radius: rInner)
+        path.addLine(to: p(0.4275, 0.662))
+
+        // Left notehead & concave fillet into left stem
+        path.addCurve(to: p(0.3425, 0.738), control1: p(0.4275, 0.709), control2: p(0.3865, 0.738))
+        path.addCurve(to: p(0.2895, 0.690), control1: p(0.3065, 0.738), control2: p(0.2895, 0.718))
+        path.addCurve(to: p(0.3655, 0.616), control1: p(0.2895, 0.648), control2: p(0.3245, 0.620))
+        path.addCurve(to: p(0.4005, 0.576), control1: p(0.390, 0.613), control2: p(0.4005, 0.601))
+
+        path.closeSubpath()
+        return path
+    }
+}
+
+public struct MusicArtworkPlaceholder: View {
+    public static let lightCardColor = Color(red: 235 / 255, green: 235 / 255, blue: 240 / 255)
+    public static let lightNoteColor = Color(red: 198 / 255, green: 198 / 255, blue: 204 / 255)
+    public static let darkCardColor = Color(red: 50 / 255, green: 50 / 255, blue: 54 / 255)
+    public static let darkNoteColor = Color(red: 88 / 255, green: 88 / 255, blue: 94 / 255)
+
+    public var appearance: ArtworkPlaceholderAppearance = .automatic
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init(appearance: ArtworkPlaceholderAppearance = .automatic) {
+        self.appearance = appearance
+    }
+
+    private var isDark: Bool {
+        switch appearance {
+        case .automatic: colorScheme == .dark
+        case .light: false
+        case .dark: true
+        }
+    }
+
+    public var body: some View {
+        ZStack {
+            isDark ? Self.darkCardColor : Self.lightCardColor
+            MusicNotePlaceholderShape()
+                .fill(isDark ? Self.darkNoteColor : Self.lightNoteColor)
+        }
+    }
+}
+
+public enum MusicArtworkPlaceholderAssets {
+    public static let cardUIColor = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 50 / 255, green: 50 / 255, blue: 54 / 255, alpha: 1)
+            : UIColor(red: 235 / 255, green: 235 / 255, blue: 240 / 255, alpha: 1)
+    }
+
+    public static let noteUIColor = UIColor { traits in
+        traits.userInterfaceStyle == .dark
+            ? UIColor(red: 88 / 255, green: 88 / 255, blue: 94 / 255, alpha: 1)
+            : UIColor(red: 198 / 255, green: 198 / 255, blue: 204 / 255, alpha: 1)
+    }
+
+    @MainActor private static var cachedNoteTemplates: [Int: UIImage] = [:]
+
+    @MainActor public static func noteTemplateImage(side: CGFloat = 48) -> UIImage {
+        let key = max(1, Int(side.rounded()))
+        if let cached = cachedNoteTemplates[key] { return cached }
+        let size = CGSize(width: CGFloat(key), height: CGFloat(key))
+        let format = UIGraphicsImageRendererFormat()
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            let cg = context.cgContext
+            cg.addPath(MusicNotePlaceholderShape.cgPath(in: CGRect(origin: .zero, size: size)))
+            cg.setFillColor(UIColor.black.cgColor)
+            cg.fillPath()
+        }.withRenderingMode(.alwaysTemplate)
+        cachedNoteTemplates[key] = image
+        return image
     }
 }
 

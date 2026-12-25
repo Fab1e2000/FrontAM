@@ -1,4 +1,5 @@
 // Source: NeoDizzy / MeloX (GPL-3.0). Image I/O is supplied by the host.
+import FrontAMCore
 import SwiftUI
 
 struct ArtworkImage: View {
@@ -140,11 +141,10 @@ struct ArtworkImage: View {
                 Image(uiImage: image).resizable().aspectRatio(contentMode: contentMode)
             }
         } else if failed || url == nil {
-            ZStack {
-                DizzyPalette.artworkPlaceholder
-                Image(systemName: "music.note").font(.title2).foregroundStyle(DizzyPalette.artworkPlaceholderSymbol)
-            }
-        } else { DizzyPalette.artworkPlaceholder }
+            MusicArtworkPlaceholder(appearance: .dark)
+        } else {
+            MusicArtworkPlaceholder.darkCardColor
+        }
     }
 }
 

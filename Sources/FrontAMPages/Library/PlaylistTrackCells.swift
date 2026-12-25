@@ -37,6 +37,7 @@ final class PlaylistTrackCell: UICollectionViewListCell {
     private var coverHeight: NSLayoutConstraint?
     private let placeholderView = UIView()
     private let placeholderIcon = UIImageView()
+    private let placeholderMusicNoteView = UIImageView()
     private let artworkImageView = UIImageView()
     private let playbackOverlay = UIView()
     private let spectrumView = SpectrumBarsView()
@@ -105,7 +106,7 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         artworkCover.translatesAutoresizingMaskIntoConstraints = false
         artworkContainer.addSubview(artworkCover)
 
-        placeholderView.backgroundColor = .secondarySystemFill
+        placeholderView.backgroundColor = MusicArtworkPlaceholderAssets.cardUIColor
         placeholderView.translatesAutoresizingMaskIntoConstraints = false
         artworkCover.addSubview(placeholderView)
 
@@ -113,6 +114,12 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         placeholderIcon.contentMode = .scaleAspectFit
         placeholderIcon.translatesAutoresizingMaskIntoConstraints = false
         placeholderView.addSubview(placeholderIcon)
+
+        placeholderMusicNoteView.image = MusicArtworkPlaceholderAssets.noteTemplateImage(side: 48)
+        placeholderMusicNoteView.tintColor = MusicArtworkPlaceholderAssets.noteUIColor
+        placeholderMusicNoteView.contentMode = .scaleAspectFit
+        placeholderMusicNoteView.translatesAutoresizingMaskIntoConstraints = false
+        placeholderView.addSubview(placeholderMusicNoteView)
 
         artworkImageView.contentMode = .scaleAspectFill
         artworkImageView.clipsToBounds = true
@@ -218,6 +225,11 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             placeholderIcon.centerYAnchor.constraint(equalTo: placeholderView.centerYAnchor),
             placeholderIcon.widthAnchor.constraint(equalToConstant: 18),
             placeholderIcon.heightAnchor.constraint(equalToConstant: 18),
+
+            placeholderMusicNoteView.leadingAnchor.constraint(equalTo: placeholderView.leadingAnchor),
+            placeholderMusicNoteView.trailingAnchor.constraint(equalTo: placeholderView.trailingAnchor),
+            placeholderMusicNoteView.topAnchor.constraint(equalTo: placeholderView.topAnchor),
+            placeholderMusicNoteView.bottomAnchor.constraint(equalTo: placeholderView.bottomAnchor),
 
             artworkImageView.leadingAnchor.constraint(equalTo: artworkCover.leadingAnchor),
             artworkImageView.trailingAnchor.constraint(equalTo: artworkCover.trailingAnchor),
@@ -462,15 +474,21 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             placeholderView.backgroundColor = UIColor(Artwork.favoritesBackground)
             placeholderIcon.image = UIImage(systemName: "star.fill")
             placeholderIcon.tintColor = UIColor(Artwork.favoritesRed)
+            placeholderIcon.isHidden = false
+            placeholderMusicNoteView.isHidden = true
             displayArtwork(nil)
         case .playlist:
-            configurePlaceholder(symbol: "music.note.list")
+            configureSymbolPlaceholder(symbol: "music.note.list")
             displayArtwork(nil)
         case .missing, .folder:
-            configurePlaceholder(symbol: "music.note")
+            configureMusicNotePlaceholder()
             displayArtwork(nil)
         case .deferred(let loadID, let kind):
-            configurePlaceholder(symbol: kind == .playlist ? "music.note.list" : "music.note")
+            if kind == .playlist {
+                configureSymbolPlaceholder(symbol: "music.note.list")
+            } else {
+                configureMusicNotePlaceholder()
+            }
             if let cached = loadAction.provider.cachedResolved(loadID, pixels: pixels) {
                 displayArtwork(cached, fadeFromPlaceholder: retainingImage)
                 return
@@ -505,7 +523,7 @@ final class PlaylistTrackCell: UICollectionViewListCell {
                 self?.loadAction(loadID)
             }
         case .file(let url):
-            configurePlaceholder(symbol: "music.note")
+            configureMusicNotePlaceholder()
             if let cached = loadAction.provider.cached(url, pixels: pixels) {
                 displayArtwork(cached, fadeFromPlaceholder: retainingImage)
                 return
@@ -514,17 +532,25 @@ final class PlaylistTrackCell: UICollectionViewListCell {
                 await self?.loadFileImage(url, pixels: pixels, generation: generation)
             }
         case .image(let swiftUIImage):
-            configurePlaceholder(symbol: "music.note")
+            configureMusicNotePlaceholder()
             let renderer = ImageRenderer(content: swiftUIImage.resizable().scaledToFill().frame(width: 48, height: 48))
             renderer.scale = max(1, traitCollection.displayScale)
             displayArtwork(renderer.uiImage, fadeFromPlaceholder: retainingImage)
         }
     }
 
-    private func configurePlaceholder(symbol: String) {
+    private func configureMusicNotePlaceholder() {
+        placeholderView.backgroundColor = MusicArtworkPlaceholderAssets.cardUIColor
+        placeholderIcon.isHidden = true
+        placeholderMusicNoteView.isHidden = false
+    }
+
+    private func configureSymbolPlaceholder(symbol: String) {
         placeholderView.backgroundColor = .secondarySystemFill
         placeholderIcon.image = UIImage(systemName: symbol)
         placeholderIcon.tintColor = .tertiaryLabel
+        placeholderIcon.isHidden = false
+        placeholderMusicNoteView.isHidden = true
     }
 
     @discardableResult
