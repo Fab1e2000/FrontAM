@@ -294,7 +294,7 @@ public struct PlaylistDetailView: View {
                     .padding(.top, 14)
                     .padding(.bottom, artists.isEmpty ? (regularBottomClearance ? 96 : 30) : 20)
                 if !artists.isEmpty {
-                    DailyFeaturedArtists(sectionBackground: artistsBackground, artists: artists, owner: playlist.sourceOwnerID, open: openRoute)
+                    DailyFeaturedArtists(sectionBackground: artistsBackground, artists: artists, owner: playlist.sourceOwnerID, open: openRoute, chrome: chrome)
                 }
             })
         } ?? (regularBottomClearance ? AnyView(Color.clear.frame(height: 96)) : nil)

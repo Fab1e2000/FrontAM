@@ -48,6 +48,7 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     @ObservationIgnored public var locksLargeTitleOnRoot = false
     @ObservationIgnored private var pendingSearchFocus = false
     @ObservationIgnored var onColorSchemeChange: (FrontAMNavigationChrome) -> Void = { _ in }
+    @ObservationIgnored package var onPushPage: ((AnyView, String, UINavigationItem.LargeTitleDisplayMode) -> Void)?
     var searchResultsScrollIdentifier: String? { searchPage?.resultsScrollIdentifier }
     var searchResultsScrollView: UIScrollView? {
         searchResultsScrollIdentifier.flatMap { searchResultsScrollViews[$0]?.view }
@@ -75,6 +76,13 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
     }
     public func setColorScheme(_ scheme: ColorScheme?) {
         setColorScheme(scheme, navigationBar: scheme)
+    }
+    public func push<Content: View>(
+        _ content: Content,
+        title: String = "",
+        largeTitleDisplayMode: UINavigationItem.LargeTitleDisplayMode = .never
+    ) {
+        onPushPage?(AnyView(content), title, largeTitleDisplayMode)
     }
     package func setColorScheme(_ scheme: ColorScheme?, navigationBar: ColorScheme?) {
         colorScheme = scheme

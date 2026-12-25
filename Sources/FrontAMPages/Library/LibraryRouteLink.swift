@@ -4,37 +4,50 @@ import SwiftUI
 public struct LibraryRouteLink<Label: View>: View {
     public let value: LibraryRoute
     public var preview: LibraryNavigationPreview? = nil
+    public var showsDisclosureIndicator: Bool = true
     @ViewBuilder public var label: Label
     @Environment(\.libraryRouteDestination) private var destination
     @Environment(\.openLibraryRoute) private var openRoute
     public var body: some View {
         if destination.makePage != nil {
-            Button {
+            let button = Button {
                 if let preview {
                     openRoute(value, preview: preview, sourceProvider: { nil })
                 } else {
                     openRoute(value)
                 }
             } label: {
-                HStack {
+                if showsDisclosureIndicator {
+                    HStack {
+                        label
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                            .accessibilityHidden(true)
+                    }
+                    .foregroundStyle(.primary)
+                    .contentShape(Rectangle())
+                } else {
                     label
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.forward")
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(.tertiary)
-                        .accessibilityHidden(true)
+                        .contentShape(Rectangle())
                 }
-                .foregroundStyle(.primary)
-                .contentShape(Rectangle())
+            }
+            if showsDisclosureIndicator {
+                button
+            } else {
+                button.buttonStyle(.plain)
             }
         } else { NavigationLink(value: value) { label } }
     }
 
     public init(value: LibraryRoute,
                 preview: LibraryNavigationPreview? = nil,
+                showsDisclosureIndicator: Bool = true,
                 @ViewBuilder label: () -> Label) {
         self.value = value
         self.preview = preview
+        self.showsDisclosureIndicator = showsDisclosureIndicator
         self.label = label()
     }
 }

@@ -84,6 +84,9 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         let chrome = FrontAMNavigationChrome(isRoot: route == nil, title: initial.0, mode: initial.1)
         let page = FrontAMNavigationPage(chrome: chrome, route: route)
         chrome.onColorSchemeChange = { [weak self] in self?.updateColorScheme($0) }
+        chrome.onPushPage = { [weak self] child, title, mode in
+            self?.push(child, title: title, largeTitleDisplayMode: mode)
+        }
         if let scheme = initial.2 { chrome.setColorScheme(scheme) }
         page.onPageAppeared = onPageAppeared
         page.updateEnvironment = { [weak self, weak page] environment in
@@ -117,6 +120,32 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
             }
         }
         onRouteEvent("push", route)
+        nav.pushViewController(page, animated: animated)
+    }
+
+    public func push(
+        _ content: AnyView,
+        title: String = "",
+        largeTitleDisplayMode: UINavigationItem.LargeTitleDisplayMode = .never,
+        animated: Bool = true
+    ) {
+        guard let nav = navigationController else { return }
+        let chrome = FrontAMNavigationChrome(isRoot: false, title: title, mode: largeTitleDisplayMode)
+        let page = FrontAMNavigationPage<Route>(chrome: chrome, route: nil)
+        page.view.backgroundColor = .systemBackground
+        chrome.onColorSchemeChange = { [weak self] in self?.updateColorScheme($0) }
+        chrome.onPushPage = { [weak self] child, childTitle, childMode in
+            self?.push(child, title: childTitle, largeTitleDisplayMode: childMode)
+        }
+        page.onPageAppeared = onPageAppeared
+        page.updateEnvironment = { [weak self, weak page] environment in
+            guard let self, let page else { return }
+            page.rootView = AnyView(decoratePage(content, environment, self, page, nil)
+                .environment(\.libraryNavigationChrome, chrome)
+                .environment(\.immersiveCollectionDetailEnabled, environment.immersiveCollectionDetailEnabled)
+                .environment(\.libraryZoomNamespace, nil))
+        }
+        page.updateEnvironment?(environment)
         nav.pushViewController(page, animated: animated)
     }
 

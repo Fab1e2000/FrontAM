@@ -175,17 +175,20 @@ public struct ArtistDetailView: View {
                 shelf(.albums, items: detail.albums, iconColor: palette.iconColor)
                 shelf(.singles, items: detail.singles, iconColor: palette.iconColor)
                 if !detail.similar.isEmpty {
+                    let similarAvatarSize: CGFloat = sizeClass == .regular ? 120 : 104
                     VStack(alignment: .leading, spacing: 12) {
                         heading(.similar, iconColor: palette.iconColor).padding(.horizontal, 20)
                         ScrollView(.horizontal) {
-                            LazyHStack(spacing: 12) {
+                            LazyHStack(alignment: .top, spacing: 12) {
                                 ForEach(detail.similar) { artist in
-                                    LibraryRouteLink(value: .artist(artist.id), preview: artistPreview(artist)) {
-                                        VStack {
-                                            ArtistAvatar(artwork: artist.artwork).frame(width: 120, height: 120)
-                                            Text(artist.name).font(.system(size: captionSize))
-                                                .lineLimit(textSize.isAccessibilitySize ? nil : 1)
-                                        }.frame(width: 120)
+                                    LibraryRouteLink(value: .artist(artist.id), preview: artistPreview(artist), showsDisclosureIndicator: false) {
+                                        VStack(spacing: 8) {
+                                            ArtistAvatar(artwork: artist.artwork).frame(width: similarAvatarSize, height: similarAvatarSize)
+                                            Text(artist.name)
+                                                .font(.system(size: captionSize))
+                                                .multilineTextAlignment(.center)
+                                                .lineLimit(textSize.isAccessibilitySize ? nil : 2)
+                                        }.frame(width: similarAvatarSize)
                                     }
                                 }
                             }.scrollTargetLayout()
@@ -276,7 +279,7 @@ public struct ArtistDetailView: View {
         }
     }
     private func heading(_ section: ArtistSection, iconColor: Color) -> some View {
-        LibraryRouteLink(value: .artistSection(identity, section)) {
+        LibraryRouteLink(value: .artistSection(identity, section), showsDisclosureIndicator: false) {
             HStack(spacing: 6) {
                 Text(section.title).font(.system(size: headingSize, weight: .bold))
                 Image(systemName: "chevron.right").font(.system(size: 16, weight: .semibold)).foregroundStyle(iconColor)
@@ -385,14 +388,23 @@ public struct ArtistSectionView: View {
                 }.listStyle(.plain)
                     .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
             case .similar:
-                List(detail.similar) { artist in
-                    LibraryRouteLink(value: .artist(artist.id), preview: artistPreview(artist)) {
-                        HStack(spacing: 12) {
-                            ArtistAvatar(artwork: artist.artwork).frame(width: 64, height: 64)
-                            Text(artist.name).font(.callout).frame(maxWidth: .infinity, alignment: .leading)
-                            Image(systemName: "chevron.right").foregroundStyle(.secondary)
-                        }.padding(.vertical, 8)
-                    }.listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                List {
+                    ForEach(detail.similar) { artist in
+                        LibraryRouteLink(value: .artist(artist.id), preview: artistPreview(artist)) {
+                            HStack(spacing: 12) {
+                                ArtistAvatar(artwork: artist.artwork).frame(width: 64, height: 64)
+                                Text(artist.name)
+                                    .font(.body)
+                                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }.padding(.vertical, 8)
+                        }
+                        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                        .listRowSeparator(artist.id == detail.similar.first?.id ? .hidden : .automatic, edges: .top)
+                        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 76 }
+                        .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+                    }
+                    .listSectionSeparator(.hidden, edges: .top)
                 }.listStyle(.plain)
                     .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
             case .albums, .singles:

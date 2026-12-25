@@ -1,4 +1,5 @@
 import FrontAMCore
+import FrontAMNavigation
 import SwiftUI
 
 public struct FeaturedPlaylistDetailStyle {
@@ -164,9 +165,11 @@ struct DailyFeaturedArtists: View {
     let artists: [LibraryArtistReference]
     let owner: String?
     let open: OpenLibraryRouteAction
+    var chrome: FrontAMNavigationChrome? = nil
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.horizontalSizeClass) private var sizeClass
-    @State private var showsAll = false
+    @ScaledMetric(relativeTo: .title3) private var headingSize = 20.0
 
     private var horizontalMargin: CGFloat { sizeClass == .regular ? 28 : 20 }
 
@@ -176,19 +179,35 @@ struct DailyFeaturedArtists: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Button { showsAll = true } label: {
-                HStack {
-                    Text(pageText("精选艺人")).font(.headline)
-                    Image(systemName: "chevron.right").font(.footnote.bold()).foregroundStyle(chevronColor)
+            Button {
+                chrome?.push(
+                    FeaturedArtistsListView(artists: artists, owner: owner),
+                    title: pageText("精选艺人"),
+                    largeTitleDisplayMode: .never
+                )
+            } label: {
+                HStack(spacing: 6) {
+                    Text(pageText("精选艺人"))
+                        .font(.system(size: headingSize, weight: .bold))
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(chevronColor)
                 }
-            }.padding(.horizontal, horizontalMargin)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+            }
+            .padding(.vertical, -8)
+            .padding(.horizontal, horizontalMargin)
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .top, spacing: 12) {
                     ForEach(artists, id: \.id) { artist in
                         Button { open(.artist(artist.id)) } label: {
-                            VStack(spacing: 6) {
+                            VStack(spacing: 8) {
                                 avatar(artist).frame(width: 104, height: 104)
-                                Text(artist.name).font(.subheadline).lineLimit(2)
+                                Text(artist.name)
+                                    .font(.subheadline)
+                                    .multilineTextAlignment(.center)
+                                    .lineLimit(textSize.isAccessibilitySize ? nil : 2)
                             }.frame(width: 104)
                         }
                     }
@@ -199,25 +218,50 @@ struct DailyFeaturedArtists: View {
         .padding(.bottom, sizeClass == .regular ? 96 : 24)
         .background(sectionBackground)
         .buttonStyle(.plain)
-        .sheet(isPresented: $showsAll) {
-            NavigationStack {
-                List(artists, id: \.id) { artist in
-                    Button {
-                        showsAll = false
-                        open(.artist(artist.id))
-                    } label: {
-                        HStack {
-                            avatar(artist).frame(width: 44, height: 44)
-                            Text(artist.name)
-                        }
-                    }
-                }.navigationTitle(pageText("精选艺人"))
-            }
-        }
     }
 
     private func avatar(_ artist: LibraryArtistReference) -> some View {
         ArtistAvatar(source: artist.artwork.map(ArtistAvatarArtwork.portrait) ?? .missing,
                      identity: .catalog(id: artist.id, ownerID: owner))
+    }
+}
+
+private struct FeaturedArtistsListView: View {
+    let artists: [LibraryArtistReference]
+    let owner: String?
+    @Environment(\.libraryNavigationChrome) private var chrome
+    @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        List {
+            ForEach(artists, id: \.id) { artist in
+                LibraryRouteLink(
+                    value: .artist(artist.id),
+                    preview: .init(route: .artist(artist.id), ownerID: owner, title: artist.name, artwork: artist.artwork ?? .missing)
+                ) {
+                    HStack(spacing: 12) {
+                        ArtistAvatar(source: artist.artwork.map(ArtistAvatarArtwork.portrait) ?? .missing,
+                                     identity: .catalog(id: artist.id, ownerID: owner))
+                            .frame(width: 64, height: 64)
+                        Text(artist.name)
+                            .font(.body)
+                            .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.vertical, 8)
+                }
+                .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                .listRowSeparator(artist.id == artists.first?.id ? .hidden : .automatic, edges: .top)
+                .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 76 }
+                .alignmentGuide(.listRowSeparatorTrailing) { $0.width }
+            }
+            .listSectionSeparator(.hidden, edges: .top)
+        }
+        .listStyle(.plain)
+        .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
+        .libraryNavigationTitle(pageText("精选艺人"))
+        .libraryTitleDisplayMode(.inline)
+        .onAppear { chrome?.setColorScheme(nil) }
     }
 }

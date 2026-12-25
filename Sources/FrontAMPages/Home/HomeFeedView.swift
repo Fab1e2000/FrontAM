@@ -22,7 +22,7 @@ public enum HomeMetrics {
     public static func artworkSize(isRegular: Bool) -> CGFloat { isRegular ? 196 : artworkSize }
     public static func songColumnSpacing(isRegular: Bool) -> CGFloat { isRegular ? 24 : cardSpacing }
     public static func songColumnWidth(containerWidth: CGFloat, isRegular: Bool) -> CGFloat {
-        guard isRegular else { return max(240, containerWidth - 28) }
+        guard isRegular else { return max(240, containerWidth - 16) }
         return containerWidth >= 700 ? 336 : max(260, containerWidth - 48)
     }
 }

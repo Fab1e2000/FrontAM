@@ -662,6 +662,7 @@ public struct ArtistAvatar: View {
     public let source: ArtistAvatarArtwork
     public let identity: LibraryArtistIdentity?
     @Environment(\.artworkLoadAction) private var artworkLoader
+    @Environment(\.displayScale) private var displayScale
 
     private struct Demand: Equatable {
         let identity: LibraryArtistIdentity
@@ -700,6 +701,10 @@ public struct ArtistAvatar: View {
         }
         .aspectRatio(1, contentMode: .fit)
         .clipShape(.circle)
+        .overlay {
+            Circle()
+                .strokeBorder(Color.primary.opacity(0.08), lineWidth: 1 / displayScale)
+        }
         .accessibilityHidden(true)
         .task(id: demand) {
             guard let demand, demand.snapshot.file == nil else { return }
