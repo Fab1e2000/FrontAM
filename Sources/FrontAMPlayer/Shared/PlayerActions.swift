@@ -11,9 +11,13 @@ public struct PlayerAudioQuality: Equatable, Sendable {
     public let title: String
     public var detail: String? = nil
     public var kind: Kind
+    public var allowsSettings: Bool
 
-    public init(title: String, detail: String? = nil, kind: Kind) {
-        self.title = title; self.detail = detail; self.kind = kind
+    public init(title: String, detail: String? = nil, kind: Kind, allowsSettings: Bool? = nil) {
+        self.title = title
+        self.detail = detail
+        self.kind = kind
+        self.allowsSettings = allowsSettings ?? (kind != .localFile)
     }
 
     public var isLocalFormat: Bool { kind == .localFile }

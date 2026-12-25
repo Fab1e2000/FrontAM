@@ -30,7 +30,7 @@ struct NowPlayingAudioQualityControl: View {
         Button {
             guard let quality else { return }
             presenter.show(quality: quality, colorScheme: geometry?.presentationColorScheme ?? .dark,
-                           openSettings: quality.isLocalFormat ? nil : openAudioQualitySettings)
+                           openSettings: quality.allowsSettings ? openAudioQualitySettings : nil)
         } label: {
             ZStack {
                 if let displayedQuality {
@@ -52,7 +52,7 @@ struct NowPlayingAudioQualityControl: View {
             updateDisplayedQuality(with: newQuality)
             if let newQuality {
                 presenter.update(quality: newQuality,
-                                 openSettings: newQuality.isLocalFormat ? nil : openAudioQualitySettings)
+                                 openSettings: newQuality.allowsSettings ? openAudioQualitySettings : nil)
             } else if player?.isLoading != true {
                 clearDisplayedQuality()
                 presenter.dismissIfNeeded()
@@ -241,7 +241,7 @@ private struct PlayerQualityInformation: View {
                 .scrollBounceBehavior(.basedOnSize)
         }
         .frame(idealWidth: 320, maxWidth: 320)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 28))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 36))
     }
 
     private var details: some View {
@@ -251,25 +251,30 @@ private struct PlayerQualityInformation: View {
                                      startPoint: .leading, endPoint: .trailing))
                 .frame(width: symbolWidth, height: symbolWidth * 2 / 3)
                 .accessibilityHidden(true)
-                .padding(.top, 39)
-                .padding(.bottom, 35)
+                .padding(.top, 36)
+                .padding(.bottom, 30)
 
-            VStack(spacing: 4) {
-                Text(quality.title).font(.system(size: titleSize))
+            VStack(alignment: .leading, spacing: 4) {
+                Text(quality.title).font(.system(size: titleSize, weight: .semibold))
                 if let detail = quality.detail {
-                    Text(detail).font(.footnote).foregroundStyle(.secondary)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 }
             }
-            .frame(minHeight: 24)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 16)
+            .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
+            .multilineTextAlignment(.leading)
+            .padding(.horizontal, 24)
+            .padding(.bottom, 22)
 
-            if usesVerticalButtons {
-                VStack(spacing: 8) { settingsButton; doneButton }
-                    .padding(.horizontal, 16)
+            if canOpenSettings {
+                if usesVerticalButtons {
+                    VStack(spacing: 8) { settingsButton; doneButton }
+                        .padding(.horizontal, 16)
+                } else {
+                    HStack(spacing: 10) { settingsButton; doneButton }
+                        .padding(.horizontal, 16)
+                }
             } else {
-                HStack(spacing: 8) { settingsButton; doneButton }
+                doneButton
                     .padding(.horizontal, 16)
             }
         }
@@ -328,21 +333,25 @@ private struct PlayerQualityDialogButton: UIViewRepresentable {
 
     func updateUIView(_ button: UIButton, context: Context) {
         context.coordinator.action = action
-        var configuration = isPrimary ? UIButton.Configuration.prominentGlass() : .glass()
+        var configuration = UIButton.Configuration.filled()
         configuration.title = title
         let verticalInset: CGFloat = allowsWrapping ? 8 : 0
-        configuration.contentInsets = NSDirectionalEdgeInsets(top: verticalInset, leading: 8,
-                                                             bottom: verticalInset, trailing: 8)
+        configuration.contentInsets = NSDirectionalEdgeInsets(top: verticalInset, leading: 12,
+                                                             bottom: verticalInset, trailing: 12)
         configuration.cornerStyle = .capsule
         configuration.titleLineBreakMode = allowsWrapping ? .byWordWrapping : .byClipping
-        let ink: UIColor = context.environment.colorScheme == .dark ? .white : .black
-        let inverseInk: UIColor = context.environment.colorScheme == .dark ? .black : .white
+        let isDark = context.environment.colorScheme == .dark
+        let ink: UIColor = isDark ? .white : .black
+        let inverseInk: UIColor = isDark ? .black : .white
         configuration.baseForegroundColor = isPrimary ? inverseInk : ink
-        if isPrimary { configuration.baseBackgroundColor = ink }
+        configuration.baseBackgroundColor = isPrimary
+            ? ink
+            : (isDark ? UIColor.white.withAlphaComponent(0.14) : UIColor.black.withAlphaComponent(0.08))
         let buttonFontSize = fontSize
+        let buttonWeight: UIFont.Weight = isPrimary ? .semibold : .medium
         configuration.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
             var attributes = incoming
-            attributes.font = .systemFont(ofSize: buttonFontSize, weight: .semibold)
+            attributes.font = .systemFont(ofSize: buttonFontSize, weight: buttonWeight)
             return attributes
         }
         button.configuration = configuration
