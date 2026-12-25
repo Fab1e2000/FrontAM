@@ -2,6 +2,7 @@
 import FrontAMCore
 import FrontAMPlayer
 import LNPopupUI
+import MelismaControls
 import SwiftUI
 import UIKit
 
@@ -47,6 +48,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     @State private var artworkLoadFailed = false
     @State private var artworkRetryToken = 0
     @State private var interactionDelegate = PlayerPopupInteractionDelegate()
+    @State private var barTouchDelegate = MiniPlayerBarTouchDelegate()
 
     private struct ArtworkLoadKey: Equatable {
         let track: PlayerTrack?
@@ -122,6 +124,8 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
                 interactionDelegate.popupBar = bar
                 barMetrics.attach(to: bar)
                 let empty = displayedTrack == nil
+                bar.popupOpenGestureRecognizer.delegate = barTouchDelegate
+                bar.barHighlightGestureRecognizer.delegate = barTouchDelegate
                 bar.popupOpenGestureRecognizer.isEnabled = !empty
                 bar.barHighlightGestureRecognizer.isEnabled = !empty
                 bar.isAccessibilityElement = empty
@@ -416,6 +420,7 @@ private struct MiniPlayerControlsObserver: View {
 
     var body: some View {
         MiniPlayerControls(
+            hasTrack: hasTrack,
             isPlaying: hasTrack && player.isPlaying,
             canPlayNext: hasTrack && player.canPlayNext,
             togglePlayback: player.togglePlayback,
@@ -465,15 +470,47 @@ private struct MiniPlayerTitle: View {
     }
 }
 
+private func miniPlayerControlTint(for colorScheme: ColorScheme) -> ControlColor {
+    let style: UIUserInterfaceStyle = colorScheme == .dark ? .dark : .light
+    return ControlColor(UIColor.label.resolvedColor(with: UITraitCollection(userInterfaceStyle: style)))
+}
+
+private var miniPlayerAccessibilityLabels: ControlAccessibilityLabels {
+    ControlAccessibilityLabels(
+        play: popupText("播放"),
+        pause: popupText("暂停"),
+        previous: popupText("上一首"),
+        next: popupText("下一首")
+    )
+}
+
 private struct PadMiniPlayerLeadingControls: View {
     let hasTrack: Bool
     let showsModeToggles: Bool
     @Environment(PlayerState.self) private var player
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
-    @State private var previousTrigger = 0
-    @State private var nextTrigger = 0
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var controlConfiguration: ControlConfiguration {
+        ControlConfiguration(
+            metrics: ControlMetrics(
+                hitSize: 38,
+                playSymbolSize: 19,
+                skipSymbolSize: 34,
+                hitSlop: 8
+            ),
+            style: ControlStyle(
+                tintColor: miniPlayerControlTint(for: colorScheme),
+                disabledOpacity: hasTrack ? 0.35 : 1.0,
+                hapticFeedback: .none,
+                showsPressHighlight: false
+            ),
+            motion: .standard,
+            accessibilityLabels: miniPlayerAccessibilityLabels
+        )
+    }
 
     var body: some View {
+        let configuration = controlConfiguration
         HStack(spacing: 2) {
             if showsModeToggles {
                 Button(action: player.toggleShuffle) {
@@ -490,44 +527,31 @@ private struct PadMiniPlayerLeadingControls: View {
                 .accessibilityIdentifier("mini.shuffle")
             }
 
-            Button {
-                previousTrigger += 1
+            SkipButton(
+                direction: .previous,
+                isEnabled: hasTrack && player.canPlayPrevious,
+                configuration: configuration
+            ) {
                 player.previous()
-            } label: {
-                NowPlayingSkipIcon(direction: .backward, trigger: previousTrigger,
-                                   reducesMotion: reducesMotion, cornerRadius: 1.3)
-                    .frame(width: 20, height: 15)
-                    .frame(width: 36, height: 40)
             }
-            .buttonStyle(NowPlayingTransportButtonStyle(reducesMotion: reducesMotion, diameter: 38, showsHighlight: false))
-            .disabled(!hasTrack || !player.canPlayPrevious)
-            .accessibilityLabel(popupText("上一首"))
             .accessibilityIdentifier("mini.previous")
 
-            Button(action: player.togglePlayback) {
-                NowPlayingPlayPauseIcon(isPlaying: hasTrack && player.isPlaying, reducesMotion: reducesMotion,
-                                        playOffsetX: 0.8)
-                    .frame(width: 15, height: 18)
-                    .frame(width: 38, height: 40)
+            PlayPauseButton(
+                isPlaying: hasTrack && player.isPlaying,
+                isEnabled: hasTrack,
+                configuration: configuration
+            ) {
+                player.togglePlayback()
             }
-            .buttonStyle(NowPlayingTransportButtonStyle(reducesMotion: reducesMotion,
-                                                        springsBack: true, diameter: 38, showsHighlight: false))
-            .disabled(!hasTrack)
-            .accessibilityLabel(hasTrack && player.isPlaying ? popupText("暂停") : popupText("播放"))
             .accessibilityIdentifier("mini.playPause")
 
-            Button {
-                nextTrigger += 1
+            SkipButton(
+                direction: .next,
+                isEnabled: hasTrack && player.canPlayNext,
+                configuration: configuration
+            ) {
                 player.next()
-            } label: {
-                NowPlayingSkipIcon(direction: .forward, trigger: nextTrigger,
-                                   reducesMotion: reducesMotion, cornerRadius: 1.3)
-                    .frame(width: 20, height: 15)
-                    .frame(width: 36, height: 40)
             }
-            .buttonStyle(NowPlayingTransportButtonStyle(reducesMotion: reducesMotion, diameter: 38, showsHighlight: false))
-            .disabled(!hasTrack || !player.canPlayNext)
-            .accessibilityLabel(popupText("下一首"))
             .accessibilityIdentifier("mini.next")
 
             if showsModeToggles {
@@ -603,42 +627,54 @@ private struct PadMiniPlayerTrailingControls: View {
 }
 
 private struct MiniPlayerControls: View {
+    let hasTrack: Bool
     let isPlaying: Bool
     let canPlayNext: Bool
     let togglePlayback: () -> Void
     let next: () -> Void
 
-    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.popupBarPlacement) private var placement
-    @State private var nextTrigger = 0
+
+    private var controlConfiguration: ControlConfiguration {
+        ControlConfiguration(
+            metrics: ControlMetrics(
+                hitSize: 44,
+                playSymbolSize: 18,
+                skipSymbolSize: 40,
+                hitSlop: 8
+            ),
+            style: ControlStyle(
+                tintColor: miniPlayerControlTint(for: colorScheme),
+                disabledOpacity: hasTrack ? 0.35 : 1.0,
+                hapticFeedback: .none,
+                showsPressHighlight: false
+            ),
+            motion: .standard,
+            accessibilityLabels: miniPlayerAccessibilityLabels
+        )
+    }
 
     var body: some View {
         let compact = placement == .inline
+        let configuration = controlConfiguration
         HStack(spacing: 0) {
-            Button(action: togglePlayback) {
-                NowPlayingPlayPauseIcon(isPlaying: isPlaying, reducesMotion: reducesMotion,
-                                        playOffsetX: 0.8)
-                    .frame(width: 14, height: 17)
-                    .offset(x: 8)
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(NowPlayingTransportButtonStyle(reducesMotion: reducesMotion,
-                                                        springsBack: true, diameter: 44, showsHighlight: false))
-            .accessibilityLabel(isPlaying ? popupText("暂停") : popupText("播放"))
+            PlayPauseButton(
+                isPlaying: isPlaying,
+                isEnabled: hasTrack,
+                configuration: configuration,
+                action: togglePlayback
+            )
+            .offset(x: 8)
             .accessibilityIdentifier("mini.playPause")
-            Button {
-                nextTrigger += 1
-                next()
-            } label: {
-                NowPlayingSkipIcon(direction: .forward, trigger: nextTrigger,
-                                   reducesMotion: reducesMotion, cornerRadius: 1.3)
-                    .frame(width: 24, height: 17)
-                    .offset(x: 8)
-                    .frame(width: 44, height: 44)
-            }
-            .buttonStyle(NowPlayingTransportButtonStyle(reducesMotion: reducesMotion, diameter: 44, showsHighlight: false))
-            .disabled(!canPlayNext)
-            .accessibilityLabel(popupText("下一首"))
+
+            SkipButton(
+                direction: .next,
+                isEnabled: canPlayNext,
+                configuration: configuration,
+                action: next
+            )
+            .offset(x: 8)
             .accessibilityIdentifier("mini.next")
             .frame(width: compact ? 0 : 44)
             .opacity(compact ? 0 : 1)
@@ -649,6 +685,19 @@ private struct MiniPlayerControls: View {
         .tint(.primary)
         .foregroundStyle(.primary)
         .fixedSize()
+    }
+}
+
+@MainActor private final class MiniPlayerBarTouchDelegate: NSObject, UIGestureRecognizerDelegate {
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        var view = touch.view
+        while let candidate = view {
+            if candidate is PlayPauseButtonView || candidate is SkipButtonView {
+                return false
+            }
+            view = candidate.superview
+        }
+        return true
     }
 }
 

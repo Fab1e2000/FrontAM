@@ -46,6 +46,7 @@ let package = Package(
     dependencies: [
         .package(url: "https://github.com/LeoNatan/LNSwiftUIUtils.git", from: "1.1.5"),
         .package(url: "https://github.com/LeoNatan/LNSystemMarqueeLabel", from: "0.1.2"),
+        .package(url: "https://github.com/kmgcc/melismakit.git", from: "1.2.0"),
     ],
     targets: [
         .target(
@@ -84,7 +85,10 @@ let package = Package(
         .target(name: "FrontAMCore", resources: [.process("Resources")]),
         .target(
             name: "FrontAMPlayer",
-            dependencies: ["FrontAMCore"],
+            dependencies: [
+                "FrontAMCore",
+                .product(name: "MelismaControls", package: "melismakit"),
+            ],
             resources: [.process("Resources")]
         ),
         .target(
@@ -93,6 +97,7 @@ let package = Package(
                 "FrontAMCore",
                 "FrontAMPlayer",
                 "LNPopupUI",
+                .product(name: "MelismaControls", package: "melismakit"),
             ],
             resources: [.process("Resources")]
         ),

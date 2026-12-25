@@ -1,5 +1,7 @@
 // Direct source port from MeloX (GPL-3.0), b8bc60f.
+import MelismaControls
 import SwiftUI
+import UIKit
 
 struct NowPlayingHighlightTiming {
     let duration: TimeInterval
@@ -216,11 +218,11 @@ struct NowPlayingCapsuleTrack: View {
         let deltaOpacity = max(0, (isPressed ? filledActiveOpacity : filledOpacity) - NowPlayingVisualHierarchy.trackUnfilledOpacity)
 
         ZStack(alignment: .leading) {
-            Capsule(style: .circular)
+            Capsule(style: .continuous)
                 .fill(.white.opacity(NowPlayingVisualHierarchy.trackUnfilledOpacity))
                 .blendMode(.plusLighter)
 
-            Capsule(style: .circular)
+            Capsule(style: .continuous)
                 .fill(.white)
                 .animation(spatialAnimation, value: isPressed)
                 .opacity(deltaOpacity)
@@ -647,87 +649,65 @@ private func formatPlaybackTime(_ value: TimeInterval) -> String {
 struct NowPlayingTransportControls: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(PlayerState.self) private var player
-
     @Environment(\.nowPlayingLayout) private var layout
 
-    @State private var previousTrigger = 0
-    @State private var nextTrigger = 0
+    private var controlConfiguration: ControlConfiguration {
+        ControlConfiguration(
+            metrics: ControlMetrics(
+                hitSize: 62,
+                playSymbolSize: 38,
+                skipSymbolSize: 68,
+                hitSlop: 8
+            ),
+            style: ControlStyle(
+                tintColor: .white(),
+                disabledOpacity: 0.35,
+                hapticFeedback: .none,
+                showsPressHighlight: false
+            ),
+            motion: .standard,
+            accessibilityLabels: ControlAccessibilityLabels(
+                play: playerText("播放"),
+                pause: playerText("暂停"),
+                previous: playerText("上一首"),
+                next: playerText("下一首")
+            )
+        )
+    }
 
     var body: some View {
+        let configuration = controlConfiguration
         GeometryReader { proxy in
             ZStack {
-
-            Button {
-                previousTrigger += 1
-                player.previous()
-            } label: {
-                NowPlayingSkipIcon(
-                    direction: .backward,
-                    trigger: previousTrigger,
+                NowPlayingMelismaSkipButton(
+                    direction: .previous,
+                    isEnabled: true,
+                    configuration: configuration,
                     reducesMotion: accessibilityReduceMotion
-                )
-                .nowPlayingPrimary()
-                .frame(width: 40.67, height: 27.39)
-                .offset(y: -0.5)
-                    .frame(width: 64, height: 64)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(
-                NowPlayingTransportButtonStyle(
-                    reducesMotion: accessibilityReduceMotion
-                )
-            )
-            .accessibilityLabel("上一首")
-            .position(x: layout.x(94.25), y: 41)
+                ) {
+                    player.previous()
+                }
+                .position(x: layout.x(94.25), y: 41)
 
-            Button {
-                player.togglePlayback()
-            } label: {
-                NowPlayingPlayPauseIcon(
+                NowPlayingMelismaPlayPauseButton(
                     isPlaying: player.isPlaying,
+                    isEnabled: true,
+                    configuration: configuration,
                     reducesMotion: accessibilityReduceMotion
-                )
-                .nowPlayingPrimary()
-                .frame(width: 32, height: 40)
-                .frame(width: 64, height: 64)
-                .contentShape(.circle)
-            }
-            .buttonStyle(
-                NowPlayingTransportButtonStyle(
-                    reducesMotion: accessibilityReduceMotion,
-                    springsBack: true
-                )
-            )
-            .accessibilityLabel(
-                player.isPlaying
-                    ? "暂停"
-                    : "播放"
-            )
-            .position(x: proxy.size.width / 2, y: 41)
+                ) {
+                    player.togglePlayback()
+                }
+                .position(x: proxy.size.width / 2, y: 41)
 
-            Button {
-                nextTrigger += 1
-                player.next()
-            } label: {
-                NowPlayingSkipIcon(
-                    direction: .forward,
-                    trigger: nextTrigger,
+                NowPlayingMelismaSkipButton(
+                    direction: .next,
+                    isEnabled: player.canPlayNext,
+                    configuration: configuration,
                     reducesMotion: accessibilityReduceMotion
-                )
-                .nowPlayingPrimary()
-                .frame(width: 40.67, height: 27.39)
-                .offset(y: -0.5)
-                    .frame(width: 64, height: 64)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(
-                NowPlayingTransportButtonStyle(
-                    reducesMotion: accessibilityReduceMotion
-                )
-            )
-            .accessibilityLabel("下一首")
-            .disabled(!player.canPlayNext)
-            .position(x: layout.x(307.75), y: 41)
+                ) {
+                    player.next()
+                }
+                .position(x: layout.x(307.75), y: 41)
             }
         }
         .frame(height: 82)
@@ -739,11 +719,35 @@ struct NowPlayingPadTransportControls: View {
     @Environment(\.nowPlayingControlScale) private var controlScale
     @Environment(PlayerState.self) private var player
 
-    @State private var previousTrigger = 0
-    @State private var nextTrigger = 0
+    private func transportConfiguration(hitSize: CGFloat, scale s: CGFloat) -> ControlConfiguration {
+        ControlConfiguration(
+            metrics: ControlMetrics(
+                hitSize: hitSize,
+                playSymbolSize: 33 * s,
+                skipSymbolSize: 60 * s,
+                hitSlop: 8
+            ),
+            style: ControlStyle(
+                tintColor: .white(),
+                disabledOpacity: 0.35,
+                hapticFeedback: .none,
+                showsPressHighlight: false
+            ),
+            motion: .standard,
+            accessibilityLabels: ControlAccessibilityLabels(
+                play: playerText("播放"),
+                pause: playerText("暂停"),
+                previous: playerText("上一首"),
+                next: playerText("下一首")
+            )
+        )
+    }
 
     var body: some View {
         let s = controlScale
+        let skipConfiguration = transportConfiguration(hitSize: 52 * s, scale: s)
+        let playPauseConfiguration = transportConfiguration(hitSize: 56 * s, scale: s)
+
         HStack(spacing: 0) {
             modeButton(
                 systemImage: "shuffle",
@@ -755,77 +759,36 @@ struct NowPlayingPadTransportControls: View {
 
             Spacer(minLength: 8 * s)
 
-            Button {
-                previousTrigger += 1
+            NowPlayingMelismaSkipButton(
+                direction: .previous,
+                isEnabled: true,
+                configuration: skipConfiguration,
+                reducesMotion: accessibilityReduceMotion
+            ) {
                 player.previous()
-            } label: {
-                NowPlayingSkipIcon(
-                    direction: .backward,
-                    trigger: previousTrigger,
-                    reducesMotion: accessibilityReduceMotion
-                )
-                .nowPlayingPrimary()
-                .frame(width: 36 * s, height: 24.2 * s)
-                .offset(y: -0.5 * s)
-                .frame(width: 52 * s, height: 52 * s)
-                .contentShape(.circle)
             }
-            .buttonStyle(
-                NowPlayingTransportButtonStyle(
-                    reducesMotion: accessibilityReduceMotion,
-                    diameter: 52 * s
-                )
-            )
-            .accessibilityLabel("上一首")
 
             Spacer(minLength: 8 * s)
 
-            Button {
+            NowPlayingMelismaPlayPauseButton(
+                isPlaying: player.isPlaying,
+                isEnabled: true,
+                configuration: playPauseConfiguration,
+                reducesMotion: accessibilityReduceMotion
+            ) {
                 player.togglePlayback()
-            } label: {
-                NowPlayingPlayPauseIcon(
-                    isPlaying: player.isPlaying,
-                    reducesMotion: accessibilityReduceMotion
-                )
-                .nowPlayingPrimary()
-                .frame(width: 28 * s, height: 35 * s)
-                .frame(width: 56 * s, height: 56 * s)
-                .contentShape(.circle)
             }
-            .buttonStyle(
-                NowPlayingTransportButtonStyle(
-                    reducesMotion: accessibilityReduceMotion,
-                    springsBack: true,
-                    diameter: 56 * s
-                )
-            )
-            .accessibilityLabel(player.isPlaying ? "暂停" : "播放")
 
             Spacer(minLength: 8 * s)
 
-            Button {
-                nextTrigger += 1
+            NowPlayingMelismaSkipButton(
+                direction: .next,
+                isEnabled: player.canPlayNext,
+                configuration: skipConfiguration,
+                reducesMotion: accessibilityReduceMotion
+            ) {
                 player.next()
-            } label: {
-                NowPlayingSkipIcon(
-                    direction: .forward,
-                    trigger: nextTrigger,
-                    reducesMotion: accessibilityReduceMotion
-                )
-                .nowPlayingPrimary()
-                .frame(width: 36 * s, height: 24.2 * s)
-                .offset(y: -0.5 * s)
-                .frame(width: 52 * s, height: 52 * s)
-                .contentShape(.circle)
             }
-            .buttonStyle(
-                NowPlayingTransportButtonStyle(
-                    reducesMotion: accessibilityReduceMotion,
-                    diameter: 52 * s
-                )
-            )
-            .accessibilityLabel("下一首")
-            .disabled(!player.canPlayNext)
 
             Spacer(minLength: 8 * s)
 
@@ -875,5 +838,447 @@ struct NowPlayingPadTransportControls: View {
         )
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+}
+
+private enum NowPlayingMelismaHighlightSpec {
+    static let opacityKey = "nowPlaying.highlight.opacity"
+    static let scaleKey = "nowPlaying.highlight.scale"
+    static let highlightAlpha: CGFloat = 0.10
+    static let pressedScale: Double = 0.94
+    static let appearDuration: TimeInterval = 0.03
+    static let quickTapPeakThreshold: TimeInterval = 0.06
+    static let expandDuration: TimeInterval = 0.16
+    static let fadeDuration: TimeInterval = 0.34
+    static let cancelFadeDuration: TimeInterval = 0.22
+}
+
+/// Hosts a MelismaControls button over a dedicated circular press-highlight layer
+/// that always reaches full peak opacity even on single-frame quick taps or right after cold start.
+@MainActor
+private final class NowPlayingMelismaHighlightContainer<ButtonView: UIView>: UIView, UIGestureRecognizerDelegate {
+    private typealias Spec = NowPlayingMelismaHighlightSpec
+
+    let button: ButtonView
+    private let highlightLayer = CALayer()
+    private lazy var pressRecognizer: UILongPressGestureRecognizer = {
+        let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handlePress(_:)))
+        recognizer.minimumPressDuration = 0
+        recognizer.allowableMovement = .greatestFiniteMagnitude
+        recognizer.cancelsTouchesInView = false
+        recognizer.delaysTouchesBegan = false
+        recognizer.delaysTouchesEnded = false
+        recognizer.delegate = self
+        return recognizer
+    }()
+
+    var hitSlop: CGFloat = 8
+    var isControlEnabled: Bool = true {
+        didSet {
+            if !isControlEnabled, isHighlightActive {
+                isHighlightActive = false
+                cancelHighlight()
+            }
+        }
+    }
+    var reducesMotion: Bool = false
+
+    private var isHighlightActive = false
+    private var pressBeganTime: CFTimeInterval = 0
+
+    init(button: ButtonView, hitSize: CGFloat) {
+        self.button = button
+        super.init(frame: CGRect(x: 0, y: 0, width: hitSize, height: hitSize))
+        isOpaque = false
+        backgroundColor = .clear
+        layer.masksToBounds = false
+
+        highlightLayer.opacity = 0
+        highlightLayer.backgroundColor = UIColor.white.withAlphaComponent(Spec.highlightAlpha).cgColor
+        layer.addSublayer(highlightLayer)
+
+        addSubview(button)
+        addGestureRecognizer(pressRecognizer)
+        layoutHighlightAndButton()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override var intrinsicContentSize: CGSize {
+        button.intrinsicContentSize
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        layoutHighlightAndButton()
+    }
+
+    func resetHighlight() {
+        isHighlightActive = false
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlightLayer.removeAllAnimations()
+        highlightLayer.opacity = 0
+        highlightLayer.transform = CATransform3DIdentity
+        CATransaction.commit()
+    }
+
+    private func layoutHighlightAndButton() {
+        button.frame = bounds
+        let diameter = min(bounds.width, bounds.height)
+        guard diameter > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlightLayer.bounds = CGRect(x: 0, y: 0, width: diameter, height: diameter)
+        highlightLayer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+        highlightLayer.cornerRadius = diameter / 2
+        CATransaction.commit()
+    }
+
+    @objc private func handlePress(_ recognizer: UILongPressGestureRecognizer) {
+        let point = recognizer.location(in: self)
+        let slopBounds = bounds.insetBy(dx: -hitSlop, dy: -hitSlop)
+
+        switch recognizer.state {
+        case .began:
+            guard isControlEnabled, bounds.contains(point) else { return }
+            isHighlightActive = true
+            pressBeganTime = CACurrentMediaTime()
+            animateHighlightPress()
+
+        case .changed:
+            guard isHighlightActive else { return }
+            if !slopBounds.contains(point) {
+                isHighlightActive = false
+                cancelHighlight()
+            }
+
+        case .ended:
+            guard isHighlightActive else { return }
+            isHighlightActive = false
+            if isControlEnabled, slopBounds.contains(point) {
+                animateHighlightRelease()
+            } else {
+                cancelHighlight()
+            }
+
+        case .cancelled, .failed:
+            guard isHighlightActive else { return }
+            isHighlightActive = false
+            cancelHighlight()
+
+        default:
+            break
+        }
+    }
+
+    private func presentedOpacity() -> Float {
+        highlightLayer.presentation()?.opacity ?? highlightLayer.opacity
+    }
+
+    private func presentedScale() -> Double {
+        let source = highlightLayer.presentation() ?? highlightLayer
+        if let value = source.value(forKeyPath: "transform.scale") as? NSNumber {
+            let scale = value.doubleValue
+            if scale.isFinite { return scale }
+        }
+        return 1
+    }
+
+    private func animateHighlightPress() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        highlightLayer.removeAnimation(forKey: Spec.opacityKey)
+        highlightLayer.removeAnimation(forKey: Spec.scaleKey)
+
+        if reducesMotion {
+            highlightLayer.opacity = 1
+            highlightLayer.transform = CATransform3DIdentity
+            CATransaction.commit()
+            return
+        }
+
+        let currentOpacity = presentedOpacity()
+        let currentScale = presentedScale()
+
+        highlightLayer.opacity = 1
+        highlightLayer.transform = CATransform3DMakeScale(Spec.pressedScale, Spec.pressedScale, 1)
+
+        let opacityAnim = CABasicAnimation(keyPath: "opacity")
+        opacityAnim.fromValue = currentOpacity
+        opacityAnim.toValue = Float(1)
+        opacityAnim.duration = Spec.appearDuration
+        opacityAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        opacityAnim.isRemovedOnCompletion = true
+        highlightLayer.add(opacityAnim, forKey: Spec.opacityKey)
+
+        let scaleAnim = CABasicAnimation(keyPath: "transform.scale")
+        scaleAnim.fromValue = currentScale
+        scaleAnim.toValue = Spec.pressedScale
+        scaleAnim.duration = Spec.expandDuration
+        scaleAnim.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        scaleAnim.isRemovedOnCompletion = true
+        highlightLayer.add(scaleAnim, forKey: Spec.scaleKey)
+
+        CATransaction.commit()
+    }
+
+    private func animateHighlightRelease() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        if reducesMotion {
+            highlightLayer.removeAnimation(forKey: Spec.opacityKey)
+            highlightLayer.removeAnimation(forKey: Spec.scaleKey)
+            highlightLayer.opacity = 0
+            highlightLayer.transform = CATransform3DIdentity
+            CATransaction.commit()
+            return
+        }
+
+        let currentOpacity = presentedOpacity()
+        let currentScale = presentedScale()
+        let elapsed = CACurrentMediaTime() - pressBeganTime
+
+        highlightLayer.removeAnimation(forKey: Spec.opacityKey)
+        highlightLayer.removeAnimation(forKey: Spec.scaleKey)
+        highlightLayer.opacity = 0
+        highlightLayer.transform = CATransform3DIdentity
+
+        if elapsed < Spec.quickTapPeakThreshold || currentOpacity < 0.85 {
+            let totalDuration = Spec.appearDuration + Spec.fadeDuration
+            let peakTime = Spec.appearDuration / totalDuration
+            let keyframe = CAKeyframeAnimation(keyPath: "opacity")
+            keyframe.values = [currentOpacity, Float(1), Float(0)]
+            keyframe.keyTimes = [0, NSNumber(value: peakTime), 1]
+            keyframe.timingFunctions = [
+                CAMediaTimingFunction(name: .easeOut),
+                CAMediaTimingFunction(name: .easeOut)
+            ]
+            keyframe.duration = totalDuration
+            keyframe.isRemovedOnCompletion = true
+            highlightLayer.add(keyframe, forKey: Spec.opacityKey)
+        } else {
+            let fadeAnim = CABasicAnimation(keyPath: "opacity")
+            fadeAnim.fromValue = currentOpacity
+            fadeAnim.toValue = Float(0)
+            fadeAnim.duration = Spec.fadeDuration
+            fadeAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fadeAnim.isRemovedOnCompletion = true
+            highlightLayer.add(fadeAnim, forKey: Spec.opacityKey)
+        }
+
+        let scaleAnim = CABasicAnimation(keyPath: "transform.scale")
+        scaleAnim.fromValue = min(currentScale, Spec.pressedScale)
+        scaleAnim.toValue = 1.0
+        scaleAnim.duration = Spec.expandDuration
+        scaleAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        scaleAnim.isRemovedOnCompletion = true
+        highlightLayer.add(scaleAnim, forKey: Spec.scaleKey)
+
+        CATransaction.commit()
+    }
+
+    private func cancelHighlight() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+
+        if reducesMotion {
+            highlightLayer.removeAnimation(forKey: Spec.opacityKey)
+            highlightLayer.removeAnimation(forKey: Spec.scaleKey)
+            highlightLayer.opacity = 0
+            highlightLayer.transform = CATransform3DIdentity
+            CATransaction.commit()
+            return
+        }
+
+        let currentOpacity = presentedOpacity()
+        let currentScale = presentedScale()
+
+        highlightLayer.removeAnimation(forKey: Spec.opacityKey)
+        highlightLayer.removeAnimation(forKey: Spec.scaleKey)
+        highlightLayer.opacity = 0
+        highlightLayer.transform = CATransform3DIdentity
+
+        if currentOpacity > 0.001 {
+            let fadeAnim = CABasicAnimation(keyPath: "opacity")
+            fadeAnim.fromValue = currentOpacity
+            fadeAnim.toValue = Float(0)
+            fadeAnim.duration = Spec.cancelFadeDuration
+            fadeAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fadeAnim.isRemovedOnCompletion = true
+            highlightLayer.add(fadeAnim, forKey: Spec.opacityKey)
+        }
+
+        if abs(currentScale - 1.0) > 0.001 {
+            let scaleAnim = CABasicAnimation(keyPath: "transform.scale")
+            scaleAnim.fromValue = currentScale
+            scaleAnim.toValue = 1.0
+            scaleAnim.duration = Spec.expandDuration
+            scaleAnim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            scaleAnim.isRemovedOnCompletion = true
+            highlightLayer.add(scaleAnim, forKey: Spec.scaleKey)
+        }
+
+        CATransaction.commit()
+    }
+
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+    ) -> Bool {
+        true
+    }
+}
+
+private struct NowPlayingMelismaPlayPauseButton: View {
+    let isPlaying: Bool
+    let isEnabled: Bool
+    let configuration: ControlConfiguration
+    let reducesMotion: Bool
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var environmentIsEnabled
+
+    var body: some View {
+        let side = configuration.metrics.hitSize
+        NowPlayingMelismaPlayPauseRepresentable(
+            isPlaying: isPlaying,
+            isEnabled: isEnabled && environmentIsEnabled,
+            configuration: configuration,
+            reducesMotion: reducesMotion,
+            action: action
+        )
+        .frame(width: side, height: side)
+    }
+}
+
+private struct NowPlayingMelismaPlayPauseRepresentable: UIViewRepresentable {
+    let isPlaying: Bool
+    let isEnabled: Bool
+    let configuration: ControlConfiguration
+    let reducesMotion: Bool
+    let action: () -> Void
+
+    final class Coordinator {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeUIView(context: Context) -> NowPlayingMelismaHighlightContainer<PlayPauseButtonView> {
+        let coordinator = context.coordinator
+        let button = PlayPauseButtonView(
+            isPlaying: isPlaying,
+            isEnabled: isEnabled,
+            configuration: configuration,
+            onToggle: { [weak coordinator] in coordinator?.action() }
+        )
+        let container = NowPlayingMelismaHighlightContainer(button: button, hitSize: configuration.metrics.hitSize)
+        container.hitSlop = configuration.metrics.hitSlop
+        container.isControlEnabled = isEnabled
+        container.reducesMotion = reducesMotion
+        return container
+    }
+
+    func updateUIView(_ container: NowPlayingMelismaHighlightContainer<PlayPauseButtonView>, context: Context) {
+        context.coordinator.action = action
+        container.hitSlop = configuration.metrics.hitSlop
+        container.isControlEnabled = isEnabled
+        container.reducesMotion = reducesMotion
+
+        if container.button.configuration != configuration {
+            container.button.configuration = configuration
+        }
+        if container.button.isEnabled != isEnabled {
+            container.button.isEnabled = isEnabled
+        }
+        if container.button.isPlaying != isPlaying {
+            let animate = configuration.motion.animatesExternalStateChanges && !context.transaction.disablesAnimations
+            container.button.setPlaying(isPlaying, animated: animate)
+        }
+    }
+
+    static func dismantleUIView(_ container: NowPlayingMelismaHighlightContainer<PlayPauseButtonView>, coordinator: Coordinator) {
+        container.button.onToggle = nil
+        container.resetHighlight()
+    }
+}
+
+private struct NowPlayingMelismaSkipButton: View {
+    let direction: SkipDirection
+    let isEnabled: Bool
+    let configuration: ControlConfiguration
+    let reducesMotion: Bool
+    let action: () -> Void
+
+    @Environment(\.isEnabled) private var environmentIsEnabled
+
+    var body: some View {
+        let side = configuration.metrics.hitSize
+        NowPlayingMelismaSkipRepresentable(
+            direction: direction,
+            isEnabled: isEnabled && environmentIsEnabled,
+            configuration: configuration,
+            reducesMotion: reducesMotion,
+            action: action
+        )
+        .frame(width: side, height: side)
+    }
+}
+
+private struct NowPlayingMelismaSkipRepresentable: UIViewRepresentable {
+    let direction: SkipDirection
+    let isEnabled: Bool
+    let configuration: ControlConfiguration
+    let reducesMotion: Bool
+    let action: () -> Void
+
+    final class Coordinator {
+        var action: () -> Void
+        init(action: @escaping () -> Void) { self.action = action }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(action: action) }
+
+    func makeUIView(context: Context) -> NowPlayingMelismaHighlightContainer<SkipButtonView> {
+        let coordinator = context.coordinator
+        let button = SkipButtonView(
+            direction: direction,
+            isEnabled: isEnabled,
+            configuration: configuration,
+            onTrigger: { [weak coordinator] in coordinator?.action() }
+        )
+        let container = NowPlayingMelismaHighlightContainer(button: button, hitSize: configuration.metrics.hitSize)
+        container.hitSlop = configuration.metrics.hitSlop
+        container.isControlEnabled = isEnabled
+        container.reducesMotion = reducesMotion
+        return container
+    }
+
+    func updateUIView(_ container: NowPlayingMelismaHighlightContainer<SkipButtonView>, context: Context) {
+        context.coordinator.action = action
+        container.hitSlop = configuration.metrics.hitSlop
+        container.isControlEnabled = isEnabled
+        container.reducesMotion = reducesMotion
+
+        if container.button.direction != direction {
+            container.button.direction = direction
+        }
+        if container.button.configuration != configuration {
+            container.button.configuration = configuration
+        }
+        if container.button.isEnabled != isEnabled {
+            container.button.isEnabled = isEnabled
+        }
+    }
+
+    static func dismantleUIView(_ container: NowPlayingMelismaHighlightContainer<SkipButtonView>, coordinator: Coordinator) {
+        container.button.onTrigger = nil
+        container.resetHighlight()
     }
 }
