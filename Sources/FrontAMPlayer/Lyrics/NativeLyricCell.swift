@@ -633,9 +633,12 @@ final class LyricsEdgeMaskLayer: CAGradientLayer {
 }
 
 nonisolated struct LyricsViewportFade: Equatable, Sendable {
-    static let topFadeHeight: CGFloat = 68
-    static let shownBottomFadeHeight: CGFloat = 160
-    static let hiddenBottomFadeHeight: CGFloat = 175
+    static let topFadeHeight: CGFloat = 52
+    static let shownBottomFadeHeight: CGFloat = 185
+    static let hiddenBottomFadeHeight: CGFloat = 200
+    static let plainTopFadeHeight: CGFloat = 18
+    static let plainShownBottomFadeHeight: CGFloat = 128
+    static let plainHiddenBottomFadeHeight: CGFloat = 143
     private static let minimumShownBottomFadeHeight: CGFloat = 56
 
     var topStart: CGFloat = 0
@@ -648,14 +651,17 @@ nonisolated struct LyricsViewportFade: Equatable, Sendable {
         referenceHeight: CGFloat,
         shownReferenceHeight: CGFloat? = nil,
         topOverlayHeight: CGFloat,
-        isInterfaceHidden: Bool
+        isInterfaceHidden: Bool,
+        topFadeHeight: CGFloat = Self.topFadeHeight,
+        shownBottomFadeHeight: CGFloat = Self.shownBottomFadeHeight,
+        hiddenBottomFadeHeight: CGFloat = Self.hiddenBottomFadeHeight
     ) {
         bottomEnd = isInterfaceHidden ? height : referenceHeight
         topStart = min(topOverlayHeight, bottomEnd)
-        topEnd = min(topStart + Self.topFadeHeight, bottomEnd)
+        topEnd = min(topStart + topFadeHeight, bottomEnd)
         let shownBottom = shownReferenceHeight ?? referenceHeight
         let overlayShownFade = min(
-            Self.shownBottomFadeHeight,
+            shownBottomFadeHeight,
             max(Self.minimumShownBottomFadeHeight, max(shownBottom - topEnd, 0) * 0.48)
         )
         let span = height - shownBottom
@@ -663,7 +669,7 @@ nonisolated struct LyricsViewportFade: Equatable, Sendable {
             ? min(max((bottomEnd - shownBottom) / span, 0), 1)
             : 1
         let bottomFade = overlayShownFade
-            + (Self.hiddenBottomFadeHeight - overlayShownFade) * hiddenFraction
+            + (hiddenBottomFadeHeight - overlayShownFade) * hiddenFraction
         bottomStart = max(topEnd, bottomEnd - bottomFade)
     }
 

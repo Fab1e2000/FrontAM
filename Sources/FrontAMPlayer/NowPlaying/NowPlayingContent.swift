@@ -316,7 +316,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
         .background {
             LyricsControlsAutoHideObserver(
-                onLyricsPage: padStage == nil && page == .lyrics && lyricsAvailability == .available,
+                onLyricsPage: padStage == nil && page == .lyrics && lyricsAvailability == .available && lyricsContent.lyrics?.isTimed == true,
                 controlsVisible: showsLyricsControls,
                 active: visualsActive,
                 voiceOver: accessibilityVoiceOverEnabled,
@@ -1076,11 +1076,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private var hidesLyricsControls: Bool {
-        !isPadStage && page == .lyrics && !showsLyricsControls
+        !isPadStage && page == .lyrics && lyricsContent.lyrics?.isTimed != false && !showsLyricsControls
     }
 
     private var usesAutoHidingAppleMusicInterface: Bool {
-        !isPadStage && page == .lyrics
+        !isPadStage && page == .lyrics && lyricsContent.lyrics?.isTimed == true
     }
 
     private var padDismissalHandle: some View {

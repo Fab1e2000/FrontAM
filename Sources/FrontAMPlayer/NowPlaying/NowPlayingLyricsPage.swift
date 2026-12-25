@@ -20,8 +20,10 @@ struct NowPlayingLyricsPage: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.nowPlayingLayout) private var layout
     @Environment(\.nowPlayingControlsOverflow) private var controlsOverflow
-    @ScaledMetric(relativeTo: .title) private var plainLyricsFontSize = AppleMusicLyricsTypographyProfile.iOS26_6.primaryFontSize
-    @ScaledMetric(relativeTo: .title) private var plainLyricsLineSpacing = 14
+    @ScaledMetric(relativeTo: .title3) private var plainLyricsFontSize: CGFloat = 19
+    @ScaledMetric(relativeTo: .title3) private var plainLyricsLineSpacing: CGFloat = 2
+    @ScaledMetric(relativeTo: .title3) private var plainLyricsParagraphSpacing: CGFloat = 2
+    private static let plainLyricsTopSpacing: CGFloat = 27
 
     let song: PlayerTrack
     let lyrics: PlayerLyrics?
@@ -214,31 +216,34 @@ struct NowPlayingLyricsPage: View {
 
     @ViewBuilder
     private func plainLyricsContent(_ plainText: String) -> some View {
-        let filteredText = LyricsCreditFilter.filterPlainText(plainText)
-        let displayText = filteredText.isEmpty ? plainText : filteredText
         let topOverlay = max(0, sharedSongHeaderInset - lyricsContentSpacing)
         let topInset = presentation == .landscape
-            ? max(sharedSongHeaderInset, LyricsViewportFade.topFadeHeight)
-            : sharedSongHeaderInset
+            ? max(sharedSongHeaderInset, LyricsViewportFade.plainTopFadeHeight)
+            : topOverlay + Self.plainLyricsTopSpacing
         let baseBottomInset = isInterfaceHidden ? CGFloat(24) : appleMusicBottomOverlayHeight
         let landscapeBottomFadeAllowance: CGFloat = isInterfaceHidden || appleMusicBottomOverlayHeight <= 0.5
-            ? LyricsViewportFade.hiddenBottomFadeHeight
-            : LyricsViewportFade.shownBottomFadeHeight
+            ? LyricsViewportFade.plainHiddenBottomFadeHeight
+            : LyricsViewportFade.plainShownBottomFadeHeight
         let bottomInset = presentation == .landscape
-            ? (isInterfaceHidden ? max(baseBottomInset, LyricsViewportFade.hiddenBottomFadeHeight) : baseBottomInset + landscapeBottomFadeAllowance)
+            ? (isInterfaceHidden ? max(baseBottomInset, LyricsViewportFade.plainHiddenBottomFadeHeight) : baseBottomInset + landscapeBottomFadeAllowance)
             : baseBottomInset
-        ScrollView {
-            Text(displayText)
-                .font(.system(size: plainLyricsFontSize * fontScale, weight: .bold))
-                .lineSpacing(plainLyricsLineSpacing * fontScale)
-                .nowPlayingPrimary()
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .textSelection(.enabled)
-        }
-        .scrollEdgeEffectHidden(presentation == .landscape, for: .all)
-        .scrollIndicators(.hidden)
-        .contentMargins(.top, topInset, for: .scrollContent)
-        .contentMargins(.bottom, bottomInset, for: .scrollContent)
+        let horizontalBleed: CGFloat = presentation == .landscape ? NativeLyricsScrollView.horizontalBleed : 32
+        let attributedText = Self.makePlainLyricsAttributedText(
+            plainText,
+            fontSize: plainLyricsFontSize * fontScale,
+            lineSpacing: plainLyricsLineSpacing * fontScale,
+            paragraphSpacing: plainLyricsParagraphSpacing * fontScale
+        )
+        PlainLyricsScrollContent(
+            attributedText: attributedText,
+            topInset: topInset,
+            bottomInset: bottomInset,
+            topIndicatorInset: topOverlay,
+            horizontalBleed: horizontalBleed,
+            isInterfaceHidden: isInterfaceHidden,
+            onRevealInterface: onInterfaceInteraction
+        )
+        .padding(.horizontal, -horizontalBleed)
         .animation(
             NowPlayingInterfaceTransition.interfaceAnimation(
                 isVisible: !isInterfaceHidden,
@@ -254,7 +259,10 @@ struct NowPlayingLyricsPage: View {
                     referenceHeight: max(height - appleMusicBottomOverlayHeight, 1),
                     shownReferenceHeight: max(height - appleMusicBottomOverlayHeight, 1),
                     topOverlayHeight: topOverlay,
-                    isInterfaceHidden: isInterfaceHidden
+                    isInterfaceHidden: isInterfaceHidden,
+                    topFadeHeight: LyricsViewportFade.plainTopFadeHeight,
+                    shownBottomFadeHeight: LyricsViewportFade.plainShownBottomFadeHeight,
+                    hiddenBottomFadeHeight: LyricsViewportFade.plainHiddenBottomFadeHeight
                 )
                 let topStart = min(max(fade.topStart / height, 0), 1)
                 let topEnd = min(max(fade.topEnd / height, topStart), 1)
@@ -274,12 +282,27 @@ struct NowPlayingLyricsPage: View {
                 )
             }
         }
-        .contentShape(.rect)
-        .onTapGesture {
-            if isInterfaceHidden {
-                onInterfaceInteraction?()
-            }
-        }
+    }
+
+    static func makePlainLyricsAttributedText(
+        _ text: String,
+        fontSize: CGFloat,
+        lineSpacing: CGFloat,
+        paragraphSpacing: CGFloat
+    ) -> NSAttributedString {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = lineSpacing
+        paragraph.paragraphSpacing = paragraphSpacing
+        paragraph.alignment = .left
+        paragraph.lineBreakMode = .byWordWrapping
+        return NSAttributedString(
+            string: text,
+            attributes: [
+                .font: UIFont.systemFont(ofSize: fontSize, weight: .bold),
+                .foregroundColor: NowPlayingVisualHierarchy.primaryUIColor,
+                .paragraphStyle: paragraph
+            ]
+        )
     }
 
     private var appleMusicBottomOverlayHeight: CGFloat {
@@ -403,6 +426,95 @@ struct LyricLineObserver: View {
         .accessibilityHidden(true)
         .onChange(of: scrubbing, initial: true) { _, value in
             if isScrubbing != value { isScrubbing = value }
+        }
+    }
+}
+
+private struct PlainLyricsScrollContent: UIViewRepresentable {
+    let attributedText: NSAttributedString
+    let topInset: CGFloat
+    let bottomInset: CGFloat
+    let topIndicatorInset: CGFloat
+    let horizontalBleed: CGFloat
+    let isInterfaceHidden: Bool
+    let onRevealInterface: (() -> Void)?
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        var lastText: NSAttributedString?
+        var hasAppliedInitialOffset = false
+        var isInterfaceHidden = false
+        var onRevealInterface: (() -> Void)?
+
+        @objc func handleTap() {
+            guard isInterfaceHidden else { return }
+            onRevealInterface?()
+        }
+
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+            isInterfaceHidden
+        }
+
+        func gestureRecognizer(
+            _ gestureRecognizer: UIGestureRecognizer,
+            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer
+        ) -> Bool {
+            true
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UITextView {
+        let view = UITextView()
+        view.backgroundColor = .clear
+        view.isOpaque = false
+        view.isEditable = false
+        view.isSelectable = true
+        view.alwaysBounceVertical = true
+        view.alwaysBounceHorizontal = false
+        view.showsHorizontalScrollIndicator = false
+        view.showsVerticalScrollIndicator = true
+        view.indicatorStyle = .white
+        view.contentInsetAdjustmentBehavior = .never
+        view.textContainer.lineFragmentPadding = 0
+        view.adjustsFontForContentSizeCategory = false
+        view.linkTextAttributes = [.foregroundColor: NowPlayingVisualHierarchy.primaryUIColor]
+        let tap = UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.handleTap))
+        tap.cancelsTouchesInView = false
+        tap.delegate = context.coordinator
+        view.addGestureRecognizer(tap)
+        return view
+    }
+
+    func updateUIView(_ view: UITextView, context: Context) {
+        let coordinator = context.coordinator
+        coordinator.isInterfaceHidden = isInterfaceHidden
+        coordinator.onRevealInterface = onRevealInterface
+
+        if coordinator.lastText != attributedText {
+            coordinator.lastText = attributedText
+            view.attributedText = attributedText
+            coordinator.hasAppliedInitialOffset = false
+        }
+
+        let textInset = UIEdgeInsets(top: 0, left: horizontalBleed, bottom: 0, right: horizontalBleed)
+        if view.textContainerInset != textInset {
+            view.textContainerInset = textInset
+        }
+
+        let contentInset = UIEdgeInsets(top: topInset, left: 0, bottom: bottomInset, right: 0)
+        if view.contentInset != contentInset {
+            view.contentInset = contentInset
+        }
+
+        let indicatorInset = UIEdgeInsets(top: topIndicatorInset, left: 0, bottom: bottomInset, right: 0)
+        if view.verticalScrollIndicatorInsets != indicatorInset {
+            view.verticalScrollIndicatorInsets = indicatorInset
+        }
+
+        if !coordinator.hasAppliedInitialOffset {
+            view.setContentOffset(CGPoint(x: 0, y: -topInset), animated: false)
+            coordinator.hasAppliedInitialOffset = true
         }
     }
 }

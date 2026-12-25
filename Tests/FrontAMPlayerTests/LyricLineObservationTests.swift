@@ -108,4 +108,74 @@ import XCTest
         XCTAssertFalse(interaction.isAwaitingCommittedSeek(live: 5))
         XCTAssertEqual(interaction.displayProgress(live: 5), 5)
     }
+
+    func testViewportFadeSeparatesTimedAndPlainLyricsGeometry() {
+        let timed = LyricsViewportFade(
+            height: 778,
+            referenceHeight: 495,
+            shownReferenceHeight: 495,
+            topOverlayHeight: 73,
+            isInterfaceHidden: false
+        )
+        XCTAssertEqual(timed.topStart, 73)
+        XCTAssertEqual(timed.topEnd, 73 + 52)
+        XCTAssertEqual(timed.bottomEnd, 495)
+        XCTAssertEqual(timed.bottomStart, 495 - min(185, (495 - (73 + 52)) * 0.48), accuracy: 0.001)
+
+        let plain = LyricsViewportFade(
+            height: 778,
+            referenceHeight: 495,
+            shownReferenceHeight: 495,
+            topOverlayHeight: 73,
+            isInterfaceHidden: false,
+            topFadeHeight: LyricsViewportFade.plainTopFadeHeight,
+            shownBottomFadeHeight: LyricsViewportFade.plainShownBottomFadeHeight,
+            hiddenBottomFadeHeight: LyricsViewportFade.plainHiddenBottomFadeHeight
+        )
+        XCTAssertEqual(plain.topStart, 73)
+        XCTAssertEqual(plain.topEnd, 73 + 18)
+        XCTAssertEqual(plain.bottomEnd, 495)
+        XCTAssertEqual(plain.bottomStart, 495 - 128)
+    }
+
+    func testPlainLyricsPreservesCreditsAndParagraphBreaks() throws {
+        let sample = """
+        夕日のひと滴
+        作词：浜田省吾
+
+        飛べる気がした 両手ひろげ 屋上の上 青空の下 遠く
+        今日は昨日より少し楽だな 息をするのが
+
+        创作者：Shogo Hamada
+        """
+        let attributed = NowPlayingLyricsPage.makePlainLyricsAttributedText(
+            sample,
+            fontSize: 19,
+            lineSpacing: 2,
+            paragraphSpacing: 2
+        )
+        XCTAssertEqual(attributed.string, sample)
+        let style = try XCTUnwrap(attributed.attribute(.paragraphStyle, at: 0, effectiveRange: nil) as? NSParagraphStyle)
+        XCTAssertEqual(style.lineSpacing, 2)
+        XCTAssertEqual(style.paragraphSpacing, 2)
+        XCTAssertEqual(style.alignment, .left)
+
+        func measuredHeight(_ text: NSAttributedString) -> CGFloat {
+            let textView = UITextView(frame: CGRect(x: 0, y: 0, width: 338, height: 600))
+            textView.textContainer.lineFragmentPadding = 0
+            textView.textContainerInset = .zero
+            textView.attributedText = text
+            return textView.sizeThatFits(CGSize(width: 338, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+
+        let compactHeight = measuredHeight(attributed)
+        let spaced = NowPlayingLyricsPage.makePlainLyricsAttributedText(
+            sample,
+            fontSize: 19,
+            lineSpacing: 2,
+            paragraphSpacing: 12
+        )
+        let widerHeight = measuredHeight(spaced)
+        XCTAssertGreaterThan(widerHeight, compactHeight + 40, "UITextView must apply NSParagraphStyle.paragraphSpacing")
+    }
 }
