@@ -178,4 +178,117 @@ import XCTest
         let widerHeight = measuredHeight(spaced)
         XCTAssertGreaterThan(widerHeight, compactHeight + 40, "UITextView must apply NSParagraphStyle.paragraphSpacing")
     }
+
+    func testShortLandscapeViewportClampsHiddenBottomFadeBelowFocusedLine() {
+        // iPhone landscape right-hand lyrics viewport: height ~283pt, shownBottom ~196.5pt, focused center ~86.5pt.
+        let shown = LyricsViewportFade(
+            height: 283,
+            referenceHeight: 196.5,
+            shownReferenceHeight: 196.5,
+            topOverlayHeight: 0,
+            isInterfaceHidden: false
+        )
+        let hidden = LyricsViewportFade(
+            height: 283,
+            referenceHeight: 283,
+            shownReferenceHeight: 196.5,
+            topOverlayHeight: 0,
+            isInterfaceHidden: true
+        )
+        XCTAssertGreaterThan(
+            hidden.bottomStart,
+            shown.bottomStart,
+            "Auto-hiding bottom controls in short landscape viewports must expand, not shrink, the unfaded lyric window"
+        )
+        XCTAssertGreaterThan(hidden.bottomStart, 160, "Focused line + translation (~53...137pt) must stay above bottom fade")
+
+        // Tall portrait viewports retain the full 200pt hidden bottom fade.
+        let portraitHidden = LyricsViewportFade(
+            height: 778,
+            referenceHeight: 778,
+            shownReferenceHeight: 495,
+            topOverlayHeight: 73,
+            isInterfaceHidden: true
+        )
+        XCTAssertEqual(portraitHidden.bottomStart, 778 - LyricsViewportFade.hiddenBottomFadeHeight, accuracy: 0.001)
+    }
+
+    func testPortraitPlainLyricsCanScrollFinalLineAboveBottomFade() throws {
+        let source = TestPlaybackSource()
+        let player = PlayerState(source: source)
+        let track = try XCTUnwrap(source.currentTrack)
+        let longText = ((1...36).map { "第 \($0) 行纯文本歌词段落内容" } + ["", "创作者：Shogo Hamada"]).joined(separator: "\n")
+        let lyrics = PlayerLyrics(plainText: longText)
+        let layout = ReferenceNowPlayingLayout(contentSize: CGSize(width: 402, height: 778))
+
+        struct Host: View {
+            @Namespace var namespace
+            let track: PlayerTrack
+            let lyrics: PlayerLyrics
+            let layout: ReferenceNowPlayingLayout
+            var body: some View {
+                NowPlayingLyricsPage(
+                    song: track,
+                    lyrics: lyrics,
+                    errorMessage: nil,
+                    isActive: true,
+                    presentation: .portrait,
+                    isInterfaceHidden: false,
+                    artworkNamespace: namespace,
+                    showsSongHeader: false
+                )
+                .environment(\.nowPlayingLayout, layout)
+            }
+        }
+
+        let controller = UIHostingController(rootView: Host(track: track, lyrics: lyrics, layout: layout).environment(player))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer {
+            window.isHidden = true
+            window.rootViewController = nil
+        }
+        window.layoutIfNeeded()
+        controller.view.layoutIfNeeded()
+
+        func findTextView(in root: UIView) -> UITextView? {
+            if let textView = root as? UITextView { return textView }
+            for subview in root.subviews {
+                if let found = findTextView(in: subview) { return found }
+            }
+            return nil
+        }
+
+        let textView = try XCTUnwrap(findTextView(in: controller.view))
+        textView.layoutIfNeeded()
+
+        let overlayHeight = max(0, layout.contentSize.height - 3 - layout.contentY(557))
+        let topOverlay = NowPlayingSongHeader.topInset + NowPlayingSongHeader.referenceHeight
+        let fade = LyricsViewportFade(
+            height: 778,
+            referenceHeight: 778 - overlayHeight,
+            shownReferenceHeight: 778 - overlayHeight,
+            topOverlayHeight: topOverlay,
+            isInterfaceHidden: false,
+            topFadeHeight: LyricsViewportFade.plainTopFadeHeight,
+            shownBottomFadeHeight: LyricsViewportFade.plainShownBottomFadeHeight,
+            hiddenBottomFadeHeight: LyricsViewportFade.plainHiddenBottomFadeHeight
+        )
+
+        XCTAssertEqual(textView.verticalScrollIndicatorInsets.bottom, overlayHeight, accuracy: 0.5)
+        XCTAssertEqual(
+            textView.contentInset.bottom,
+            overlayHeight + LyricsViewportFade.plainShownBottomFadeHeight,
+            accuracy: 0.5
+        )
+
+        let maxRestingOffsetY = textView.contentSize.height + textView.contentInset.bottom - textView.bounds.height
+        let finalTextBottomInViewport = textView.contentSize.height - maxRestingOffsetY
+        XCTAssertLessThanOrEqual(
+            finalTextBottomInViewport,
+            fade.bottomStart + 0.5,
+            "Resting max scroll must lift the final credit line completely out of the transparent bottom fade ramp"
+        )
+    }
 }

@@ -53,12 +53,12 @@ def allowed_imports(relative: Path) -> set[str]:
     if relative.is_relative_to(FRONTAM_CORE):
         return {"Foundation", "SwiftUI", "UIKit", "Observation", "CoreImage", "CoreGraphics", "ImageIO"}
     if relative.is_relative_to(FRONTAM_PLAYER):
-        imports = COMPONENT_IMPORTS | {"FrontAMCore"}
+        imports = COMPONENT_IMPORTS | {"FrontAMCore", "MelismaControls"}
         if relative == FRONTAM_PLAYER / "NowPlaying/NowPlayingAirPlayButton.swift":
             imports |= {"CoreBluetooth"}
         return imports
     if relative.is_relative_to(FRONTAM_POPUP):
-        return {"Foundation", "SwiftUI", "UIKit", "FrontAMCore", "FrontAMPlayer", "LNPopupUI"}
+        return {"Foundation", "SwiftUI", "UIKit", "FrontAMCore", "FrontAMPlayer", "LNPopupUI", "MelismaControls"}
     if relative.is_relative_to(FRONTAM_NAVIGATION):
         return {"Foundation", "SwiftUI", "UIKit", "FrontAMCore"}
     if relative.is_relative_to(FRONTAM_PAGES):
@@ -104,7 +104,9 @@ def check_source(relative: Path, text: str) -> list[str]:
         if not package_imports:
             errors.append("FrontAM source must belong to a declared module")
         if relative.suffix != ".swift":
-            native_headers = {module for module in package_imports if not module.startswith("FrontAM")} - {"LNPopupUI"}
+            native_headers = {
+                module for module in package_imports if not module.startswith("FrontAM")
+            } - {"LNPopupUI", "MelismaControls"}
             if shader:
                 native_headers.add("metal_stdlib")
             for header in C_IMPORT.findall(text):

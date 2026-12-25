@@ -135,4 +135,35 @@ final class TimedLyricsRendererTests: XCTestCase {
         XCTAssertGreaterThan(midExitPeak, settled.max() ?? 0)
         XCTAssertEqual(settled, plainInactive)
     }
+
+    @MainActor func testFallbackWholeLineDrawInterpolatesExitOpacity() throws {
+        // Pure RTL visual glyph ordering triggers the whole-line fallback branch in TimedLyricsRenderer.
+        let rtlLine = PlayerLyricLine(id: 0, time: 1, text: "مرحبا بك")
+            .addingWordTimings([("مرحبا", 1.0, 1.5), (" بك", 1.5, 2.0)])
+        func renderPeak(inactive: Double?, exit: Double) throws -> UInt8 {
+            let view = Text(verbatim: rtlLine.text).font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.white)
+                .textRenderer(TimedLyricsRenderer(
+                    words: rtlLine.words, time: 1.6, fontSize: 34,
+                    reducesMotion: false, increasedContrast: false,
+                    inactiveOpacity: inactive, exitProgress: exit
+                ))
+                .frame(width: 180, height: 56, alignment: .leading).background(.black)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.cgImage)
+            var pixels = [UInt8](repeating: 0, count: 360 * 112)
+            try pixels.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 360, height: 112,
+                    bitsPerComponent: 8, bytesPerRow: 360, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: 360, height: 112))
+            }
+            return pixels.max() ?? 0
+        }
+        let activePeak = try renderPeak(inactive: nil, exit: 0)
+        let midExitPeak = try renderPeak(inactive: 0.175, exit: 0.5)
+        let settledPeak = try renderPeak(inactive: 0.175, exit: 1.0)
+        XCTAssertGreaterThan(activePeak, midExitPeak)
+        XCTAssertGreaterThan(midExitPeak, settledPeak)
+    }
 }

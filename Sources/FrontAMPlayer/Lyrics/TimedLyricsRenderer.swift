@@ -83,6 +83,9 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
                     guard let position = glyph.characterIndices.first else { continue }
                     let offset = origin.distance(to: position)
                     guard indices.indices.contains(offset) else {
+                        if let inactiveOpacity {
+                            context.opacity *= 1 + (inactiveOpacity - 1) * clampedExit
+                        }
                         for row in layout { context.draw(row) }
                         return
                     }

@@ -767,12 +767,16 @@ nonisolated struct LyricsViewportFade: Equatable, Sendable {
             shownBottomFadeHeight,
             max(Self.minimumShownBottomFadeHeight, max(shownBottom - topEnd, 0) * 0.48)
         )
+        let overlayHiddenFade = min(
+            hiddenBottomFadeHeight,
+            max(Self.minimumShownBottomFadeHeight, max(height - topEnd, 0) * 0.48)
+        )
         let span = height - shownBottom
         let hiddenFraction: CGFloat = span > 0.5
             ? min(max((bottomEnd - shownBottom) / span, 0), 1)
             : 1
         let bottomFade = overlayShownFade
-            + (hiddenBottomFadeHeight - overlayShownFade) * hiddenFraction
+            + (overlayHiddenFade - overlayShownFade) * hiddenFraction
         bottomStart = max(topEnd, bottomEnd - bottomFade)
     }
 

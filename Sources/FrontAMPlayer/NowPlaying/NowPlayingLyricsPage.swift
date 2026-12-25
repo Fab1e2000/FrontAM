@@ -221,12 +221,13 @@ struct NowPlayingLyricsPage: View {
             ? max(sharedSongHeaderInset, LyricsViewportFade.plainTopFadeHeight)
             : topOverlay + Self.plainLyricsTopSpacing
         let baseBottomInset = isInterfaceHidden ? CGFloat(24) : appleMusicBottomOverlayHeight
-        let landscapeBottomFadeAllowance: CGFloat = isInterfaceHidden || appleMusicBottomOverlayHeight <= 0.5
+        let bottomFadeAllowance: CGFloat = isInterfaceHidden || appleMusicBottomOverlayHeight <= 0.5
             ? LyricsViewportFade.plainHiddenBottomFadeHeight
             : LyricsViewportFade.plainShownBottomFadeHeight
-        let bottomInset = presentation == .landscape
-            ? (isInterfaceHidden ? max(baseBottomInset, LyricsViewportFade.plainHiddenBottomFadeHeight) : baseBottomInset + landscapeBottomFadeAllowance)
-            : baseBottomInset
+        let bottomInset = isInterfaceHidden
+            ? max(baseBottomInset, LyricsViewportFade.plainHiddenBottomFadeHeight)
+            : baseBottomInset + bottomFadeAllowance
+        let bottomIndicatorInset = presentation == .landscape ? bottomInset : baseBottomInset
         let horizontalBleed: CGFloat = presentation == .landscape ? NativeLyricsScrollView.horizontalBleed : 32
         let attributedText = Self.makePlainLyricsAttributedText(
             plainText,
@@ -239,6 +240,7 @@ struct NowPlayingLyricsPage: View {
             topInset: topInset,
             bottomInset: bottomInset,
             topIndicatorInset: topOverlay,
+            bottomIndicatorInset: bottomIndicatorInset,
             horizontalBleed: horizontalBleed,
             isInterfaceHidden: isInterfaceHidden,
             onRevealInterface: onInterfaceInteraction
@@ -435,6 +437,7 @@ private struct PlainLyricsScrollContent: UIViewRepresentable {
     let topInset: CGFloat
     let bottomInset: CGFloat
     let topIndicatorInset: CGFloat
+    let bottomIndicatorInset: CGFloat
     let horizontalBleed: CGFloat
     let isInterfaceHidden: Bool
     let onRevealInterface: (() -> Void)?
@@ -507,7 +510,7 @@ private struct PlainLyricsScrollContent: UIViewRepresentable {
             view.contentInset = contentInset
         }
 
-        let indicatorInset = UIEdgeInsets(top: topIndicatorInset, left: 0, bottom: bottomInset, right: 0)
+        let indicatorInset = UIEdgeInsets(top: topIndicatorInset, left: 0, bottom: bottomIndicatorInset, right: 0)
         if view.verticalScrollIndicatorInsets != indicatorInset {
             view.verticalScrollIndicatorInsets = indicatorInset
         }
