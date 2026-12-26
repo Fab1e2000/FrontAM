@@ -624,17 +624,108 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
 
     private func revealTranslations(_ showsTranslation: Bool, animated: Bool) {
         let anchor = translationAnchorRow()
-        let before = anchor.flatMap { rectForRow(at: IndexPath(row: $0, section: 0)).minY }
         renderedShowsTranslation = showsTranslation
         holdsTranslationAnchor = anchor != nil
+
         guard animated else {
+            let before = anchor.flatMap { rectForRow(at: IndexPath(row: $0, section: 0)).minY }
             UIView.performWithoutAnimation {
-                reconfigureVisibleTranslations()
+                for cell in visibleRows {
+                    cell.updateShowsTranslation(showsTranslation, fadeIn: false)
+                    cell.setNeedsLayout()
+                    cell.layoutIfNeeded()
+                }
+                reloadData()
                 layoutIfNeeded()
                 holdTranslationAnchor(anchor, before: before)
             }
             return
         }
+
+        // Capture every visible row's current visual screen Y before mutating layout.
+        var oldScreenYByRow: [Int: CGFloat] = [:]
+        var ghosts: [(row: Int, view: UIView)] = []
+        for cell in visibleRows {
+            guard let row = indexPath(for: cell)?.row else { continue }
+            let presentationY = cell.layer.presentation()?.frame.minY ?? cell.frame.minY
+            oldScreenYByRow[row] = presentationY - contentOffset.y
+            if !showsTranslation, let ghost = cell.makeTranslationGhost(in: self) {
+                addSubview(ghost)
+                ghosts.append((row: row, view: ghost))
+            }
+        }
+        let oldContentOffsetY = contentOffset.y
+        let anchorOldScreenY = anchor.flatMap { oldScreenYByRow[$0] }
+            ?? anchor.map { rectForRow(at: IndexPath(row: $0, section: 0)).minY - oldContentOffsetY }
+
+        translationAnimator?.stopAnimation(false)
+
+        // Commit the new row heights and anchor offset without animation so the active line
+        // stays pinned at the exact same screen Y, then offset every other row back to its
+        // previous screen Y using transforms.
+        var deltaByRow: [Int: CGFloat] = [:]
+        var updatedCells: [NativeLyricCell] = []
+        UIView.performWithoutAnimation {
+            for cell in visibleRows {
+                cell.transform = .identity
+                cell.updateShowsTranslation(showsTranslation, fadeIn: showsTranslation)
+                cell.setNeedsLayout()
+                cell.layoutIfNeeded()
+            }
+            // Recalculate table row heights synchronously with zero UITableView batch jitter.
+            beginUpdates()
+            endUpdates()
+            layoutIfNeeded()
+
+            if let anchor, let anchorOldScreenY {
+                let anchorNewMinY = rectForRow(at: IndexPath(row: anchor, section: 0)).minY
+                let targetOffsetY = anchorNewMinY - anchorOldScreenY
+                if abs(targetOffsetY - contentOffset.y) > 0.25 {
+                    contentOffset.y = targetOffsetY
+                }
+            }
+            let offsetDelta = contentOffset.y - oldContentOffsetY
+
+            // Re-pin any cell whose screen Y shifted (lines above/below the anchor).
+            for cell in visibleRows {
+                guard let row = indexPath(for: cell)?.row,
+                      let oldScreenY = oldScreenYByRow[row] else { continue }
+                let newScreenY = cell.frame.minY - contentOffset.y
+                let startTy = oldScreenY - newScreenY
+                deltaByRow[row] = startTy
+                if abs(startTy) > 0.25 {
+                    cell.transform = CGAffineTransform(translationX: 0, y: startTy)
+                }
+                updatedCells.append(cell)
+            }
+            // Shift each hide ghost by the same contentOffset delta so it stays pinned at its
+            // exact pre-hide screen Y on frame 0 before sliding with its owning row.
+            for item in ghosts {
+                item.view.frame.origin.y += offsetDelta
+            }
+        }
+
+        // Start fading in the newly revealed translations in lockstep with the row spring.
+        if showsTranslation {
+            for cell in updatedCells {
+                cell.animateTranslationFadeIn(duration: 0.28)
+            }
+        } else if !ghosts.isEmpty {
+            UIView.animate(
+                withDuration: 0.16,
+                delay: 0,
+                options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
+            ) {
+                for item in ghosts {
+                    item.view.alpha = 0
+                }
+            } completion: { _ in
+                for item in ghosts {
+                    item.view.removeFromSuperview()
+                }
+            }
+        }
+
         let spring = showsTranslation
             ? motion.supplementalTextShowSpring
             : motion.supplementalTextHideSpring
@@ -644,14 +735,19 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             damping: CGFloat(spring.damping),
             initialVelocity: .zero
         )
-        translationAnimator?.stopAnimation(false)
         let animator = UIViewPropertyAnimator(duration: 0.5, timingParameters: timing)
         translationAnimator = animator
         animator.addAnimations { [weak self] in
             guard let self else { return }
-            self.reconfigureVisibleTranslations()
-            self.layoutIfNeeded()
-            self.holdTranslationAnchor(anchor, before: before)
+            for cell in updatedCells {
+                cell.transform = .identity
+            }
+            // Slide each fading ghost smoothly with its owning row if the row moves.
+            for item in ghosts {
+                if let startTy = deltaByRow[item.row], abs(startTy) > 0.25 {
+                    item.view.transform = CGAffineTransform(translationX: 0, y: -startTy)
+                }
+            }
         }
         animator.addCompletion { [weak self] _ in
             guard let self, self.translationAnimator === animator else { return }
@@ -664,16 +760,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     private func translationAnchorRow() -> Int? {
         if !browsing, let anchor = layoutAnchorIndex(for: focusedIndex) { return anchor }
         return visibleRows.compactMap { indexPath(for: $0)?.row }.min()
-    }
-
-    private func reconfigureVisibleTranslations() {
-        performBatchUpdates {
-            for cell in self.visibleRows {
-                cell.updateShowsTranslation(self.renderedShowsTranslation)
-                cell.setNeedsLayout()
-                cell.layoutIfNeeded()
-            }
-        }
     }
 
     private func holdTranslationAnchor(_ anchor: Int?, before: CGFloat?) {

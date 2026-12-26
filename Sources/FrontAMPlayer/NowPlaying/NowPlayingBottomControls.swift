@@ -19,8 +19,36 @@ struct NowPlayingBottomControls: View {
     let page: NowPlayingPage
     let onPageTap: (NowPlayingPage) -> Void
     let hasLyrics: Bool
+    let showsLyricsOptions: Bool
+    let showsTranslation: Bool
+    let onToggleTranslation: () -> Void
+    let onLyricsOptionsMenuVisibilityChange: ((Bool) -> Void)?
     let onImportLyrics: (() -> Void)?
     let isInterfaceHidden: Bool
+
+    init(
+        song: PlayerTrack,
+        page: NowPlayingPage,
+        onPageTap: @escaping (NowPlayingPage) -> Void,
+        hasLyrics: Bool,
+        showsLyricsOptions: Bool = false,
+        showsTranslation: Bool = true,
+        onToggleTranslation: @escaping () -> Void = {},
+        onLyricsOptionsMenuVisibilityChange: ((Bool) -> Void)? = nil,
+        onImportLyrics: (() -> Void)?,
+        isInterfaceHidden: Bool
+    ) {
+        self.song = song
+        self.page = page
+        self.onPageTap = onPageTap
+        self.hasLyrics = hasLyrics
+        self.showsLyricsOptions = showsLyricsOptions
+        self.showsTranslation = showsTranslation
+        self.onToggleTranslation = onToggleTranslation
+        self.onLyricsOptionsMenuVisibilityChange = onLyricsOptionsMenuVisibilityChange
+        self.onImportLyrics = onImportLyrics
+        self.isInterfaceHidden = isInterfaceHidden
+    }
 
     var body: some View {
         if layout.hasSeparateControls {
@@ -52,6 +80,19 @@ struct NowPlayingBottomControls: View {
                         .fixedSize()
                 }
             }
+            if showsLyricsOptions {
+                interfaceLayer(.progress) {
+                    HStack {
+                        NowPlayingLyricsOptionsButton(
+                            showsTranslation: showsTranslation,
+                            onToggleTranslation: onToggleTranslation,
+                            onMenuVisibilityChange: onLyricsOptionsMenuVisibilityChange
+                        )
+                        Spacer()
+                    }
+                }
+                .transition(.opacity)
+            }
             interfaceLayer(.progress) {
                 NowPlayingProgressControl(song: song)
             }
@@ -74,6 +115,18 @@ struct NowPlayingBottomControls: View {
     private var referenceLayout: some View {
         GeometryReader { proxy in
             ZStack {
+                if showsLyricsOptions {
+                    interfaceLayer(.progress) {
+                        NowPlayingLyricsOptionsButton(
+                            showsTranslation: showsTranslation,
+                            onToggleTranslation: onToggleTranslation,
+                            onMenuVisibilityChange: onLyricsOptionsMenuVisibilityChange
+                        )
+                    }
+                    .position(x: 19, y: layout.controlsY(506))
+                    .transition(.opacity)
+                }
+
                 interfaceLayer(.progress) {
                     NowPlayingProgressControl(song: song)
                 }

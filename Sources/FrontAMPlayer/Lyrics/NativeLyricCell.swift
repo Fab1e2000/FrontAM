@@ -193,9 +193,11 @@ nonisolated enum LyricsInterludeTimeline {
     var reducesMotion = false
     var increasedContrast = false
     var showsTranslation = false
+    var translationOpacityMultiplier: Double = 1
     var isPageActive = true
     var timelineAnchor: PlayerTimelineAnchor = .zero
     var interludeInterval: LyricsInterludeInterval?
+    @ObservationIgnored var translationFrameInRow: CGRect = .zero
     @ObservationIgnored var animated = false
     @ObservationIgnored var progressInteraction: NowPlayingProgressInteraction?
     @ObservationIgnored var onTap: (() -> Void)?
@@ -454,8 +456,11 @@ struct LocalLyricsRow: View {
                         let translationTopSpacing = (typography.translationTopSpacing * max(1, fontSize / typography.primaryFontSize)).rounded()
                         Text(translation)
                             .font(.system(size: translationFontSize, weight: .medium))
-                            .opacity(translationOpacity)
+                            .opacity(translationOpacity * appearance.translationOpacityMultiplier)
                             .padding(.top, line.hasOriginalText ? translationTopSpacing : 0)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("lyricsRow")) } action: {
+                                appearance.translationFrameInRow = $0
+                            }
                             .accessibilityIdentifier("lyric.translation")
                     }
                 }
@@ -473,6 +478,7 @@ struct LocalLyricsRow: View {
                 }
             }
             .scaleEffect(appearance.focused ? 1 : motion.deselectedScale, anchor: .topLeading)
+            .coordinateSpace(name: "lyricsRow")
             .animation(
                 appearance.animated && !appearance.reducesMotion
                     ? .timingCurve(0.22, 1, 0.36, 1, duration: 0.25) : nil,
@@ -549,6 +555,8 @@ final class NativeLyricCell: UITableViewCell {
         appearance.reducesMotion = reducesMotion
         appearance.increasedContrast = increasedContrast
         appearance.showsTranslation = showsTranslation
+        appearance.translationOpacityMultiplier = 1
+        appearance.translationFrameInRow = .zero
         appearance.isPageActive = isPageActive
         appearance.timelineAnchor = timelineAnchor
         appearance.interludeInterval = interludeInterval
@@ -593,10 +601,42 @@ final class NativeLyricCell: UITableViewCell {
         setContentHidden(true)
     }
 
-    func updateShowsTranslation(_ showsTranslation: Bool) {
+    func updateShowsTranslation(_ showsTranslation: Bool, fadeIn: Bool = false) {
         guard appearance.showsTranslation != showsTranslation else { return }
+        if fadeIn && showsTranslation {
+            appearance.translationOpacityMultiplier = 0
+        } else {
+            appearance.translationOpacityMultiplier = 1
+        }
         appearance.showsTranslation = showsTranslation
         needsFadeTargetDiscovery = true
+    }
+
+    func animateTranslationFadeIn(duration: TimeInterval = 0.28) {
+        guard appearance.showsTranslation else { return }
+        let appearance = self.appearance
+        withAnimation(.easeOut(duration: duration)) {
+            appearance.translationOpacityMultiplier = 1
+        }
+    }
+
+    func makeTranslationGhost(in tableView: UIView) -> UIView? {
+        let localRect = appearance.translationFrameInRow
+        guard appearance.showsTranslation,
+              localRect.width > 1,
+              localRect.height > 1,
+              contentView.bounds.intersects(localRect) else {
+            return nil
+        }
+        let clippedRect = localRect.intersection(contentView.bounds)
+        guard !clippedRect.isNull, clippedRect.width > 1, clippedRect.height > 1 else { return nil }
+        guard let ghost = contentView.resizableSnapshotView(from: clippedRect, afterScreenUpdates: false, withCapInsets: .zero) else {
+            return nil
+        }
+        ghost.frame = contentView.convert(clippedRect, to: tableView)
+        ghost.isUserInteractionEnabled = false
+        ghost.accessibilityElementsHidden = true
+        return ghost
     }
 
     override func prepareForReuse() {
@@ -612,6 +652,8 @@ final class NativeLyricCell: UITableViewCell {
         appearance.reducesMotion = false
         appearance.increasedContrast = false
         appearance.showsTranslation = false
+        appearance.translationOpacityMultiplier = 1
+        appearance.translationFrameInRow = .zero
         appearance.isPageActive = true
         appearance.timelineAnchor = .zero
         appearance.interludeInterval = nil

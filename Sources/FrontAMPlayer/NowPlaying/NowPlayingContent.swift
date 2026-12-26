@@ -20,6 +20,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @State private var page: NowPlayingPage
     @State private var pageChange: NowPlayingPageChange?
     @State private var showsLyricsControls = true
+    @AppStorage(LyricsTranslationPreference.storageKey) private var showsLyricsTranslation = true
+    @State private var isLyricsOptionsMenuPresented = false
     @State private var appleMusicControlsActivityGeneration = 0
     @State private var lyricsControlTouchCount = 0
     @State private var touchesControls = false
@@ -139,6 +141,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
         .onChange(of: page) { _, _ in
             showsLyricsControls = true
+            isLyricsOptionsMenuPresented = false
             lyricsControlTouchCount = 0
             trackSwipeController.cancelMotion()
         }
@@ -202,6 +205,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
         .onChange(of: player.presentedTrack?.id) { _, _ in
             lyricsControlTouchCount = 0
+            isLyricsOptionsMenuPresented = false
             pendingLyricsRequestTrackID = nil
         }
         .onChange(of: player.presentedProgressTrackToken) { previous, current in
@@ -320,7 +324,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 controlsVisible: showsLyricsControls,
                 active: visualsActive,
                 voiceOver: accessibilityVoiceOverEnabled,
-                touching: lyricsControlTouchCount > 0 || touchesControls,
+                touching: lyricsControlTouchCount > 0 || touchesControls || isLyricsOptionsMenuPresented,
                 transitioning: pageChange != nil,
                 generation: appleMusicControlsActivityGeneration,
                 onAutoHide: { setAppleMusicLyricsControlsVisible(false) }
@@ -549,6 +553,17 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(.top, 94)
                             .padding(.bottom, 12)
+                            .overlay(alignment: .bottomLeading) {
+                                if showsLyricsOptionsButton {
+                                    NowPlayingLyricsOptionsButton(
+                                        showsTranslation: showsLyricsTranslation,
+                                        onToggleTranslation: toggleLyricsTranslation,
+                                        onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
+                                    )
+                                    .padding(.bottom, 18)
+                                    .transition(.opacity)
+                                }
+                            }
                             .allowsHitTesting(isPortraitSubpage)
                             .accessibilityHidden(!isPortraitSubpage)
 
@@ -691,6 +706,17 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     }
                     .frame(width: sideWidth)
                     .frame(maxHeight: .infinity)
+                    .overlay(alignment: .bottomLeading) {
+                        if isSplit && showsLyricsOptionsButton {
+                            NowPlayingLyricsOptionsButton(
+                                showsTranslation: showsLyricsTranslation,
+                                onToggleTranslation: toggleLyricsTranslation,
+                                onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
+                            )
+                            .padding(.bottom, 18)
+                            .transition(.opacity)
+                        }
+                    }
                     .offset(x: stage.splitSidePanelMinX)
                     .allowsHitTesting(isSplit)
                     .accessibilityHidden(!isSplit)
@@ -968,6 +994,15 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 .padding(.bottom, height * 0.22)
                             residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: height * 0.22)
                                 .padding(.top, height * NowPlayingColumns.lyricsTopFraction)
+                            if showsLyricsOptionsButton && !hidesLyricsControls {
+                                NowPlayingLyricsOptionsButton(
+                                    showsTranslation: showsLyricsTranslation,
+                                    onToggleTranslation: toggleLyricsTranslation,
+                                    onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
+                                )
+                                .position(x: 22, y: height * 0.78 - 22)
+                                .transition(.opacity)
+                            }
                             if !hidesLyricsControls {
                                 NowPlayingPageSelector(page: page, onPageTap: { selectPage(page == $0 ? .artwork : $0) },
                                                        hasLyrics: lyricsAvailability.canOpenPage)
@@ -1014,7 +1049,12 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let hidesControls = !wide && (hidesLyricsControls || (page == .queue && queueHeaderOffset.isReordering))
         return NowPlayingBottomControls(
             song: song, page: page, onPageTap: { selectPage(page == $0 ? .artwork : $0) },
-            hasLyrics: lyricsAvailability.canOpenPage, onImportLyrics: importLyricsAction(for: song),
+            hasLyrics: lyricsAvailability.canOpenPage,
+            showsLyricsOptions: !wide && showsLyricsOptionsButton,
+            showsTranslation: showsLyricsTranslation,
+            onToggleTranslation: toggleLyricsTranslation,
+            onLyricsOptionsMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 },
+            onImportLyrics: importLyricsAction(for: song),
             isInterfaceHidden: hidesControls
         )
         .modifier(LyricsControlSurfaceHitShield(isActive: !wide && page == .lyrics))
@@ -1022,6 +1062,19 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .gesture(LyricsControlsTouchObserver { touchesControls = $0 })
         .allowsHitTesting(!hidesControls)
         .accessibilityHidden(hidesControls)
+    }
+
+    private var currentLyricsHasTranslation: Bool {
+        lyricsContent.lyrics?.hasTranslation == true
+    }
+
+    private var showsLyricsOptionsButton: Bool {
+        page == .lyrics && currentLyricsHasTranslation
+    }
+
+    private func toggleLyricsTranslation() {
+        showsLyricsTranslation.toggle()
+        registerAppleMusicControlsActivity()
     }
 
     private var lyricsAvailability: NowPlayingLyricsModel.Availability {
@@ -1298,7 +1351,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             presentation: wide ? .landscape : .portrait,
             isInterfaceHidden: interfaceHidden,
             artworkNamespace: pageArtworkNamespace, showsSongHeader: false,
-            showsTranslation: true,
+            showsTranslation: showsLyricsTranslation,
             bottomOverlayExtension: bottomExtension,
             fontScale: lyricsFontScale,
             onRetry: { lyricsModel.retry(trackID: displayedSong.id) },
