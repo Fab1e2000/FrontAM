@@ -162,10 +162,21 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     var expandedInterludeRow: Int?
     var renderedFontSize: CGFloat = 0
     var renderedTranslationFontSize: CGFloat = 0
+    struct TranslationOpacityMotion {
+        let showsTranslation: Bool
+        let startTime: CFTimeInterval
+        let delay: TimeInterval
+        let duration: TimeInterval
+        let cells: NSHashTable<NativeLyricCell>
+        var startOpacities: [ObjectIdentifier: Double]
+    }
+
     var renderedShowsTranslation = false
     var hasAppliedLyricsInput = false
     var renderedForeground = Color.white
-    var translationAnimator: UIViewPropertyAnimator?
+    var translationOpacityMotion: TranslationOpacityMotion?
+    var isReconfiguringTranslations = false
+    var isRunningTranslationSpring = false
     var holdsTranslationAnchor = false
     var onUserInteractionChange: ((Bool) -> Void)?
     var lastVisualSize = CGSize.zero
@@ -186,6 +197,9 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     var visibility = LyricsScrollInterfaceVisibilityTracker()
     var previousOffset: CGFloat = 0
     var animators: [UUID: RowAnimation] = [:]
+    var trackedRowScreenSamples: [ObjectIdentifier: (y: CGFloat, time: CFTimeInterval)] = [:]
+    var trackedRowVelocities: [ObjectIdentifier: CGFloat] = [:]
+    var frozenRowVelocities: [ObjectIdentifier: CGFloat] = [:]
     var displayLink: CADisplayLink?
     var scrollMotion: ScrollMotion?
     let fadeGuide = UIView()
@@ -258,8 +272,20 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         displayLink?.invalidate()
         displayLink = nil
         cancelPendingTransformCommitObserver()
+        translationOpacityMotion = nil
         resumeTask?.cancel()
         resumeTask = nil
+    }
+
+    func cancelTranslationOpacityMotion() {
+        guard let motion = translationOpacityMotion else { return }
+        translationOpacityMotion = nil
+        for cell in motion.cells.allObjects {
+            cell.finishTranslationFadeAndClearOverflow()
+        }
+        for cell in subviews.compactMap({ $0 as? NativeLyricCell }) {
+            cell.finishTranslationFadeAndClearOverflow()
+        }
     }
 
     func isInHiddenControlsZone(_ locationInTable: CGPoint) -> Bool {
@@ -464,7 +490,11 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     }
 
     func isCollapsedInterludeRow(_ row: Int) -> Bool {
-        isInterludeRow(row) && row != expandedInterludeRow
+        if isInterludeRow(row) {
+            return row != expandedInterludeRow
+        }
+        guard renderedLines.indices.contains(row) else { return false }
+        return !renderedShowsTranslation && !renderedLines[row].hasOriginalText
     }
 
     var effectiveLineSpacing: CGFloat {
@@ -517,13 +547,26 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         return cell
     }
 
+    func estimatedTranslationExtraHeight(for line: PlayerLyricLine) -> CGFloat {
+        guard !line.translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return 0 }
+        let typography = AppleMusicLyricsTypographyProfile.iOS26_6
+        let primarySize = max(renderedFontSize > 0 ? renderedFontSize : (input?.fontSize ?? CGFloat(typography.primaryFontSize)), 1)
+        let translationSize = max(renderedTranslationFontSize > 0 ? renderedTranslationFontSize : (input?.translationFontSize ?? CGFloat(typography.translationFontSize)), 1)
+        let topSpacing = (CGFloat(typography.translationTopSpacing) * max(1, primarySize / CGFloat(typography.primaryFontSize))).rounded()
+        let lineHeight = UIFont.systemFont(ofSize: translationSize, weight: .medium).lineHeight.rounded(.up)
+        return (line.hasOriginalText ? topSpacing : 0) + lineHeight
+    }
+
     func tableView(_ tableView: UITableView, heightForRowAt indexPath: IndexPath) -> CGFloat {
         guard renderedLines.indices.contains(indexPath.row) else {
             return UITableView.automaticDimension
         }
         let row = indexPath.row
+        if isCollapsedInterludeRow(row) {
+            return 0
+        }
         if isInterludeRow(row) {
-            return row == expandedInterludeRow ? expandedInterludeRowHeight : 0
+            return expandedInterludeRowHeight
         }
         return UITableView.automaticDimension
     }
@@ -531,11 +574,18 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     func tableView(_ tableView: UITableView, estimatedHeightForRowAt indexPath: IndexPath) -> CGFloat {
         guard renderedLines.indices.contains(indexPath.row) else { return estimatedHeight }
         let row = indexPath.row
-        if isInterludeRow(row) {
-            return row == expandedInterludeRow ? expandedInterludeRowHeight : 0
+        if isCollapsedInterludeRow(row) {
+            return 0
         }
-        if let height = input?.rowGeometry.height(for: renderedLines[row].id) {
+        if isInterludeRow(row) {
+            return expandedInterludeRowHeight
+        }
+        let line = renderedLines[row]
+        if let height = input?.rowGeometry.height(for: line.id) {
             return height + effectiveLineSpacing
+        }
+        if renderedShowsTranslation {
+            return estimatedHeight + estimatedTranslationExtraHeight(for: line)
         }
         return estimatedHeight
     }
@@ -544,6 +594,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                    forRowAt indexPath: IndexPath) {
         guard let cell = cell as? NativeLyricCell else { return }
         cancelAnimations(for: cell)
+        cell.finishTranslationFadeAndClearOverflow()
         if renderedLines.indices.contains(indexPath.row) {
             input?.rowGeometry.discardPosition(for: renderedLines[indexPath.row].id)
         }
@@ -585,7 +636,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             interludeInterval: interludeInterval,
             progressInteraction: input.progressInteraction,
             initialBlurRadius: initialBlurRadius,
-            preservesMotion: translationAnimator != nil
+            preservesMotion: isReconfiguringTranslations
         )
         cell.appearance.onTap = { [weak self, weak cell] in
             guard let self, let cell, let indexPath = self.indexPath(for: cell) else { return }
@@ -610,7 +661,8 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         }
         let viewportTop = cell.frame.minY - contentOffset.y - Self.viewportOverscan
         let fade = currentFade()
-        let intersects = viewportTop + textHeight(of: cell) >= fade.topStart - NativeLyricCell.horizontalBleed
+        let extraOverflow = cell.fadingTranslationOverflowHeight
+        let intersects = viewportTop + textHeight(of: cell) + extraOverflow >= fade.topStart - NativeLyricCell.horizontalBleed
             && viewportTop <= fade.bottomEnd + NativeLyricCell.horizontalBleed
         cell.setContentHidden(!intersects)
         if intersects {
@@ -623,151 +675,377 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     }
 
     private func revealTranslations(_ showsTranslation: Bool, animated: Bool) {
-        let anchor = translationAnchorRow()
-        renderedShowsTranslation = showsTranslation
-        holdsTranslationAnchor = anchor != nil
-
-        guard animated else {
-            let before = anchor.flatMap { rectForRow(at: IndexPath(row: $0, section: 0)).minY }
-            UIView.performWithoutAnimation {
-                for cell in visibleRows {
-                    cell.updateShowsTranslation(showsTranslation, fadeIn: false)
-                    cell.setNeedsLayout()
-                    cell.layoutIfNeeded()
-                }
-                reloadData()
-                layoutIfNeeded()
-                holdTranslationAnchor(anchor, before: before)
+        let hadInFlightAlignment = !animators.isEmpty || scrollMotion != nil
+        if scrollMotion != nil {
+            scrollMotion = nil
+        }
+        // Promote any deferred focus appearance before freezing so an incoming active line doesn't drop focus.
+        for cell in pendingAnimatedFocusCells.allObjects {
+            if let row = indexPath(for: cell)?.row, row == focusedIndex {
+                cell.appearance.animated = !(input?.reducesMotion ?? false)
+                cell.appearance.focused = true
             }
+        }
+        pendingAnimatedFocusCells.removeAllObjects()
+        freezeRows()
+        let inheritedVelocities = frozenRowVelocities
+        frozenRowVelocities.removeAll()
+
+        let anchor = translationAnchorRow()
+        let wasShowingTranslation = renderedShowsTranslation
+
+        var oldScreenYByRow: [Int: CGFloat] = [:]
+        var oldHeightByRow: [Int: CGFloat] = [:]
+        var oldTranslationOpacityByRow: [Int: Double] = [:]
+        var wasContentHiddenByRow: [Int: Bool] = [:]
+        let preToggleCells = subviews.compactMap { $0 as? NativeLyricCell }
+        for cell in preToggleCells {
+            guard let row = indexPath(for: cell)?.row, !isCollapsedInterludeRow(row) else { continue }
+            oldScreenYByRow[row] = modelTop(of: cell) + cell.transform.ty - contentOffset.y
+            oldHeightByRow[row] = cell.bounds.height
+            wasContentHiddenByRow[row] = cell.isContentHidden
+            if cell.appearance.showsTranslation {
+                oldTranslationOpacityByRow[row] = cell.appearance.translationOpacityMultiplier
+            } else if cell.appearance.isFadingOutTranslation {
+                oldTranslationOpacityByRow[row] = cell.appearance.translationOpacityMultiplier
+            } else {
+                oldTranslationOpacityByRow[row] = 0
+            }
+        }
+        cancelTranslationOpacityMotion()
+
+        let anchorOldScreenY = anchor.flatMap { oldScreenYByRow[$0] }
+            ?? anchor.map { rectForRow(at: IndexPath(row: $0, section: 0)).minY - contentOffset.y }
+
+        let convergesAnchorToFocus = !browsing
+            && anchor != nil
+            && (hadInFlightAlignment || !(input?.hasSeparateControls ?? false))
+
+        renderedShowsTranslation = showsTranslation
+        holdsTranslationAnchor = !convergesAnchorToFocus && anchor != nil
+
+        guard animated, bounds.width > 0, bounds.height > 0 else {
+            let allIndexPaths = renderedLines.indices.map { IndexPath(row: $0, section: 0) }
+            positioning = true
+            UIView.performWithoutAnimation {
+                for cell in visibleRows where cell.transform != .identity {
+                    cell.transform = .identity
+                }
+                input?.rowGeometry.reset()
+                if !allIndexPaths.isEmpty {
+                    reconfigureRows(at: allIndexPaths)
+                } else {
+                    reloadData()
+                }
+                alignTableOffset(
+                    toAnchor: anchor,
+                    targetScreenY: anchorOldScreenY,
+                    convergesToFocus: convergesAnchorToFocus
+                )
+            }
+            positioning = false
+            refreshVisualGeometry()
+            stopDisplayLinkIfIdle()
             return
         }
 
-        // Capture every visible row's current visual screen Y before mutating layout.
-        var oldScreenYByRow: [Int: CGFloat] = [:]
-        var ghosts: [(row: Int, view: UIView)] = []
-        for cell in visibleRows {
-            guard let row = indexPath(for: cell)?.row else { continue }
-            let presentationY = cell.layer.presentation()?.frame.minY ?? cell.frame.minY
-            oldScreenYByRow[row] = presentationY - contentOffset.y
-            if !showsTranslation, let ghost = cell.makeTranslationGhost(in: self) {
-                addSubview(ghost)
-                ghosts.append((row: row, view: ghost))
-            }
-        }
-        let oldContentOffsetY = contentOffset.y
-        let anchorOldScreenY = anchor.flatMap { oldScreenYByRow[$0] }
-            ?? anchor.map { rectForRow(at: IndexPath(row: $0, section: 0)).minY - oldContentOffsetY }
-
-        translationAnimator?.stopAnimation(false)
-
-        // Commit the new row heights and anchor offset without animation so the active line
-        // stays pinned at the exact same screen Y, then offset every other row back to its
-        // previous screen Y using transforms.
-        var deltaByRow: [Int: CGFloat] = [:]
-        var updatedCells: [NativeLyricCell] = []
+        var displacedCells: [NativeLyricCell] = []
+        let fadeCells = NSHashTable<NativeLyricCell>.weakObjects()
+        var fadeStartOpacities: [ObjectIdentifier: Double] = [:]
+        let allIndexPaths = renderedLines.indices.map { IndexPath(row: $0, section: 0) }
+        positioning = true
+        isReconfiguringTranslations = true
         UIView.performWithoutAnimation {
-            for cell in visibleRows {
+            for cell in subviews.compactMap({ $0 as? NativeLyricCell }) where cell.transform != .identity {
                 cell.transform = .identity
-                cell.updateShowsTranslation(showsTranslation, fadeIn: showsTranslation)
-                cell.setNeedsLayout()
-                cell.layoutIfNeeded()
             }
-            // Recalculate table row heights synchronously with zero UITableView batch jitter.
-            beginUpdates()
-            endUpdates()
-            layoutIfNeeded()
+            input?.rowGeometry.reset()
+            if !allIndexPaths.isEmpty {
+                reconfigureRows(at: allIndexPaths)
+            } else {
+                reloadData()
+            }
+            alignTableOffset(
+                toAnchor: anchor,
+                targetScreenY: anchorOldScreenY,
+                convergesToFocus: convergesAnchorToFocus
+            )
+            isReconfiguringTranslations = false
 
-            if let anchor, let anchorOldScreenY {
-                let anchorNewMinY = rectForRow(at: IndexPath(row: anchor, section: 0)).minY
-                let targetOffsetY = anchorNewMinY - anchorOldScreenY
-                if abs(targetOffsetY - contentOffset.y) > 0.25 {
-                    contentOffset.y = targetOffsetY
+            let sortedVisible: [(row: Int, cell: NativeLyricCell)] = visibleRows
+                .compactMap { cell in
+                    guard let row = indexPath(for: cell)?.row, !isCollapsedInterludeRow(row) else {
+                        cell.transform = .identity
+                        return nil
+                    }
+                    return (row, cell)
+                }
+                .sorted { $0.row < $1.row }
+
+            let minOldRow = oldScreenYByRow.keys.min()
+            let maxOldRow = oldScreenYByRow.keys.max()
+
+            var extrapolatedOldScreenY = oldScreenYByRow
+            if let maxOldRow,
+               let maxVisibleRow = sortedVisible.last?.row,
+               maxVisibleRow > maxOldRow,
+               let baseOldY = oldScreenYByRow[maxOldRow] {
+                var cursorY = baseOldY + (oldHeightByRow[maxOldRow]
+                    ?? estimatedPreToggleRowHeight(
+                        forRow: maxOldRow,
+                        currentCell: displayedCell(forRow: maxOldRow),
+                        wasShowingTranslation: wasShowingTranslation
+                    ))
+                for row in (maxOldRow + 1)...maxVisibleRow {
+                    extrapolatedOldScreenY[row] = cursorY
+                    cursorY += estimatedPreToggleRowHeight(
+                        forRow: row,
+                        currentCell: displayedCell(forRow: row),
+                        wasShowingTranslation: wasShowingTranslation
+                    )
                 }
             }
-            let offsetDelta = contentOffset.y - oldContentOffsetY
+            if let minOldRow,
+               let minVisibleRow = sortedVisible.first?.row,
+               minVisibleRow < minOldRow,
+               let baseOldY = oldScreenYByRow[minOldRow] {
+                var cursorY = baseOldY
+                for row in stride(from: minOldRow - 1, through: minVisibleRow, by: -1) {
+                    cursorY -= estimatedPreToggleRowHeight(
+                        forRow: row,
+                        currentCell: displayedCell(forRow: row),
+                        wasShowingTranslation: wasShowingTranslation
+                    )
+                    extrapolatedOldScreenY[row] = cursorY
+                }
+            }
 
-            // Re-pin any cell whose screen Y shifted (lines above/below the anchor).
-            for cell in visibleRows {
-                guard let row = indexPath(for: cell)?.row,
-                      let oldScreenY = oldScreenYByRow[row] else { continue }
-                let newScreenY = cell.frame.minY - contentOffset.y
+            for (row, cell) in sortedVisible {
+                let wasHiddenBeforeToggle = wasContentHiddenByRow[row] == true
+                let hasLineTranslation = renderedLines.indices.contains(row)
+                    && !renderedLines[row].translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                if hasLineTranslation, !wasHiddenBeforeToggle {
+                    if showsTranslation {
+                        let startOpacity = min(max(oldTranslationOpacityByRow[row] ?? 0, 0), 1)
+                        if startOpacity < 0.999 {
+                            cell.beginTranslationFadeIn(initialOpacity: startOpacity)
+                            fadeCells.add(cell)
+                            fadeStartOpacities[ObjectIdentifier(cell)] = startOpacity
+                        }
+                    } else if let prevOpacity = oldTranslationOpacityByRow[row], prevOpacity > 0.01 {
+                        let startOpacity = min(max(prevOpacity, 0), 1)
+                        cell.beginTranslationFadeOut(initialOpacity: startOpacity)
+                        fadeCells.add(cell)
+                        fadeStartOpacities[ObjectIdentifier(cell)] = startOpacity
+                    }
+                }
+
+                guard let oldScreenY = extrapolatedOldScreenY[row] else {
+                    cell.transform = .identity
+                    continue
+                }
+                let newScreenY = modelTop(of: cell) - contentOffset.y
                 let startTy = oldScreenY - newScreenY
-                deltaByRow[row] = startTy
-                if abs(startTy) > 0.25 {
+                if abs(startTy) >= 0.5 {
                     cell.transform = CGAffineTransform(translationX: 0, y: startTy)
-                }
-                updatedCells.append(cell)
-            }
-            // Shift each hide ghost by the same contentOffset delta so it stays pinned at its
-            // exact pre-hide screen Y on frame 0 before sliding with its owning row.
-            for item in ghosts {
-                item.view.frame.origin.y += offsetDelta
-            }
-        }
-
-        // Start fading in the newly revealed translations in lockstep with the row spring.
-        if showsTranslation {
-            for cell in updatedCells {
-                cell.animateTranslationFadeIn(duration: 0.28)
-            }
-        } else if !ghosts.isEmpty {
-            UIView.animate(
-                withDuration: 0.16,
-                delay: 0,
-                options: [.curveEaseOut, .beginFromCurrentState, .allowUserInteraction]
-            ) {
-                for item in ghosts {
-                    item.view.alpha = 0
-                }
-            } completion: { _ in
-                for item in ghosts {
-                    item.view.removeFromSuperview()
+                    displacedCells.append(cell)
+                } else {
+                    cell.transform = .identity
                 }
             }
         }
+        positioning = false
 
         let spring = showsTranslation
             ? motion.supplementalTextShowSpring
             : motion.supplementalTextHideSpring
-        let timing = UISpringTimingParameters(
-            mass: CGFloat(spring.mass),
-            stiffness: CGFloat(spring.stiffness),
-            damping: CGFloat(spring.damping),
-            initialVelocity: .zero
-        )
-        let animator = UIViewPropertyAnimator(duration: 0.5, timingParameters: timing)
-        translationAnimator = animator
-        animator.addAnimations { [weak self] in
-            guard let self else { return }
-            for cell in updatedCells {
-                cell.transform = .identity
+        var createdAnimator = false
+        isRunningTranslationSpring = !displacedCells.isEmpty
+        for cell in displacedCells {
+            let cellKey = ObjectIdentifier(cell)
+            let startTy = cell.transform.ty
+            let vy = inheritedVelocities[cellKey] ?? 0
+            let unitVy: CGFloat = abs(startTy) > 1 ? min(max(-vy / startTy, -24), 24) : 0
+            let timing = UISpringTimingParameters(
+                mass: CGFloat(spring.mass),
+                stiffness: CGFloat(spring.stiffness),
+                damping: CGFloat(spring.damping),
+                initialVelocity: CGVector(dx: 0, dy: unitVy)
+            )
+            pendingStartTransforms[cellKey] = cell.transform
+            let animator = UIViewPropertyAnimator(duration: 0.5, timingParameters: timing)
+            let id = UUID()
+            animators[id] = RowAnimation(cell: cell, animator: animator)
+            createdAnimator = true
+            cell.isMoving = true
+            animator.addAnimations { [weak cell] in
+                cell?.transform = .identity
             }
-            // Slide each fading ghost smoothly with its owning row if the row moves.
-            for item in ghosts {
-                if let startTy = deltaByRow[item.row], abs(startTy) > 0.25 {
-                    item.view.transform = CGAffineTransform(translationX: 0, y: -startTy)
+            animator.addCompletion { [weak self, weak cell] _ in
+                cell?.isMoving = false
+                if let cell {
+                    let key = ObjectIdentifier(cell)
+                    self?.trackedRowScreenSamples.removeValue(forKey: key)
+                    self?.trackedRowVelocities.removeValue(forKey: key)
                 }
+                self?.animators.removeValue(forKey: id)
+                if self?.animators.isEmpty == true {
+                    self?.isRunningTranslationSpring = false
+                }
+                self?.refreshVisualGeometry()
+                self?.stopDisplayLinkIfIdle()
+                self?.settleFocusAfterAnimationIfNeeded()
+            }
+            animator.startAnimation()
+            applyLayerInitialVelocity(unitVy, to: cell.layer)
+        }
+        if !fadeStartOpacities.isEmpty {
+            translationOpacityMotion = TranslationOpacityMotion(
+                showsTranslation: showsTranslation,
+                startTime: CACurrentMediaTime(),
+                delay: showsTranslation ? 0.028 : 0,
+                duration: showsTranslation ? 0.22 : 0.15,
+                cells: fadeCells,
+                startOpacities: fadeStartOpacities
+            )
+            startDisplayLink()
+        }
+        if createdAnimator {
+            schedulePendingTransformClear()
+            startDisplayLink()
+        }
+        updateVisualGeometry(presentation: !animators.isEmpty)
+    }
+
+    private func alignTableOffset(
+        toAnchor anchor: Int?,
+        targetScreenY: CGFloat?,
+        convergesToFocus: Bool
+    ) {
+        guard let anchor, renderedLines.indices.contains(anchor) else {
+            layoutIfNeeded()
+            return
+        }
+        if convergesToFocus {
+            let activeID = renderedLines[anchor].id
+            var focus = focusTop(forActiveID: activeID)
+            var topInset = max(focus, motion.firstLineStartOffset) + Self.viewportOverscan
+            contentInset.top = topInset
+            let estimatedMinY = rectForRow(at: IndexPath(row: anchor, section: 0)).minY
+            let initialOffset = clampedOffset(estimatedMinY - focus - Self.viewportOverscan, topInset: topInset)
+            setContentOffset(CGPoint(x: 0, y: initialOffset), animated: false)
+            layoutIfNeeded()
+            for _ in 0..<4 {
+                guard let cell = displayedCell(forRow: anchor) else { break }
+                let measuredFocus = focusTop(forActiveID: activeID, rowHeight: textHeight(of: cell))
+                let measuredTopInset = max(measuredFocus, motion.firstLineStartOffset) + Self.viewportOverscan
+                let desired = modelTop(of: cell) - measuredFocus - Self.viewportOverscan
+                let clamped = clampedOffset(desired, topInset: measuredTopInset)
+                let insetDelta = abs(measuredTopInset - contentInset.top)
+                let offsetDelta = abs(clamped - contentOffset.y)
+                focus = measuredFocus
+                topInset = measuredTopInset
+                guard insetDelta > 0.25 || offsetDelta > 0.25 else { break }
+                contentInset.top = topInset
+                setContentOffset(CGPoint(x: 0, y: clamped), animated: false)
+                layoutIfNeeded()
+            }
+            input?.rowGeometry.focus(on: activeID)
+            return
+        }
+
+        let topInset = contentInset.top
+        if let targetScreenY {
+            let estimatedMinY = rectForRow(at: IndexPath(row: anchor, section: 0)).minY
+            let initialOffset = clampedOffset(estimatedMinY - targetScreenY, topInset: topInset)
+            setContentOffset(CGPoint(x: 0, y: initialOffset), animated: false)
+        }
+        layoutIfNeeded()
+        if let targetScreenY {
+            let measuredMinY = displayedCell(forRow: anchor).map(modelTop(of:))
+                ?? rectForRow(at: IndexPath(row: anchor, section: 0)).minY
+            let refinedOffset = clampedOffset(measuredMinY - targetScreenY, topInset: topInset)
+            if abs(refinedOffset - contentOffset.y) > 0.25 {
+                setContentOffset(CGPoint(x: 0, y: refinedOffset), animated: false)
+                layoutIfNeeded()
             }
         }
-        animator.addCompletion { [weak self] _ in
-            guard let self, self.translationAnimator === animator else { return }
-            self.translationAnimator = nil
-            self.updateVisualGeometry(presentation: false)
+    }
+
+    private func estimatedPreToggleRowHeight(
+        forRow row: Int,
+        currentCell: NativeLyricCell?,
+        wasShowingTranslation: Bool
+    ) -> CGFloat {
+        guard renderedLines.indices.contains(row) else { return estimatedHeight }
+        if isInterludeRow(row) {
+            return row == expandedInterludeRow ? expandedInterludeRowHeight : 0
         }
-        animator.startAnimation()
+        let line = renderedLines[row]
+        if !wasShowingTranslation && !line.hasOriginalText {
+            return 0
+        }
+        let extra = estimatedTranslationExtraHeight(for: line)
+        if let currentCell, currentCell.bounds.height > 1 {
+            if wasShowingTranslation && !renderedShowsTranslation {
+                return currentCell.bounds.height + extra
+            } else if !wasShowingTranslation && renderedShowsTranslation {
+                return max(estimatedHeight, currentCell.bounds.height - extra)
+            }
+            return currentCell.bounds.height
+        }
+        return estimatedHeight + (wasShowingTranslation ? extra : 0)
+    }
+
+    func applyLayerInitialVelocity(_ unitVy: CGFloat, to layer: CALayer) {
+        guard abs(unitVy) > 0.1, let keys = layer.animationKeys() else { return }
+        for key in keys where key.contains("transform") {
+            if let springAnim = layer.animation(forKey: key) as? CASpringAnimation,
+               let copy = springAnim.mutableCopy() as? CASpringAnimation {
+                copy.initialVelocity = unitVy
+                layer.add(copy, forKey: key)
+            }
+        }
+    }
+
+    func stepTranslationOpacityMotion(now: CFTimeInterval) {
+        guard let fade = translationOpacityMotion else { return }
+        let elapsed = now - fade.startTime - fade.delay
+        if elapsed <= 0 { return }
+        let rawProgress = min(max(elapsed / max(fade.duration, 0.001), 0), 1)
+        let eased: Double = fade.showsTranslation
+            ? (1 - (1 - rawProgress) * (1 - rawProgress))
+            : (rawProgress * (2 - rawProgress))
+        let target: Double = fade.showsTranslation ? 1 : 0
+        for cell in fade.cells.allObjects {
+            guard let start = fade.startOpacities[ObjectIdentifier(cell)] else { continue }
+            let current = start + (target - start) * eased
+            cell.setTranslationFadeProgress(current)
+        }
+        if rawProgress >= 1 {
+            cancelTranslationOpacityMotion()
+            refreshVisualGeometry()
+            stopDisplayLinkIfIdle()
+        }
     }
 
     private func translationAnchorRow() -> Int? {
         if !browsing, let anchor = layoutAnchorIndex(for: focusedIndex) { return anchor }
-        return visibleRows.compactMap { indexPath(for: $0)?.row }.min()
-    }
-
-    private func holdTranslationAnchor(_ anchor: Int?, before: CGFloat?) {
-        guard let anchor, let before else { return }
-        let after = rectForRow(at: IndexPath(row: anchor, section: 0)).minY
-        let delta = after - before
-        guard abs(delta) > 0.5 else { return }
-        contentOffset.y += delta
+        if let focused = layoutAnchorIndex(for: focusedIndex), isRowVisibleInViewport(focused) {
+            return focused
+        }
+        let readableTop = (input?.topOverlayHeight ?? 0) + Self.viewportOverscan
+        let candidates: [(row: Int, minY: CGFloat)] = visibleRows.compactMap { cell in
+            guard let row = indexPath(for: cell)?.row, !isCollapsedInterludeRow(row) else { return nil }
+            let screenY = modelTop(of: cell) + cell.transform.ty - contentOffset.y
+            return (row, screenY)
+        }
+        if let firstReadable = candidates
+            .filter({ $0.minY >= readableTop - 8 })
+            .min(by: { $0.row < $1.row }) {
+            return firstReadable.row
+        }
+        return candidates.map(\.row).min()
     }
 
     override func layoutSubviews() {

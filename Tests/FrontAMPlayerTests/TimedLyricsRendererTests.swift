@@ -107,13 +107,13 @@ final class TimedLyricsRendererTests: XCTestCase {
     @MainActor func testExitProgressSmoothlySettlesToInactiveOpacity() throws {
         let line = PlayerLyricLine(id: 0, time: 1, text: "田田")
             .addingWordTimings([("田", 1.0, 1.5), ("田", 1.5, 2.0)])
-        func render(inactive: Double?, exit: Double, at time: Double) throws -> [UInt8] {
+        func render(inactive: Double?, exit: Double, isExiting: Bool = false, at time: Double) throws -> [UInt8] {
             let view = Text(verbatim: line.text).font(.system(size: 34, weight: .bold))
                 .foregroundStyle(.white)
                 .textRenderer(TimedLyricsRenderer(
                     words: line.words, time: time, fontSize: 34,
                     reducesMotion: false, increasedContrast: false,
-                    inactiveOpacity: inactive, exitProgress: exit
+                    inactiveOpacity: inactive, exitProgress: exit, isExiting: isExiting
                 ))
                 .frame(width: 80, height: 48, alignment: .leading).background(.black)
             let renderer = ImageRenderer(content: view)
@@ -128,9 +128,12 @@ final class TimedLyricsRendererTests: XCTestCase {
             return pixels
         }
         let activePeak = (try render(inactive: nil, exit: 0, at: 2.1)).max() ?? 0
-        let midExitPeak = (try render(inactive: 0.175, exit: 0.5, at: 2.1)).max() ?? 0
-        let settled = try render(inactive: 0.175, exit: 1.0, at: 2.1)
-        let plainInactive = try render(inactive: 0.175, exit: 0, at: 2.1)
+        // Frame 0 of exit (isExiting=true, exit=0) must remain at active brightness instead of dipping to inactiveOpacity.
+        let exitStartPeak = (try render(inactive: 0.175, exit: 0, isExiting: true, at: 2.1)).max() ?? 0
+        let midExitPeak = (try render(inactive: 0.175, exit: 0.5, isExiting: true, at: 2.1)).max() ?? 0
+        let settled = try render(inactive: 0.175, exit: 1.0, isExiting: true, at: 2.1)
+        let plainInactive = try render(inactive: 0.175, exit: 0, isExiting: false, at: 2.1)
+        XCTAssertEqual(exitStartPeak, activePeak)
         XCTAssertGreaterThan(activePeak, midExitPeak)
         XCTAssertGreaterThan(midExitPeak, settled.max() ?? 0)
         XCTAssertEqual(settled, plainInactive)

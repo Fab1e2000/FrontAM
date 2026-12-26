@@ -1037,6 +1037,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     .overlay(alignment: .bottom) {
                         playerControls(for: song, wide: false)
                     }
+                    .overlay {
+                        if !textSize.isAccessibilitySize && showsLyricsOptionsButton {
+                            portraitLyricsOptionsOverlay(layout: layout)
+                        }
+                    }
             }
             .overlay(alignment: .top) { dismissalHandle(layout: layout) }
             .padding(.horizontal, portraitHorizontalPadding)
@@ -1050,7 +1055,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         return NowPlayingBottomControls(
             song: song, page: page, onPageTap: { selectPage(page == $0 ? .artwork : $0) },
             hasLyrics: lyricsAvailability.canOpenPage,
-            showsLyricsOptions: !wide && showsLyricsOptionsButton,
+            showsLyricsOptions: !wide && textSize.isAccessibilitySize && showsLyricsOptionsButton,
             showsTranslation: showsLyricsTranslation,
             onToggleTranslation: toggleLyricsTranslation,
             onLyricsOptionsMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 },
@@ -1062,6 +1067,47 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .gesture(LyricsControlsTouchObserver { touchesControls = $0 })
         .allowsHitTesting(!hidesControls)
         .accessibilityHidden(hidesControls)
+    }
+
+    private func portraitLyricsOptionsOverlay(layout: ReferenceNowPlayingLayout) -> some View {
+        let hidesControls = hidesLyricsControls || (page == .queue && queueHeaderOffset.isReordering)
+        return GeometryReader { _ in
+            NowPlayingLyricsOptionsButton(
+                showsTranslation: showsLyricsTranslation,
+                onToggleTranslation: toggleLyricsTranslation,
+                onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
+            )
+            .transformEnvironment(\.playerVisualsActive) {
+                if hidesControls { $0 = false }
+            }
+            .animation(
+                NowPlayingInterfaceTransition.controlAnimation(
+                    for: .progress,
+                    isVisible: !hidesControls,
+                    reducesMotion: accessibilityReduceMotion
+                )
+            ) {
+                $0.offset(
+                    y: hidesControls
+                        ? NowPlayingInterfaceTransition.hiddenOffset(for: .progress) * layout.verticalScale
+                        : 0
+                )
+            }
+            .animation(
+                NowPlayingInterfaceTransition.controlOpacityAnimation(
+                    isVisible: !hidesControls,
+                    reducesMotion: accessibilityReduceMotion
+                )
+            ) {
+                $0.opacity(hidesControls ? 0 : 1)
+            }
+            .padding(3)
+            .gesture(LyricsControlsTouchObserver { touchesControls = $0 })
+            .position(x: 19, y: layout.pageY(506))
+        }
+        .allowsHitTesting(!hidesControls)
+        .accessibilityHidden(hidesControls)
+        .transition(.opacity)
     }
 
     private var currentLyricsHasTranslation: Bool {

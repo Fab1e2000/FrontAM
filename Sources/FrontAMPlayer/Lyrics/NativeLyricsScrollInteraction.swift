@@ -74,7 +74,7 @@ extension NativeLyricsScrollView {
     }
 
     func stopDisplayLinkIfIdle() {
-        if animators.isEmpty && fadeAnimator == nil && scrollMotion == nil {
+        if animators.isEmpty && fadeAnimator == nil && scrollMotion == nil && translationOpacityMotion == nil {
             displayLink?.invalidate()
             displayLink = nil
         }
@@ -84,7 +84,32 @@ extension NativeLyricsScrollView {
         if scrollMotion != nil {
             stepScroll(timestamp: link.timestamp)
         }
+        if !animators.isEmpty {
+            sampleAnimatedRowVelocities(now: CACurrentMediaTime())
+        }
+        if translationOpacityMotion != nil {
+            stepTranslationOpacityMotion(now: CACurrentMediaTime())
+        }
         refreshVisualGeometry()
+    }
+
+    private func sampleAnimatedRowVelocities(now: CFTimeInterval) {
+        for cell in subviews.compactMap({ $0 as? NativeLyricCell }) where cell.isMoving {
+            let key = ObjectIdentifier(cell)
+            let currentScreenY = visualMinY(for: cell, presentation: true) - contentOffset.y
+            if let previous = trackedRowScreenSamples[key] {
+                let dt = now - previous.time
+                if dt >= 1.0 / 300.0 && dt <= 0.1 {
+                    let instantVy = (currentScreenY - previous.y) / dt
+                    if let oldVy = trackedRowVelocities[key] {
+                        trackedRowVelocities[key] = oldVy * 0.35 + instantVy * 0.65
+                    } else {
+                        trackedRowVelocities[key] = instantVy
+                    }
+                }
+            }
+            trackedRowScreenSamples[key] = (currentScreenY, now)
+        }
     }
 
     @objc func refreshVisualGeometry() {
@@ -122,6 +147,10 @@ extension NativeLyricsScrollView {
         let lineHeight = LyricsFontMetrics.boldLineHeight(size: input.fontSize)
         let tableFade = fade.shifted(by: Self.viewportOverscan)
         for cell in cells {
+            if translationOpacityMotion == nil,
+               cell.cachedTranslationOpacityMultiplier < 0.999 || cell.hasFadingOutTranslationOverflow {
+                cell.finishTranslationFadeAndClearOverflow()
+            }
             guard let row = indexPath(for: cell)?.row, renderedLines.indices.contains(row) else { continue }
             let id = renderedLines[row].id
             if isCollapsedInterludeRow(row) {
@@ -132,8 +161,15 @@ extension NativeLyricsScrollView {
             let top = visualMinY(for: cell, presentation: presentation)
             let viewportTop = top - contentOffset.y - Self.viewportOverscan
             let bleed = NativeLyricCell.horizontalBleed
-            let height = textHeight(of: cell)
-            let intersectsFade = viewportTop + height >= fade.topStart - bleed
+            var height = textHeight(of: cell)
+            if cell.cachedShowsTranslation,
+               cell.cachedTranslationOpacityMultiplier < 0.999,
+               renderedLines.indices.contains(row) {
+                let unrevealed = 1 - CGFloat(min(max(cell.cachedTranslationOpacityMultiplier, 0), 1))
+                height = max(1, height - estimatedTranslationExtraHeight(for: renderedLines[row]) * unrevealed)
+            }
+            let extraOverflow = cell.fadingTranslationOverflowHeight
+            let intersectsFade = viewportTop + height + extraOverflow >= fade.topStart - bleed
                 && viewportTop <= fade.bottomEnd + bleed
             if cell.isContentHidden == intersectsFade { cell.setContentHidden(!intersectsFade) }
             if intersectsFade {
@@ -153,9 +189,10 @@ extension NativeLyricsScrollView {
                 input.rowGeometry.record(
                     .init(height: height, top: viewportTop), for: id
                 )
+                let pendingTy = pendingStartTransforms[ObjectIdentifier(cell)]?.ty
                 cell.applyEdgeFade(
                     tableFade, viewportTop: viewportTop + Self.viewportOverscan,
-                    in: self, presentation: presentation
+                    in: self, presentation: presentation, pendingOffsetY: pendingTy
                 )
             } else {
                 input.rowGeometry.discardPosition(for: id)
@@ -165,7 +202,7 @@ extension NativeLyricsScrollView {
 
     func correctSettledFocusIfNeeded() {
         guard let input, input.isActive, !browsing, !input.isScrubbing, scrollMotion == nil,
-              animators.isEmpty, translationAnimator == nil,
+              animators.isEmpty,
               !holdsTranslationAnchor,
               let index = layoutAnchorIndex(for: focusedIndex) else { return }
         let id = renderedLines[index].id

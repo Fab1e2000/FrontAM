@@ -197,6 +197,7 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
         overrideUserInterfaceStyle = .dark
 
         glassView.isUserInteractionEnabled = false
+        glassView.overrideUserInterfaceStyle = .dark
         glassView.cornerConfiguration = .capsule()
         glassView.contentView.cornerConfiguration = .capsule()
         glassView.contentView.clipsToBounds = true
@@ -225,6 +226,15 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
         let extraY = max(0, (minimumHitDiameter - bounds.height) / 2)
         let hitBounds = bounds.insetBy(dx: -extraX, dy: -extraY)
         return hitBounds.contains(point)
+    }
+
+    func preparePendingToggleState(showsTranslation: Bool) {
+        guard isMenuCurrentlyVisible, currentShowsTranslation != showsTranslation else { return }
+        hasDeferredMenuState = true
+        deferredShowsTranslation = showsTranslation
+        deferredVisualDiameter = currentVisualDiameter
+        deferredHitDiameter = minimumHitDiameter
+        deferredControlScale = currentControlScale
     }
 
     func applyState(
@@ -414,6 +424,7 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
     let onMenuVisibilityChange: ((Bool) -> Void)?
 
     final class Coordinator {
+        weak var button: LyricsOptionsMenuButton?
         var showsTranslation: Bool
         var onToggleTranslation: () -> Void
         var onMenuVisibilityChange: ((Bool) -> Void)?
@@ -430,10 +441,15 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
 
         @MainActor
         func buildMenu(displayScale: CGFloat) -> UIMenu {
-            LyricsOptionsMenuFactory.makeMenu(
-                showsTranslation: showsTranslation,
+            let current = showsTranslation
+            return LyricsOptionsMenuFactory.makeMenu(
+                showsTranslation: current,
                 displayScale: displayScale,
-                onToggleTranslation: onToggleTranslation
+                onToggleTranslation: { [weak self] in
+                    guard let self else { return }
+                    self.button?.preparePendingToggleState(showsTranslation: !current)
+                    self.onToggleTranslation()
+                }
             )
         }
     }
@@ -448,6 +464,7 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
 
     func makeUIView(context: Context) -> LyricsOptionsMenuButton {
         let button = LyricsOptionsMenuButton(frame: CGRect(x: 0, y: 0, width: visualDiameter, height: visualDiameter))
+        context.coordinator.button = button
         button.geometry = geometry
         button.onMenuVisibilityChange = { [weak coordinator = context.coordinator] visible in
             coordinator?.onMenuVisibilityChange?(visible)

@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 import UIKit
 @testable import FrontAMPlayer
@@ -103,5 +104,392 @@ struct LyricsTranslationToggleTests {
             displayScale: 3
         )
         #expect(cutout.size == CGSize(width: 38, height: 38))
+
+        let glassEffectView = button.subviews.compactMap { $0 as? UIVisualEffectView }.first
+        #expect(glassEffectView?.overrideUserInterfaceStyle == .dark)
+        button.overrideUserInterfaceStyle = .light
+        #expect(glassEffectView?.overrideUserInterfaceStyle == .dark)
+    }
+
+    @Test("Toggling translation synchronously updates row heights, pins active row, and avoids newly exposed row overlap")
+    func translationToggleResizesRowsAndPinsAnchorWithoutOverlap() throws {
+        let lines = (0..<24).map { index in
+            PlayerLyricLine(
+                id: index,
+                time: Double(index) * 3.0,
+                text: "Original lyric line number \(index)",
+                translation: "第 \(index) 行歌词中文翻译内容测试"
+            )
+        }
+        let lyrics = PlayerLyrics(lines: lines)
+
+        @MainActor
+        final class Driver {
+            var showsTranslation = true
+            var activeID: Int? = 10
+        }
+        let driver = Driver()
+
+        struct Harness: View {
+            var lyrics: PlayerLyrics
+            var showsTranslation: Bool
+            var activeID: Int?
+            @State private var hidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: 280,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $hidden,
+                    onSeek: { _ in },
+                    topOverlayHeight: 92,
+                    showsTranslation: showsTranslation,
+                    isPlaying: true
+                )
+            }
+        }
+
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        let host = UIHostingController(
+            rootView: Harness(lyrics: lyrics, showsTranslation: driver.showsTranslation, activeID: driver.activeID)
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func pump(_ seconds: TimeInterval = 0.05) {
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            host.view.layoutIfNeeded()
+        }
+
+        func findScrollView(in root: UIView) -> NativeLyricsScrollView? {
+            if let scroll = root as? NativeLyricsScrollView { return scroll }
+            for sub in root.subviews {
+                if let found = findScrollView(in: sub) { return found }
+            }
+            return nil
+        }
+
+        pump(0.06)
+        let table = try #require(findScrollView(in: host.view))
+        let anchorRow = 10
+        let anchorBeforeHide = try #require(table.displayedCell(forRow: anchorRow))
+        let heightWithTranslation = anchorBeforeHide.bounds.height
+        let anchorVisualYBeforeHide = table.modelTop(of: anchorBeforeHide) + anchorBeforeHide.transform.ty - table.contentOffset.y
+
+        var preHideVisualY: [Int: CGFloat] = [:]
+        for cell in table.visibleRows {
+            if let row = table.indexPath(for: cell)?.row {
+                preHideVisualY[row] = table.modelTop(of: cell) + cell.transform.ty - table.contentOffset.y
+            }
+        }
+        let maxPreHideRow = try #require(preHideVisualY.keys.max())
+
+        // 1. Hide translations (animated).
+        driver.showsTranslation = false
+        host.rootView = Harness(lyrics: lyrics, showsTranslation: false, activeID: driver.activeID)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+
+        let anchorAfterHide = try #require(table.displayedCell(forRow: anchorRow))
+        let heightWithoutTranslation = anchorAfterHide.bounds.height
+        // Row height must shrink synchronously on frame 0 so rows don't retain stale gaps.
+        #expect(heightWithTranslation > heightWithoutTranslation + 16)
+
+        // Anchor line stays pinned at the exact same screen Y.
+        let anchorVisualYAfterHide = table.modelTop(of: anchorAfterHide) + anchorAfterHide.transform.ty - table.contentOffset.y
+        #expect(abs(anchorVisualYAfterHide - anchorVisualYBeforeHide) <= 1.0)
+
+        // Previously visible rows start at their pre-hide visual Y via pendingStartTransforms, and newly exposed rows
+        // below maxPreHideRow must start strictly below it instead of teleporting on top of existing rows.
+        func startingVisualY(for cell: NativeLyricCell) -> CGFloat {
+            let ty = table.pendingStartTransforms[ObjectIdentifier(cell)]?.ty ?? cell.transform.ty
+            return table.modelTop(of: cell) + ty - table.contentOffset.y
+        }
+
+        let sortedAfterHide: [(row: Int, visualY: CGFloat, height: CGFloat, cell: NativeLyricCell)] = table.visibleRows
+            .compactMap { cell in
+                guard let row = table.indexPath(for: cell)?.row else { return nil }
+                return (row, startingVisualY(for: cell), cell.bounds.height, cell)
+            }
+            .sorted { $0.row < $1.row }
+
+        for entry in sortedAfterHide {
+            if let oldY = preHideVisualY[entry.row] {
+                #expect(abs(entry.visualY - oldY) <= 1.5)
+                if !entry.cell.isContentHidden {
+                    #expect(entry.cell.appearance.isFadingOutTranslation == true)
+                    #expect(entry.cell.appearance.translationOpacityMultiplier == 1.0)
+                }
+            }
+        }
+        for pair in zip(sortedAfterHide, sortedAfterHide.dropFirst()) {
+            #expect(pair.1.visualY >= pair.0.visualY + pair.0.height - 2.0,
+                    "Row \(pair.1.row) (\(pair.1.visualY)) must not overlap row \(pair.0.row) (\(pair.0.visualY))")
+        }
+        if let maxVisibleAfterHide = sortedAfterHide.last?.row, maxVisibleAfterHide > maxPreHideRow {
+            #expect(table.isRowTransitionAnimating == true)
+        }
+
+        // Let the hide spring and fade-out settle.
+        pump(0.55)
+        for cell in table.visibleRows {
+            #expect(cell.appearance.isFadingOutTranslation == false)
+            #expect(cell.transform == .identity)
+        }
+
+        // 2. Show translations again (animated).
+        let anchorBeforeShow = try #require(table.displayedCell(forRow: anchorRow))
+        let anchorVisualYBeforeShow = table.modelTop(of: anchorBeforeShow) - table.contentOffset.y
+
+        host.rootView = Harness(lyrics: lyrics, showsTranslation: true, activeID: driver.activeID)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+
+        let anchorAfterShow = try #require(table.displayedCell(forRow: anchorRow))
+        // Row height must expand synchronously on frame 0, while translation opacity starts at 0 (no instant pop).
+        #expect(abs(anchorAfterShow.bounds.height - heightWithTranslation) <= 1.5)
+        #expect(anchorAfterShow.appearance.translationOpacityMultiplier == 0)
+        let anchorVisualYAfterShow = table.modelTop(of: anchorAfterShow) + anchorAfterShow.transform.ty - table.contentOffset.y
+        #expect(abs(anchorVisualYAfterShow - anchorVisualYBeforeShow) <= 1.0)
+
+        // Advance active line mid-spring to verify smooth handoff without crashing or orphaned state.
+        pump(0.08)
+        host.rootView = Harness(lyrics: lyrics, showsTranslation: true, activeID: 11)
+        pump(0.55)
+
+        let settledRow11 = try #require(table.displayedCell(forRow: 11))
+        #expect(settledRow11.appearance.focused == true)
+        #expect(settledRow11.appearance.translationOpacityMultiplier == 1.0)
+        #expect(settledRow11.transform == .identity)
+
+        // Every subsequent row scrolled/advanced into view after showing translations must also have full translation opacity (never stuck at 0).
+        for nextID in 12..<20 {
+            host.rootView = Harness(lyrics: lyrics, showsTranslation: true, activeID: nextID)
+            pump(0.12)
+            for cell in table.subviews.compactMap({ $0 as? NativeLyricCell }) where table.indexPath(for: cell) != nil {
+                #expect(cell.appearance.translationOpacityMultiplier == 1.0,
+                        "Row \(table.indexPath(for: cell)?.row ?? -1) must not retain stuck 0 translation opacity")
+                #expect(cell.appearance.isFadingOutTranslation == false)
+            }
+        }
+    }
+
+    @Test("Toggling translation mid-line-change still drives the incoming active line to focusTop")
+    func midLineChangeTranslationToggleReachesFocusTop() throws {
+        let lines = (0..<16).map { index in
+            PlayerLyricLine(
+                id: index,
+                time: Double(index) * 3.0,
+                text: "Lyric line \(index) with enough words",
+                translation: "第 \(index) 句歌词的中文翻译文本"
+            )
+        }
+        let lyrics = PlayerLyrics(lines: lines)
+
+        struct Harness: View {
+            var lyrics: PlayerLyrics
+            var showsTranslation: Bool
+            var activeID: Int?
+            var hasSeparateControls = false
+            @State private var hidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: hasSeparateControls ? 40 : 240,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $hidden,
+                    onSeek: { _ in },
+                    topOverlayHeight: hasSeparateControls ? 0 : 92,
+                    showsTranslation: showsTranslation,
+                    isPlaying: true
+                )
+                .environment(
+                    \.nowPlayingLayout,
+                    hasSeparateControls
+                        ? ReferenceNowPlayingLayout(columnWidth: 500, height: 778)
+                        : ReferenceNowPlayingLayout(contentSize: CGSize(width: 402, height: 778))
+                )
+            }
+        }
+
+        func findScrollView(in root: UIView) -> NativeLyricsScrollView? {
+            if let scroll = root as? NativeLyricsScrollView { return scroll }
+            for sub in root.subviews {
+                if let found = findScrollView(in: sub) { return found }
+            }
+            return nil
+        }
+
+        for separateControls in [false, true] {
+            let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+            let host = UIHostingController(
+                rootView: Harness(
+                    lyrics: lyrics,
+                    showsTranslation: true,
+                    activeID: 6,
+                    hasSeparateControls: separateControls
+                )
+            )
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+            host.view.layoutIfNeeded()
+
+            let table = try #require(findScrollView(in: host.view))
+
+            // Start advancing from line 6 -> line 7.
+            host.rootView = Harness(
+                lyrics: lyrics,
+                showsTranslation: true,
+                activeID: 7,
+                hasSeparateControls: separateControls
+            )
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            // Step ~120ms into the line-change spring so rows 6, 7, 8 are moving upward at high velocity.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.120))
+
+            let preToggleRow6Y = (table.displayedCell(forRow: 6)?.layer.presentation()?.frame.minY ?? 0) - table.contentOffset.y
+            let preToggleRow7Y = (table.displayedCell(forRow: 7)?.layer.presentation()?.frame.minY ?? 0) - table.contentOffset.y
+
+            // Toggle translation OFF right in the middle of the line-change animation.
+            host.rootView = Harness(
+                lyrics: lyrics,
+                showsTranslation: false,
+                activeID: 7,
+                hasSeparateControls: separateControls
+            )
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.016))
+
+            let postTickRow6Y = (table.displayedCell(forRow: 6)?.layer.presentation()?.frame.minY ?? 0) - table.contentOffset.y
+            let postTickRow7Y = (table.displayedCell(forRow: 7)?.layer.presentation()?.frame.minY ?? 0) - table.contentOffset.y
+            #expect(abs(postTickRow6Y - preToggleRow6Y) <= 18)
+            #expect(abs(postTickRow7Y - preToggleRow7Y) <= 18)
+            #expect(postTickRow6Y <= preToggleRow6Y + 0.5)
+
+            // Let animations settle without advancing to line 8.
+            RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+            host.view.layoutIfNeeded()
+
+            let row7Cell = try #require(table.displayedCell(forRow: 7))
+            let expectedFocusScreenY = table.focusTop(
+                forActiveID: 7,
+                rowHeight: table.textHeight(of: row7Cell)
+            ) + NativeLyricsScrollView.viewportOverscan
+            let actualScreenY = table.modelTop(of: row7Cell) + row7Cell.transform.ty - table.contentOffset.y
+
+            #expect(
+                abs(actualScreenY - expectedFocusScreenY) <= 1.5,
+                "Incoming active line 7 must reach focusTop (\(expectedFocusScreenY)) instead of stalling at \(actualScreenY) (separateControls=\(separateControls))"
+            )
+            window.isHidden = true
+        }
+    }
+
+    @Test("Portrait translation button remains hit-testable across standard and tall Pro Max screens")
+    func portraitButtonHitTestableOnStandardAndTallScreens() throws {
+        final class StubSource: PlayerPlaybackSource {
+            let track = PlayerTrack(
+                id: "t1",
+                title: "Song",
+                artists: "Artist",
+                albumTitle: "Album",
+                coverURL: nil,
+                duration: 200
+            )
+            var tracks: [PlayerTrack] { [track] }
+            var currentTrack: PlayerTrack? { track }
+            var currentQueueIndex: Int { 0 }
+            var isPlaying = true
+            var isLoading: Bool { false }
+            var issue: String? { nil }
+            var duration: Double { 200 }
+            var progress: Double { 30 }
+            var isCrossfadeEnabled: Bool { false }
+            var isShuffled: Bool { false }
+            var repeatMode: PlayerRepeatMode { .off }
+            var canPlayNext: Bool { false }
+            var canPlayPrevious: Bool { false }
+            var canAutomaticallyContinue: Bool { false }
+            var isAutomaticContinuationEnabled: Bool { false }
+            var automaticContinuationDescription: String { "" }
+            var previousInOrder: PlayerAdjacentTrack? { nil }
+            var nextInOrder: PlayerAdjacentTrack? { nil }
+            var upcoming: [PlayerAdjacentTrack] { [] }
+            var upcomingQueueVersion: PlayerQueueVersion { PlayerQueueVersion(revision: 1, index: 0, repeatMode: .off) }
+            var upcomingQueueEntries: [PlayerQueueEntry] { [] }
+            func togglePlayback() {}
+            func seek(to value: Double) {}
+            func next() {}
+            func previous() {}
+            func skip(toQueueIndex index: Int) {}
+            func playFromQueue(at index: Int) {}
+            func enqueue(_ track: PlayerTrack, next: Bool) {}
+            func toggleShuffle() {}
+            func cycleRepeatMode() {}
+            func toggleCrossfade() {}
+            func toggleAutomaticContinuation() {}
+            func moveUpcomingQueueItems(fromOffsets source: IndexSet, toOffset destination: Int) {}
+            func removeFromQueue(at index: Int) {}
+        }
+
+        let state = PlayerState(source: StubSource())
+        let actions = PlayerActions(
+            isFavorite: { _ in false },
+            toggleFavorite: { _ in },
+            addToPlaylist: { _ in },
+            openAlbum: { _ in },
+            openArtist: { _ in }
+        )
+        let services = PlayerServices(
+            actions: actions,
+            lyrics: PlayerLyricsSource(load: { _ in
+                PlayerLyrics(lines: (0..<12).map {
+                    PlayerLyricLine(id: $0, time: Double($0) * 4, text: "Line \($0)", translation: "翻译 \($0)")
+                })
+            }),
+            artwork: PlayerArtworkProvider(cached: { _ in nil }, load: { _ in UIImage() })
+        )
+
+        func findOptionsButton(in root: UIView) -> LyricsOptionsMenuButton? {
+            if let button = root as? LyricsOptionsMenuButton { return button }
+            for sub in root.subviews {
+                if let found = findOptionsButton(in: sub) { return found }
+            }
+            return nil
+        }
+
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 440, height: 956)] {
+            let window = (UIWindow.self as UIView.Type).init(frame: CGRect(origin: .zero, size: size)) as! UIWindow
+            let host = UIHostingController(
+                rootView: FullScreenPlayerView(player: state, services: services, initialPage: .lyrics)
+            )
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+            host.view.layoutIfNeeded()
+
+            let button = try #require(findOptionsButton(in: host.view), "Expected options button for size \(size)")
+            let centerInHost = button.convert(CGPoint(x: button.bounds.midX, y: button.bounds.midY), to: host.view)
+            let topEdgeInHost = button.convert(CGPoint(x: button.bounds.midX, y: -2), to: host.view)
+
+            #expect(host.view.hitTest(centerInHost, with: nil) === button,
+                    "Center tap must hit LyricsOptionsMenuButton on \(size)")
+            #expect(host.view.hitTest(topEdgeInHost, with: nil) === button,
+                    "Expanded upper hit target must hit LyricsOptionsMenuButton on \(size)")
+            window.isHidden = true
+        }
     }
 }

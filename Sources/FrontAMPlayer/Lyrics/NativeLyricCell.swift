@@ -186,18 +186,36 @@ nonisolated enum LyricsInterludeTimeline {
     }
 }
 
+struct TimedLineExitTransition: Equatable {
+    let startedAt: TimeInterval
+    let duration: TimeInterval
+    let fromTime: TimeInterval
+    let toTime: TimeInterval
+
+    func progress(at uptime: TimeInterval) -> Double {
+        guard duration > 0 else { return 1 }
+        return TimedLyricsRenderer.smoothstep((uptime - startedAt) / duration)
+    }
+
+    func sweepTime(at uptime: TimeInterval) -> TimeInterval {
+        let p = progress(at: uptime)
+        return fromTime + (toTime - fromTime) * p
+    }
+}
+
 @Observable final class LyricsRowAppearance {
     var focused = false
+    var exitTransition: TimedLineExitTransition?
     var distanceBlurRadius: Double = 0
     var browsing = false
     var reducesMotion = false
     var increasedContrast = false
     var showsTranslation = false
+    var isFadingOutTranslation = false
     var translationOpacityMultiplier: Double = 1
     var isPageActive = true
     var timelineAnchor: PlayerTimelineAnchor = .zero
     var interludeInterval: LyricsInterludeInterval?
-    @ObservationIgnored var translationFrameInRow: CGRect = .zero
     @ObservationIgnored var animated = false
     @ObservationIgnored var progressInteraction: NowPlayingProgressInteraction?
     @ObservationIgnored var onTap: (() -> Void)?
@@ -276,113 +294,47 @@ private struct LyricsInterludeDots: View {
     }
 }
 
-private struct TimedLineExitTransition: Equatable {
-    let startedAt: TimeInterval
-    let duration: TimeInterval
-    let fromTime: TimeInterval
-    let toTime: TimeInterval
-
-    func progress(at uptime: TimeInterval) -> Double {
-        guard duration > 0 else { return 1 }
-        return TimedLyricsRenderer.smoothstep((uptime - startedAt) / duration)
-    }
-
-    func sweepTime(at uptime: TimeInterval) -> TimeInterval {
-        let p = progress(at: uptime)
-        return fromTime + (toTime - fromTime) * p
-    }
-}
-
 private struct TimedLyricsLineText: View {
     let line: PlayerLyricLine
     let fontSize: CGFloat
     let foreground: Color
     let inactiveOpacity: Double
     let appearance: LyricsRowAppearance
-    let exitDuration: TimeInterval
-    @State private var exitTransition: TimedLineExitTransition?
 
     var body: some View {
         let original = Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
         let focused = appearance.focused
         let anchor = appearance.timelineAnchor
         let interaction = appearance.progressInteraction
-        let activeExit = focused ? nil : exitTransition
+        let activeExit = focused ? nil : appearance.exitTransition
         let paused = !appearance.isPageActive
             || (activeExit == nil && (!focused || anchor.rate <= 0 || interaction?.scrubbingProgress != nil))
 
         TimelineView(.animation(paused: paused)) { _ in
             let live = anchor.elapsed()
             let currentTime = interaction?.displayProgress(live: live) ?? live
-            if let activeExit {
-                let uptime = ProcessInfo.processInfo.systemUptime
-                let progress = activeExit.progress(at: uptime)
-                original.textRenderer(TimedLyricsRenderer(
-                    words: line.words,
-                    time: activeExit.sweepTime(at: uptime),
-                    fontSize: fontSize,
-                    reducesMotion: appearance.reducesMotion,
-                    increasedContrast: appearance.increasedContrast,
-                    inactiveOpacity: inactiveOpacity,
-                    exitProgress: progress
-                ))
-            } else {
-                original.textRenderer(TimedLyricsRenderer(
-                    words: line.words,
-                    time: currentTime,
-                    fontSize: fontSize,
-                    reducesMotion: appearance.reducesMotion,
-                    increasedContrast: appearance.increasedContrast,
-                    inactiveOpacity: focused ? nil : inactiveOpacity
-                ))
-            }
+            let uptime = activeExit != nil ? ProcessInfo.processInfo.systemUptime : 0
+            let renderTime = activeExit?.sweepTime(at: uptime) ?? currentTime
+            let exitProgress = activeExit?.progress(at: uptime) ?? 0
+            original.textRenderer(TimedLyricsRenderer(
+                words: line.words,
+                time: renderTime,
+                fontSize: fontSize,
+                reducesMotion: appearance.reducesMotion,
+                increasedContrast: appearance.increasedContrast,
+                inactiveOpacity: (activeExit != nil || !focused) ? inactiveOpacity : nil,
+                exitProgress: exitProgress,
+                isExiting: activeExit != nil
+            ))
         }
         .foregroundStyle(foreground)
         .transaction { $0.animation = nil }
-        .onChange(of: appearance.focused) { wasFocused, isFocused in
-            if isFocused {
-                exitTransition = nil
-                return
-            }
-            guard wasFocused,
-                  appearance.animated,
-                  !appearance.reducesMotion,
-                  !appearance.browsing,
-                  appearance.isPageActive,
-                  let firstWord = line.words.first,
-                  let lastWord = line.words.last,
-                  exitDuration > 0 else {
-                exitTransition = nil
-                return
-            }
-            let live = appearance.timelineAnchor.elapsed()
-            let nowTime = appearance.progressInteraction?.displayProgress(live: live) ?? live
-            guard nowTime >= firstWord.start else {
-                exitTransition = nil
-                return
-            }
-            exitTransition = TimedLineExitTransition(
-                startedAt: ProcessInfo.processInfo.systemUptime,
-                duration: exitDuration,
-                fromTime: nowTime,
-                toTime: max(nowTime, lastWord.end + 0.08)
-            )
-        }
-        .onChange(of: appearance.browsing) { _, isBrowsing in
-            if isBrowsing { exitTransition = nil }
-        }
-        .onChange(of: appearance.reducesMotion) { _, reduces in
-            if reduces { exitTransition = nil }
-        }
-        .onChange(of: line.id) { _, _ in
-            exitTransition = nil
-        }
-        .task(id: exitTransition?.startedAt) {
-            guard let transition = exitTransition else { return }
+        .task(id: activeExit?.startedAt) {
+            guard let transition = activeExit else { return }
             let delay = max(0, transition.duration + 0.02)
             try? await Task.sleep(for: .seconds(delay))
-            guard !Task.isCancelled, exitTransition?.startedAt == transition.startedAt else { return }
-            exitTransition = nil
+            guard !Task.isCancelled, appearance.exitTransition?.startedAt == transition.startedAt else { return }
+            appearance.exitTransition = nil
         }
     }
 }
@@ -411,11 +363,15 @@ struct LocalLyricsRow: View {
         let backgroundHorizontalOutset = min(14, fontSize * 0.42)
         let backgroundVerticalOutset = min(14, fontSize * 0.42)
         let backgroundCornerRadius = min(16, fontSize * 0.47)
-        let translation = appearance.showsTranslation
-            ? line.translation.trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let trimmedTranslation = line.translation.trimmingCharacters(in: .whitespacesAndNewlines)
+        let showsTranslationInLayout = appearance.showsTranslation && !trimmedTranslation.isEmpty
+        let showsFadingTranslationOverlay = !appearance.showsTranslation
+            && appearance.isFadingOutTranslation
+            && !trimmedTranslation.isEmpty
         let translationOpacity = appearance.focused
             ? typography.translationOpacity
             : min(0.85, typography.translationOpacity * 1.45)
+        let translationTopSpacing = (typography.translationTopSpacing * max(1, fontSize / typography.primaryFontSize)).rounded()
 
         if isInterlude {
             LyricsInterludeDots(
@@ -445,23 +401,32 @@ struct LocalLyricsRow: View {
                                 fontSize: fontSize,
                                 foreground: foreground,
                                 inactiveOpacity: opacity,
-                                appearance: appearance,
-                                exitDuration: motion.lineFinishProgressAnimationDuration
+                                appearance: appearance
                             )
                         } else {
                             Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
                         }
                     }
-                    if !translation.isEmpty {
-                        let translationTopSpacing = (typography.translationTopSpacing * max(1, fontSize / typography.primaryFontSize)).rounded()
-                        Text(translation)
+                    if showsTranslationInLayout {
+                        Text(trimmedTranslation)
                             .font(.system(size: translationFontSize, weight: .medium))
                             .opacity(translationOpacity * appearance.translationOpacityMultiplier)
                             .padding(.top, line.hasOriginalText ? translationTopSpacing : 0)
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("lyricsRow")) } action: {
-                                appearance.translationFrameInRow = $0
-                            }
                             .accessibilityIdentifier("lyric.translation")
+                    } else if showsFadingTranslationOverlay {
+                        Color.clear
+                            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: 0)
+                            .overlay(alignment: .topLeading) {
+                                Text(trimmedTranslation)
+                                    .font(.system(size: translationFontSize, weight: .medium))
+                                    .multilineTextAlignment(.leading)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .opacity(translationOpacity * appearance.translationOpacityMultiplier)
+                                    .padding(.top, line.hasOriginalText ? translationTopSpacing : 0)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
                     }
                 }
                 .multilineTextAlignment(.leading)
@@ -478,7 +443,6 @@ struct LocalLyricsRow: View {
                 }
             }
             .scaleEffect(appearance.focused ? 1 : motion.deselectedScale, anchor: .topLeading)
-            .coordinateSpace(name: "lyricsRow")
             .animation(
                 appearance.animated && !appearance.reducesMotion
                     ? .timingCurve(0.22, 1, 0.36, 1, duration: 0.25) : nil,
@@ -519,6 +483,14 @@ final class NativeLyricCell: UITableViewCell {
     private var hasActiveEdgeMask = false
     private var contentShouldBeHidden = false
     private var lastLayoutHeight: CGFloat = -1
+    private struct HostedRowKey: Equatable {
+        let line: PlayerLyricLine
+        let fontSize: CGFloat
+        let translationFontSize: CGFloat
+        let spacing: CGFloat
+        let hasInterlude: Bool
+    }
+    private var hostedRowKey: HostedRowKey?
 
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
@@ -548,24 +520,44 @@ final class NativeLyricCell: UITableViewCell {
                    preservesMotion: Bool = false) {
         if !preservesMotion {
             appearance.animated = false
+            appearance.exitTransition = nil
             appearance.distanceBlurRadius = initialBlurRadius
+        } else if focused || browsing || reducesMotion || !isPageActive {
+            appearance.exitTransition = nil
         }
         appearance.focused = focused
         appearance.browsing = browsing
         appearance.reducesMotion = reducesMotion
         appearance.increasedContrast = increasedContrast
         appearance.showsTranslation = showsTranslation
+        appearance.isFadingOutTranslation = false
         appearance.translationOpacityMultiplier = 1
-        appearance.translationFrameInRow = .zero
         appearance.isPageActive = isPageActive
         appearance.timelineAnchor = timelineAnchor
         appearance.interludeInterval = interludeInterval
         appearance.progressInteraction = progressInteraction
+        cachedShowsTranslation = showsTranslation
+        cachedTranslationOpacityMultiplier = 1
+        hasFadingOutTranslationOverflow = false
         isHidden = false
         isUserInteractionEnabled = interludeInterval == nil
         accessibilityElementsHidden = false
         needsFadeTargetDiscovery = true
         lastLayoutHeight = -1
+        let nextKey = HostedRowKey(
+            line: line,
+            fontSize: fontSize,
+            translationFontSize: translationFontSize,
+            spacing: spacing,
+            hasInterlude: interludeInterval != nil
+        )
+        if preservesMotion, hostedRowKey == nextKey, contentConfiguration != nil {
+            contentHost?.invalidateIntrinsicContentSize()
+            contentHost?.setNeedsLayout()
+            setNeedsLayout()
+            return
+        }
+        hostedRowKey = nextKey
         let appearance = self.appearance
         contentConfiguration = UIHostingConfiguration {
             LocalLyricsRow(
@@ -585,75 +577,99 @@ final class NativeLyricCell: UITableViewCell {
     func configureCollapsed() {
         appearance.animated = false
         appearance.focused = false
+        appearance.exitTransition = nil
         appearance.interludeInterval = nil
         appearance.progressInteraction = nil
         appearance.onTap = nil
         appearance.onPressStateChange = nil
+        hostedRowKey = nil
         contentConfiguration = nil
         removeEdgeMask(in: layer)
         hasActiveEdgeMask = false
         cachedFadeTargets.count = 0
         needsFadeTargetDiscovery = true
         lastLayoutHeight = 0
+        hasFadingOutTranslationOverflow = false
+        cachedShowsTranslation = false
+        cachedTranslationOpacityMultiplier = 1
         isHidden = true
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
         setContentHidden(true)
     }
 
-    func updateShowsTranslation(_ showsTranslation: Bool, fadeIn: Bool = false) {
-        guard appearance.showsTranslation != showsTranslation else { return }
-        if fadeIn && showsTranslation {
-            appearance.translationOpacityMultiplier = 0
-        } else {
-            appearance.translationOpacityMultiplier = 1
-        }
-        appearance.showsTranslation = showsTranslation
+    @ObservationIgnored var cachedShowsTranslation = false
+    @ObservationIgnored var cachedTranslationOpacityMultiplier: Double = 1
+
+    func beginTranslationFadeIn(initialOpacity: Double) {
+        guard appearance.showsTranslation else { return }
+        hasFadingOutTranslationOverflow = false
+        cachedShowsTranslation = true
+        cachedTranslationOpacityMultiplier = initialOpacity
+        appearance.isFadingOutTranslation = false
+        appearance.translationOpacityMultiplier = initialOpacity
         needsFadeTargetDiscovery = true
     }
 
-    func animateTranslationFadeIn(duration: TimeInterval = 0.28) {
-        guard appearance.showsTranslation else { return }
-        let appearance = self.appearance
-        withAnimation(.easeOut(duration: duration)) {
-            appearance.translationOpacityMultiplier = 1
+    func beginTranslationFadeOut(initialOpacity: Double) {
+        guard !appearance.showsTranslation else { return }
+        hasFadingOutTranslationOverflow = true
+        cachedShowsTranslation = false
+        cachedTranslationOpacityMultiplier = initialOpacity
+        appearance.isFadingOutTranslation = true
+        appearance.translationOpacityMultiplier = initialOpacity
+        needsFadeTargetDiscovery = true
+    }
+
+    func setTranslationFadeProgress(_ opacity: Double) {
+        cachedTranslationOpacityMultiplier = opacity
+        if abs(appearance.translationOpacityMultiplier - opacity) > 0.002 {
+            appearance.translationOpacityMultiplier = opacity
         }
     }
 
-    func makeTranslationGhost(in tableView: UIView) -> UIView? {
-        let localRect = appearance.translationFrameInRow
-        guard appearance.showsTranslation,
-              localRect.width > 1,
-              localRect.height > 1,
-              contentView.bounds.intersects(localRect) else {
-            return nil
+    func finishTranslationFade() {
+        cachedTranslationOpacityMultiplier = 1
+        if !appearance.showsTranslation {
+            appearance.isFadingOutTranslation = false
+            appearance.translationOpacityMultiplier = 1
+        } else {
+            appearance.translationOpacityMultiplier = 1
         }
-        let clippedRect = localRect.intersection(contentView.bounds)
-        guard !clippedRect.isNull, clippedRect.width > 1, clippedRect.height > 1 else { return nil }
-        guard let ghost = contentView.resizableSnapshotView(from: clippedRect, afterScreenUpdates: false, withCapInsets: .zero) else {
-            return nil
-        }
-        ghost.frame = contentView.convert(clippedRect, to: tableView)
-        ghost.isUserInteractionEnabled = false
-        ghost.accessibilityElementsHidden = true
-        return ghost
+        needsFadeTargetDiscovery = true
+    }
+
+    @ObservationIgnored var hasFadingOutTranslationOverflow = false
+
+    var fadingTranslationOverflowHeight: CGFloat {
+        hasFadingOutTranslationOverflow ? 96 : 0
+    }
+
+    func finishTranslationFadeAndClearOverflow() {
+        hasFadingOutTranslationOverflow = false
+        finishTranslationFade()
     }
 
     override func prepareForReuse() {
         onPrepareForReuse?()
         isMoving = false
+        hasFadingOutTranslationOverflow = false
+        cachedShowsTranslation = false
+        cachedTranslationOpacityMultiplier = 1
+        hostedRowKey = nil
         transform = .identity
         isHidden = false
         isUserInteractionEnabled = true
         accessibilityElementsHidden = false
         appearance.animated = false
         appearance.focused = false
+        appearance.exitTransition = nil
         appearance.browsing = false
         appearance.reducesMotion = false
         appearance.increasedContrast = false
         appearance.showsTranslation = false
+        appearance.isFadingOutTranslation = false
         appearance.translationOpacityMultiplier = 1
-        appearance.translationFrameInRow = .zero
         appearance.isPageActive = true
         appearance.timelineAnchor = .zero
         appearance.interludeInterval = nil
@@ -692,8 +708,11 @@ final class NativeLyricCell: UITableViewCell {
         needsFadeTargetDiscovery = true
     }
 
-    func applyEdgeFade(_ fade: LyricsViewportFade, viewportTop: CGFloat, in scroll: UIScrollView, presentation: Bool) {
-        if !presentation, viewportTop >= fade.topEnd, viewportTop + bounds.height <= fade.bottomStart {
+    func applyEdgeFade(_ fade: LyricsViewportFade, viewportTop: CGFloat, in scroll: UIScrollView,
+                       presentation: Bool, pendingOffsetY: CGFloat? = nil) {
+        let effectiveHeight = bounds.height + fadingTranslationOverflowHeight
+        if !presentation, pendingOffsetY == nil,
+           viewportTop >= fade.topEnd, viewportTop + effectiveHeight <= fade.bottomStart {
             guard hasActiveEdgeMask else { return }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -705,7 +724,7 @@ final class NativeLyricCell: UITableViewCell {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let inEdgeFadeZone = viewportTop < fade.topEnd || viewportTop + bounds.height > fade.bottomStart
+        let inEdgeFadeZone = viewportTop < fade.topEnd || viewportTop + effectiveHeight > fade.bottomStart
         var targets = cachedFadeTargets.allObjects.compactMap { $0 as? CALayer }.filter { $0.superlayer != nil }
         if needsFadeTargetDiscovery || inEdgeFadeZone || targets.isEmpty {
             targets.removeAll(keepingCapacity: true)
@@ -717,12 +736,17 @@ final class NativeLyricCell: UITableViewCell {
             needsFadeTargetDiscovery = false
         }
         hasActiveEdgeMask = !targets.isEmpty
+        let usesLivePresentation = presentation && pendingOffsetY == nil
+        let missingModelOffset = (pendingOffsetY ?? 0) - transform.ty
         for target in targets {
             let mask = (target.mask as? LyricsEdgeMaskLayer) ?? LyricsEdgeMaskLayer()
-            let destination = (presentation ? target.presentation() : nil) ?? target
+            let destination = (usesLivePresentation ? target.presentation() : nil) ?? target
             let source = destination === target ? scroll.layer : (scroll.layer.presentation() ?? scroll.layer)
-            let rect = CGRect(x: source.bounds.minX - 64, y: source.bounds.minY + fade.topStart,
+            var rect = CGRect(x: source.bounds.minX - 64, y: source.bounds.minY + fade.topStart,
                               width: scroll.bounds.width + 128, height: max(fade.bottomEnd - fade.topStart, 1))
+            if pendingOffsetY != nil, destination === target, abs(missingModelOffset) > 0.25 {
+                rect.origin.y -= missingModelOffset
+            }
             mask.frame = destination.convert(rect, from: source)
             let flipped = destination.convert(CGPoint(x: 0, y: rect.minY), from: source).y
                 > destination.convert(CGPoint(x: 0, y: rect.maxY), from: source).y

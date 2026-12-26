@@ -13,6 +13,7 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
     var inactiveOpacity: Double? = nil
     /// Progress of the line-exit catch-up and settle transition (`0` active, `1` settled inactive).
     var exitProgress: Double = 0
+    var isExiting = false
 
     static let emphasisMinimumDuration: TimeInterval = 0.85
     static let emphasisFullDuration: TimeInterval = 1.60
@@ -60,7 +61,7 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
 
     func draw(layout: Text.Layout, in context: inout GraphicsContext) {
         let clampedExit = min(1, max(0, exitProgress))
-        if let inactiveOpacity, clampedExit <= 0 || clampedExit >= 1 {
+        if let inactiveOpacity, (!isExiting && clampedExit <= 0) || clampedExit >= 1 {
             context.opacity *= inactiveOpacity
             for line in layout { context.draw(line) }
             return
@@ -115,7 +116,7 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
         let activeLitOpacity: Double
         let activeUnlitOpacity: Double
         let baseUnlit = increasedContrast ? 0.55 : 0.34
-        if let inactiveOpacity, clampedExit > 0 {
+        if let inactiveOpacity, isExiting || clampedExit > 0 {
             activeLitOpacity = 1 + (inactiveOpacity - 1) * clampedExit
             activeUnlitOpacity = baseUnlit + (inactiveOpacity - baseUnlit) * clampedExit
         } else {
