@@ -460,7 +460,10 @@ extension NativeLyricsScrollView {
                appearanceAnimated: Bool = false,
                endsBrowsing: Bool = false) {
         guard let anchorIndex = layoutAnchorIndex(for: index), input != nil else { return }
-        let interruptedTranslationSpring = isRunningTranslationSpring
+        if isRunningTranslationSpring || translationOpacityMotion != nil {
+            cancelAllAnimations()
+            stopDisplayLinkIfIdle()
+        }
         let inFlightByRow = captureInFlightRowSnapshots()
         let oldOffset = contentOffset.y
         var stationaryOldScreenTops: [Int: CGFloat] = [:]
@@ -644,7 +647,7 @@ extension NativeLyricsScrollView {
             let unitVy: CGFloat = abs(startTy) > 1 ? min(max(-vy / startTy, -24), 24) : 0
             let offset = visualRowOffset(from: cascadeAnchorRow, to: row)
             let rank = movingUp ? max(offset, 0) : max(-offset, 0)
-            let delay = (cascade && !interruptedTranslationSpring && !hasInFlightVelocity)
+            let delay = (cascade && !hasInFlightVelocity)
                 ? min(Double(rank) * stepDelay, maxCascadeDelay) : 0
             pendingStartTransforms[cellKey] = cell.transform
             let animator = UIViewPropertyAnimator(duration: motion.lineChangeDuration, timingParameters:

@@ -393,8 +393,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             needsFocus = true
             value.rowGeometry.reset()
             reloadData()
-        } else if translationChanged {
-            revealTranslations(value.showsTranslation, animated: !value.reducesMotion && wasActive)
         }
         hasAppliedLyricsInput = true
         if value.reducesMotion && previous?.reducesMotion != true { needsFocus = true }
@@ -422,7 +420,16 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         let changed = next != focusedIndex
         let unblurred = browsing || value.isScrubbing
         let exitedBrowsing = !unblurred && !scrubbingChanged && visibleRows.contains { $0.appearance.rawBrowsing }
-        let appearanceAnimated = (changed || exitedBrowsing) && wasActive && !value.reducesMotion
+        let needsAlignment = !browsing && (changed || needsFocus || geometryChanged)
+        let lineInMotion = scrollMotion != nil || (!animators.isEmpty && !isRunningTranslationSpring)
+        let finishLine = translationChanged && (needsAlignment || (!browsing && lineInMotion))
+        if finishLine {
+            scrollMotion = nil
+            pendingAnimatedFocusCells.removeAllObjects()
+            cancelAllAnimations()
+            stopDisplayLinkIfIdle()
+        }
+        let appearanceAnimated = !finishLine && (changed || exitedBrowsing) && wasActive && !value.reducesMotion
         let currentVisualSize = CGSize(
             width: bounds.width,
             height: max(bounds.height - 2 * Self.viewportOverscan, 0)
@@ -435,7 +442,9 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             if interfaceChanged || geometryChanged || replaced || needsFocus {
                 updateFade(animated: interfaceChanged && wasActive && !value.reducesMotion)
             }
-            if !browsing && (changed || needsFocus || geometryChanged) {
+            if finishLine {
+                align(to: next, cascade: false)
+            } else if needsAlignment {
                 if value.isScrubbing || scrollMotion != nil {
                     followScrollTarget(to: next, animated: !value.reducesMotion)
                 } else {
@@ -446,6 +455,10 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             } else if scrubbingChanged && !value.isScrubbing, let anchor = layoutAnchorIndex(for: next) {
                 scrollMotion?.row = anchor
             }
+        }
+        if translationChanged {
+            revealTranslations(value.showsTranslation, animated: !value.reducesMotion && wasActive,
+                               refocus: finishLine)
         }
         wasActive = true
         wasPageVisible = value.isPageVisible
@@ -715,33 +728,16 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         }
     }
 
-    private func revealTranslations(_ showsTranslation: Bool, animated: Bool) {
-        let hadInFlightAlignment = !animators.isEmpty || scrollMotion != nil
-        if scrollMotion != nil {
-            scrollMotion = nil
-        }
-        // Promote any deferred focus appearance before freezing so an incoming active line doesn't drop focus.
-        for cell in pendingAnimatedFocusCells.allObjects {
-            if let row = indexPath(for: cell)?.row, row == focusedIndex {
-                cell.appearance.animated = !(input?.reducesMotion ?? false)
-                if !cell.appearance.rawFocused {
-                    cell.appearance.focused = true
-                }
-            }
-        }
-        pendingAnimatedFocusCells.removeAllObjects()
-
-        let inFlightByRow = captureInFlightRowSnapshots()
-        var stationaryOldScreenYByRow: [Int: CGFloat] = [:]
+    private func revealTranslations(_ showsTranslation: Bool, animated: Bool, refocus: Bool) {
+        if isRunningTranslationSpring { freezeRows() }
+        var oldScreenYByRow: [Int: CGFloat] = [:]
         var oldHeightByRow: [Int: CGFloat] = [:]
         var oldTranslationOpacityByRow: [Int: Double] = [:]
         var wasContentHiddenByRow: [Int: Bool] = [:]
         let preToggleCells = subviews.compactMap { $0 as? NativeLyricCell }
         for cell in preToggleCells {
             guard let row = indexPath(for: cell)?.row, !isCollapsedInterludeRow(row) else { continue }
-            if inFlightByRow[row] == nil {
-                stationaryOldScreenYByRow[row] = modelTop(of: cell) + cell.transform.ty - contentOffset.y
-            }
+            oldScreenYByRow[row] = modelTop(of: cell) + cell.transform.ty - contentOffset.y
             oldHeightByRow[row] = cell.bounds.height
             wasContentHiddenByRow[row] = cell.isContentHidden
             if cell.appearance.rawShowsTranslation || cell.appearance.rawIsFadingOutTranslation {
@@ -750,19 +746,18 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 oldTranslationOpacityByRow[row] = 0
             }
         }
-        freezeRows()
         cancelTranslationOpacityMotion()
 
         let anchor = translationAnchorRow()
         let wasShowingTranslation = renderedShowsTranslation
 
-        let anchorOldScreenY = anchor.flatMap { row in
-            inFlightByRow[row]?.state(at: CACurrentMediaTime()).screenY ?? stationaryOldScreenYByRow[row]
-        } ?? anchor.map { rectForRow(at: IndexPath(row: $0, section: 0)).minY - contentOffset.y }
+        let anchorOldScreenY = anchor.map { row in
+            oldScreenYByRow[row] ?? rectForRow(at: IndexPath(row: row, section: 0)).minY - contentOffset.y
+        }
 
         let convergesAnchorToFocus = !browsing
             && anchor != nil
-            && (hadInFlightAlignment || !(input?.hasSeparateControls ?? false))
+            && (refocus || !(input?.hasSeparateControls ?? false))
 
         renderedShowsTranslation = showsTranslation
         holdsTranslationAnchor = !convergesAnchorToFocus && anchor != nil
@@ -792,11 +787,9 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             return
         }
 
-        var displacedEntries: [(cell: NativeLyricCell, row: Int)] = []
+        var displacedCells: [NativeLyricCell] = []
         let fadeCells = NSHashTable<NativeLyricCell>.weakObjects()
         var fadeStartOpacities: [ObjectIdentifier: Double] = [:]
-        var handoffTime: CFTimeInterval = 0
-        var velocityByRow: [Int: CGFloat] = [:]
         let allIndexPaths = renderedLines.indices.map { IndexPath(row: $0, section: 0) }
         positioning = true
         isReconfiguringTranslations = true
@@ -817,16 +810,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             )
             isReconfiguringTranslations = false
 
-            // Evaluate in-flight row trajectories AFTER layout finishes so any milliseconds spent
-            // dismissing the context menu or reconfiguring rows never snap rows backward on screen.
-            handoffTime = CACurrentMediaTime()
-            var oldScreenYByRow = stationaryOldScreenYByRow
-            for (row, snapshot) in inFlightByRow {
-                let state = snapshot.state(at: handoffTime)
-                oldScreenYByRow[row] = state.screenY
-                velocityByRow[row] = state.velocity
-            }
-
             let sortedVisible: [(row: Int, cell: NativeLyricCell)] = visibleRows
                 .compactMap { cell in
                     guard let row = indexPath(for: cell)?.row, !isCollapsedInterludeRow(row) else {
@@ -845,7 +828,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                let maxVisibleRow = sortedVisible.last?.row,
                maxVisibleRow > maxOldRow,
                let baseOldY = oldScreenYByRow[maxOldRow] {
-                let inheritedTailVy = velocityByRow[maxOldRow] ?? 0
                 var cursorY = baseOldY + (oldHeightByRow[maxOldRow]
                     ?? estimatedPreToggleRowHeight(
                         forRow: maxOldRow,
@@ -854,9 +836,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                     ))
                 for row in (maxOldRow + 1)...maxVisibleRow {
                     extrapolatedOldScreenY[row] = cursorY
-                    if abs(inheritedTailVy) > 1 {
-                        velocityByRow[row] = inheritedTailVy
-                    }
                     cursorY += estimatedPreToggleRowHeight(
                         forRow: row,
                         currentCell: displayedCell(forRow: row),
@@ -868,7 +847,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                let minVisibleRow = sortedVisible.first?.row,
                minVisibleRow < minOldRow,
                let baseOldY = oldScreenYByRow[minOldRow] {
-                let inheritedHeadVy = velocityByRow[minOldRow] ?? 0
                 var cursorY = baseOldY
                 for row in stride(from: minOldRow - 1, through: minVisibleRow, by: -1) {
                     cursorY -= estimatedPreToggleRowHeight(
@@ -877,9 +855,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                         wasShowingTranslation: wasShowingTranslation
                     )
                     extrapolatedOldScreenY[row] = cursorY
-                    if abs(inheritedHeadVy) > 1 {
-                        velocityByRow[row] = inheritedHeadVy
-                    }
                 }
             }
 
@@ -911,7 +886,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 let startTy = oldScreenY - newScreenY
                 if abs(startTy) >= 0.5 {
                     cell.transform = CGAffineTransform(translationX: 0, y: startTy)
-                    displacedEntries.append((cell, row))
+                    displacedCells.append(cell)
                 } else {
                     cell.transform = .identity
                 }
@@ -927,22 +902,13 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             stiffness: Double(spring.stiffness),
             damping: Double(spring.damping)
         )
-        var createdAnimator = false
-        isRunningTranslationSpring = !displacedEntries.isEmpty
-        if !displacedEntries.isEmpty {
-            pendingTransformsTimestamp = handoffTime
-        }
-        for (cell, row) in displacedEntries {
+        let startTime = CACurrentMediaTime()
+        isRunningTranslationSpring = !displacedCells.isEmpty
+        if isRunningTranslationSpring { pendingTransformsTimestamp = startTime }
+        let timing = UISpringTimingParameters(mass: spring.mass, stiffness: spring.stiffness,
+                                              damping: spring.damping, initialVelocity: .zero)
+        for cell in displacedCells {
             let cellKey = ObjectIdentifier(cell)
-            let startTy = cell.transform.ty
-            let vy = velocityByRow[row] ?? 0
-            let unitVy: CGFloat = abs(startTy) > 1 ? min(max(-vy / startTy, -24), 24) : 0
-            let timing = UISpringTimingParameters(
-                mass: CGFloat(spring.mass),
-                stiffness: CGFloat(spring.stiffness),
-                damping: CGFloat(spring.damping),
-                initialVelocity: CGVector(dx: 0, dy: unitVy)
-            )
             pendingStartTransforms[cellKey] = cell.transform
             let animator = UIViewPropertyAnimator(duration: 0.5, timingParameters: timing)
             let id = UUID()
@@ -950,12 +916,11 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 cell: cell,
                 animator: animator,
                 spring: analyticalSpring,
-                startTy: startTy,
-                initialVelocity: vy,
-                startTime: handoffTime,
+                startTy: cell.transform.ty,
+                initialVelocity: 0,
+                startTime: startTime,
                 delay: 0
             )
-            createdAnimator = true
             cell.isMoving = true
             animator.addAnimations { [weak cell] in
                 cell?.transform = .identity
@@ -971,12 +936,11 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 self?.settleFocusAfterAnimationIfNeeded()
             }
             animator.startAnimation()
-            applyLayerInitialVelocity(unitVy, to: cell.layer)
         }
         if !fadeStartOpacities.isEmpty {
             translationOpacityMotion = TranslationOpacityMotion(
                 showsTranslation: showsTranslation,
-                startTime: handoffTime,
+                startTime: startTime,
                 delay: showsTranslation ? 0.028 : 0,
                 duration: showsTranslation ? 0.22 : 0.15,
                 cells: fadeCells,
@@ -984,7 +948,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             )
             startDisplayLink()
         }
-        if createdAnimator {
+        if isRunningTranslationSpring {
             schedulePendingTransformClear()
             startDisplayLink()
         }

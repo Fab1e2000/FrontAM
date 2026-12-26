@@ -253,7 +253,10 @@ struct LyricsTranslationToggleTests {
         // Advance active line mid-spring to verify smooth handoff without crashing or orphaned state.
         pump(0.08)
         host.rootView = Harness(lyrics: lyrics, showsTranslation: true, activeID: 11)
-        pump(0.55)
+        pump(0.05)
+        #expect(!table.isRunningTranslationSpring)
+        #expect(table.translationOpacityMotion == nil)
+        pump(0.5)
 
         let settledRow11 = try #require(table.displayedCell(forRow: 11))
         #expect(settledRow11.appearance.focused == true)
@@ -273,7 +276,7 @@ struct LyricsTranslationToggleTests {
     }
 
     @Test("Toggling translation mid-line-change still drives the incoming active line to focusTop")
-    func midLineChangeTranslationToggleReachesFocusTop() throws {
+    func midLineChangeTranslationToggleReachesFocusTop() async throws {
         let lines = (0..<16).map { index in
             PlayerLyricLine(
                 id: index,
@@ -334,7 +337,7 @@ struct LyricsTranslationToggleTests {
             window.rootViewController = host
             window.makeKeyAndVisible()
             host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+            try await Task.sleep(for: .seconds(0.06))
             host.view.layoutIfNeeded()
 
             let table = try #require(findScrollView(in: host.view))
@@ -349,10 +352,12 @@ struct LyricsTranslationToggleTests {
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
             // Step ~120ms into the line-change spring so rows 6, 7, 8 are moving upward at high velocity.
-            RunLoop.main.run(until: Date().addingTimeInterval(0.120))
+            try await Task.sleep(for: .seconds(0.120))
 
-            let preToggleRow6Y = (table.displayedCell(forRow: 6)?.layer.presentation()?.frame.minY ?? 0) - table.contentOffset.y
-            let preToggleRow7Y = (table.displayedCell(forRow: 7)?.layer.presentation()?.frame.minY ?? 0) - table.contentOffset.y
+            let incoming = try #require(table.displayedCell(forRow: 7))
+            let destinationY = table.modelTop(of: incoming) - table.contentOffset.y
+            #expect(table.isRowTransitionAnimating)
+            #expect(!table.isRunningTranslationSpring)
 
             // Toggle translation OFF right in the middle of the line-change animation.
             host.rootView = Harness(
@@ -363,16 +368,15 @@ struct LyricsTranslationToggleTests {
             )
             host.view.setNeedsLayout()
             host.view.layoutIfNeeded()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.016))
-
-            let postTickRow6Y = (table.displayedCell(forRow: 6)?.layer.presentation()?.frame.minY ?? 0) - table.contentOffset.y
-            let postTickRow7Y = (table.displayedCell(forRow: 7)?.layer.presentation()?.frame.minY ?? 0) - table.contentOffset.y
-            #expect(abs(postTickRow6Y - preToggleRow6Y) <= 18)
-            #expect(abs(postTickRow7Y - preToggleRow7Y) <= 18)
-            #expect(postTickRow6Y <= preToggleRow6Y + 0.5)
+            let anchor = try #require(table.displayedCell(forRow: 7))
+            let offset = table.pendingStartTransforms[ObjectIdentifier(anchor)]?.ty ?? 0
+            #expect(abs(table.modelTop(of: anchor) + offset - table.contentOffset.y - destinationY) <= 1.5)
+            #expect(table.isRowFocused(forRow: 7) == true)
+            #expect(table.isRunningTranslationSpring)
+            #expect(table.animators.values.allSatisfy { $0.initialVelocity == 0 && $0.delay == 0 })
 
             // Let animations settle without advancing to line 8.
-            RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+            try await Task.sleep(for: .seconds(0.55))
             host.view.layoutIfNeeded()
 
             let row7Cell = try #require(table.displayedCell(forRow: 7))
@@ -422,10 +426,9 @@ struct LyricsTranslationToggleTests {
             )
             liveWindow.rootViewController = liveHost
             liveWindow.makeKeyAndVisible()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+            try await Task.sleep(for: .seconds(0.08))
             let liveTable = try #require(findScrollView(in: liveHost.view))
 
-            var logLines: [String] = []
             func sampleLiveY(_ row: Int) -> CGFloat {
                 guard let cell = liveTable.displayedCell(forRow: row) else { return -999 }
                 let minY = (cell.isMoving ? cell.layer.presentation()?.frame.minY : nil) ?? cell.frame.minY
@@ -437,7 +440,7 @@ struct LyricsTranslationToggleTests {
             var r6Trajectory: [CGFloat] = []
             var r7Trajectory: [CGFloat] = []
             for _ in 0..<13 {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.0085))
+                try await Task.sleep(for: .seconds(0.0085))
                 r6Trajectory.append(sampleLiveY(6))
                 r7Trajectory.append(sampleLiveY(7))
             }
@@ -445,7 +448,7 @@ struct LyricsTranslationToggleTests {
             // Toggle translation ON mid-flight via @Observable (natural RunLoop cycle, no manual layoutIfNeeded!)
             live.showsTranslation = true
             for _ in 0..<16 {
-                RunLoop.main.run(until: Date().addingTimeInterval(0.0085))
+                try await Task.sleep(for: .seconds(0.0085))
                 r6Trajectory.append(sampleLiveY(6))
                 r7Trajectory.append(sampleLiveY(7))
             }
@@ -463,7 +466,7 @@ struct LyricsTranslationToggleTests {
                 )
             }
 
-            RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+            try await Task.sleep(for: .seconds(0.55))
             liveHost.view.layoutIfNeeded()
             let settledRow8 = try #require(liveTable.displayedCell(forRow: 8))
             let expectedRow8Y = liveTable.focusTop(
@@ -472,6 +475,34 @@ struct LyricsTranslationToggleTests {
             ) + NativeLyricsScrollView.viewportOverscan
             let actualRow8Y = liveTable.modelTop(of: settledRow8) + settledRow8.transform.ty - liveTable.contentOffset.y
             #expect(abs(actualRow8Y - expectedRow8Y) <= 1.5)
+
+            live.activeID = 9
+            live.showsTranslation = false
+            try await Task.sleep(for: .seconds(0.07))
+            #expect(liveTable.isRowFocused(forRow: 9) == true)
+            #expect(liveTable.isRunningTranslationSpring)
+            #expect(liveTable.animators.values.allSatisfy { $0.delay == 0 && $0.initialVelocity == 0 })
+
+            live.showsTranslation = true
+            try await Task.sleep(for: .seconds(0.6))
+            let restored = try #require(liveTable.displayedCell(forRow: 9))
+            #expect(restored.appearance.rawShowsTranslation)
+            #expect(restored.appearance.translationOpacityMultiplier == 1)
+            #expect(!restored.appearance.isFadingOutTranslation)
+            for _ in 0..<50 where liveTable.isRowTransitionAnimating {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            #expect(!liveTable.isRowTransitionAnimating)
+            #expect(restored.transform == .identity)
+
+            liveTable.scrollViewWillBeginDragging(liveTable)
+            liveTable.contentOffset.y += 50
+            let browsingY = try #require(liveTable.presentationViewportTop(forRow: 9))
+            live.showsTranslation = false
+            try await Task.sleep(for: .seconds(0.6))
+            let afterToggleY = try #require(liveTable.presentationViewportTop(forRow: 9))
+            #expect(liveTable.browsing)
+            #expect(abs(afterToggleY - browsingY) <= 1.5)
 
             liveWindow.isHidden = true
             window.isHidden = true
