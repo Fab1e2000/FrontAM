@@ -31,6 +31,7 @@ struct NowPlayingQueuePage: View {
             history: visualsActive ? player.playbackHistory : [],
             trackTransitionKey: player.currentTrackTransitionKey,
             subtitle: player.automaticContinuationDescription,
+            autoplayStartID: visualsActive ? player.automaticContinuationStartID : nil,
             songHeader: header,
             showsSongHeader: showsSongHeader,
             usesCompactPadHeader: usesCompactPadHeader,
@@ -124,7 +125,7 @@ struct NowPlayingQueueModeControls: View {
                 systemImage: "infinity",
                 isSelected: player.isAutomaticContinuationEnabled && player.canAutomaticallyContinue,
                 isEnabled: player.canAutomaticallyContinue,
-                accessibilityLabel: player.isAutomaticContinuationEnabled ? "关闭心动模式" : "心动模式",
+                accessibilityLabel: player.isAutomaticContinuationEnabled ? "关闭自动连播" : "自动连播",
                 action: player.toggleAutomaticContinuation
             )
 
@@ -218,7 +219,7 @@ struct NowPlayingPadQueueModeControls: View {
                 systemImage: "infinity",
                 isSelected: player.isAutomaticContinuationEnabled && player.canAutomaticallyContinue,
                 isEnabled: player.canAutomaticallyContinue,
-                accessibilityLabel: player.isAutomaticContinuationEnabled ? "关闭心动模式" : "心动模式",
+                accessibilityLabel: player.isAutomaticContinuationEnabled ? "关闭自动连播" : "自动连播",
                 action: player.toggleAutomaticContinuation
             )
 

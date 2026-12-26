@@ -505,6 +505,8 @@ struct LyricsTranslationToggleTests {
             var canAutomaticallyContinue: Bool { false }
             var isAutomaticContinuationEnabled: Bool { false }
             var automaticContinuationDescription: String { "" }
+            var automaticContinuationStartID: UUID? { nil }
+            var autoplaySubtitle: String { "将继续播放类似音乐" }
             var previousInOrder: PlayerAdjacentTrack? { nil }
             var nextInOrder: PlayerAdjacentTrack? { nil }
             var upcoming: [PlayerAdjacentTrack] { [] }

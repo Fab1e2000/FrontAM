@@ -158,6 +158,8 @@ final class HandoffTimingTests: XCTestCase {
     var canAutomaticallyContinue = false
     var isAutomaticContinuationEnabled = false
     var automaticContinuationDescription = ""
+    var automaticContinuationStartID: UUID? { nil }
+    var autoplaySubtitle = "将继续播放类似音乐"
     var previousInOrder: PlayerAdjacentTrack? { nil }
     var nextInOrder: PlayerAdjacentTrack? { nil }
     var upcoming: [PlayerAdjacentTrack] { [] }

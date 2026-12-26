@@ -279,6 +279,9 @@ public struct PlayerVisualHandoff: Equatable, Sendable {
     var canAutomaticallyContinue: Bool { get }
     var isAutomaticContinuationEnabled: Bool { get }
     var automaticContinuationDescription: String { get }
+    /// First visible entry in the trailing autoplay group, if any.
+    var automaticContinuationStartID: UUID? { get }
+    var autoplaySubtitle: String { get }
     var previousInOrder: PlayerAdjacentTrack? { get }
     var nextInOrder: PlayerAdjacentTrack? { get }
     var upcoming: [PlayerAdjacentTrack] { get }
@@ -400,6 +403,8 @@ public extension PlayerPlaybackSource {
     public var canPlayPrevious: Bool { source.canPlayPrevious }
     public var canAutomaticallyContinue: Bool { source.canAutomaticallyContinue }
     public var isAutomaticContinuationEnabled: Bool { source.isAutomaticContinuationEnabled }
+    public var autoplaySubtitle: String { source.autoplaySubtitle }
+    public var automaticContinuationStartID: UUID? { source.automaticContinuationStartID }
     public var automaticContinuationDescription: String { source.automaticContinuationDescription }
     public var previousInOrder: PlayerAdjacentTrack? { source.previousInOrder }
     public var nextInOrder: PlayerAdjacentTrack? { source.nextInOrder }

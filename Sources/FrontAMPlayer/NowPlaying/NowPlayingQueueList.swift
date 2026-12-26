@@ -23,7 +23,19 @@ struct NowPlayingQueueList: UIViewRepresentable {
     var history: [PlayerHistoryEntry] = []
     var trackTransitionKey: String = ""
     var subtitle: String = "接下来播放的歌曲"
+    var autoplayStartID: UUID?
     var songHeader: NowPlayingQueueSongHeader
+
+    private var autoplayOnly: Bool { autoplayStartID != nil && autoplayStartID == entries.first?.id }
+
+    private var queueItems: [Coordinator.Item] {
+        guard !entries.isEmpty else { return [.empty] }
+        var items = entries.map { Coordinator.Item.track($0.id) }
+        if let autoplayStartID, let index = items.firstIndex(of: .track(autoplayStartID)), index > 0 {
+            items.insert(.autoplayHeading, at: index)
+        }
+        return items
+    }
     var showsSongHeader = true
     var usesCompactPadHeader = false
     var onImportLyrics: (() -> Void)? = nil
@@ -208,6 +220,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
 
     @objc(FrontAMEdgeFadedListCell)
     final class EdgeFadedListCell: UICollectionViewListCell {
+        var isAutoplayHeading = false
         weak var edgeFadeCollectionView: EdgeFadedCollectionView?
         var contentRevision: UInt64?
         var isAnimatingTrackTransition = false
@@ -309,6 +322,20 @@ struct NowPlayingQueueList: UIViewRepresentable {
             }
         }
 
+        let headingPosition = HeadingPosition()
+
+        // Measure the actual self-sizing divider. Only the title moves, never the mode controls.
+        private func updateHeadingPosition(_ header: UICollectionViewListCell) {
+            guard let source = dataSource as? UICollectionViewDiffableDataSource<Coordinator.Section, Coordinator.Item>,
+                  let path = source.indexPath(for: .autoplayHeading),
+                  let frame = layoutAttributesForItem(at: path)?.frame else {
+                headingPosition.update(shift: 0, height: 0)
+                return
+            }
+            let overlap = convert(header.bounds, from: header).maxY - frame.minY
+            headingPosition.update(shift: min(frame.height, max(0, overlap)), height: frame.height)
+        }
+
         var queueHeader: UICollectionViewListCell? { header(in: .queue) }
         var historyHeader: UICollectionViewListCell? { header(in: .history) }
         var historyHeight: CGFloat = 0
@@ -361,6 +388,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 applyEdgeMask(to: cell, metrics: metrics)
             }
             if let queueHeader {
+                updateHeadingPosition(queueHeader)
                 applyEdgeMask(to: queueHeader, metrics: edgeFadeMetrics(top: bounds.minY, topFadeHeight: 0))
             }
         }
@@ -389,6 +417,10 @@ struct NowPlayingQueueList: UIViewRepresentable {
             case .header:
                 return viewportMetrics
             case .queue:
+                // The pinned and scrolling halves meet here. A row fade would cut through the title.
+                if (cell as? EdgeFadedListCell)?.isAutoplayHeading == true {
+                    return edgeFadeMetrics(top: queueMetrics.fadeTop, topFadeHeight: 0)
+                }
                 return queueMetrics
             case nil:
                 let y = convert(cell.bounds, from: cell).minY
@@ -647,12 +679,67 @@ struct NowPlayingQueueList: UIViewRepresentable {
         }
     }
 
+    @Observable final class HeadingPosition {
+        var shift: CGFloat = 0
+        var height: CGFloat = 0
+
+        func update(shift: CGFloat, height: CGFloat) {
+            if self.shift != shift { self.shift = shift }
+            if self.height != height { self.height = height }
+        }
+    }
+
+    private struct QueueHeading: View {
+        let player: PlayerState
+        let autoplay: Bool
+        let subtitle: String
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 4) {
+                    if autoplay { Image(systemName: "infinity") }
+                    Text(autoplay ? "自动连播" : "继续播放")
+                }
+                .font(.headline.bold())
+                .nowPlayingPrimary()
+                .accessibilityAddTraits(.isHeader)
+                NowPlayingVibrantLabel(text: autoplay ? player.autoplaySubtitle : subtitle, fontSize: 13)
+            }
+        }
+    }
+
+    private struct PinnedHeading: View {
+        let player: PlayerState
+        let position: HeadingPosition
+        let subtitle: String
+        let autoplayOnly: Bool
+
+        var body: some View {
+            let shift = autoplayOnly ? 0 : position.shift
+            QueueHeading(player: player, autoplay: autoplayOnly, subtitle: subtitle)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .offset(y: -shift)
+                .accessibilityHidden(shift > 0 && shift >= position.height)
+                .overlay(alignment: .topLeading) {
+                    if shift > 0 {
+                        QueueHeading(player: player, autoplay: true, subtitle: "")
+                            .offset(y: position.height - shift)
+                            .accessibilityHidden(shift < position.height)
+                    }
+                }
+                .clipped()
+                .transaction { $0.animation = nil }
+        }
+    }
+
     @MainActor
     final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDataSourcePrefetching {
         nonisolated enum Section: Hashable, Sendable { case history, header, queue }
         nonisolated enum Item: Hashable, Sendable {
             case songHeader
             case empty
+            case autoplayHeading
             case track(PlayerQueueEntry.ID)
             case history(PlayerHistoryEntry.ID)
         }
@@ -736,7 +823,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
             ) { collectionView, indexPath, item in
                 let registration = switch item {
                 case .songHeader: songHeaderRegistration
-                case .empty: emptyRegistration
+                case .empty, .autoplayHeading: emptyRegistration
                 case .track: trackRegistration
                 case .history: historyRegistration
                 }
@@ -796,7 +883,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
             let sameSong = previousList?.songHeader.song.id == list.songHeader.song.id
             let returnsToQueue = pendingReturnToQueueFromHistory
             pendingReturnToQueueFromHistory = false
-            let entriesChanged = !hasApplied || previousList?.version != list.version
+            let entriesChanged = !hasApplied || previousList?.version != list.version || previousList?.autoplayStartID != list.autoplayStartID
             let historyChanged = previousHistory != history
             let historyOrderChanged = hasApplied
                 ? historyChanged && previousHistory.map(\.id) != history.map(\.id)
@@ -833,7 +920,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 }
             }
             var refreshed = false
-            if (previousList?.subtitle != list.subtitle || previousList?.usesCompactPadHeader != list.usesCompactPadHeader || insetChanged || previousList?.player !== list.player),
+            if (previousList?.autoplayOnly != list.autoplayOnly || previousList?.subtitle != list.subtitle || previousList?.usesCompactPadHeader != list.usesCompactPadHeader || insetChanged || previousList?.player !== list.player),
                let header = collectionView?.queueHeader {
                 configureHeader(header)
                 refreshed = true
@@ -906,7 +993,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
             }
             if entriesChanged || historyOrderChanged || headerHeightChanged {
                 requestedItemIdentifiers = history.map { .history($0.id) } + (list.headerHeight > 0 ? [.songHeader] : [])
-                    + (list.entries.isEmpty ? [.empty] : list.entries.map { .track($0.id) })
+                    + list.queueItems
                 nativeOrderMatches = currentItemIdentifiers == requestedItemIdentifiers
             }
             if headerChanged || insetChanged || dependenciesChanged || servicesChanged { changedItems.insert(.songHeader) }
@@ -951,7 +1038,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     snapshot.appendItems([.songHeader], toSection: .header)
                 }
                 snapshot.appendSections([.queue])
-                snapshot.appendItems(list.entries.isEmpty ? [.empty] : list.entries.map { .track($0.id) }, toSection: .queue)
+                snapshot.appendItems(list.queueItems, toSection: .queue)
                 // Rotation adds or removes the song header. Surviving cells also need the new row margins.
                 if hasApplied && insetChanged {
                     changedItems = Set(currentItemIdentifiers)
@@ -1045,7 +1132,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                               let cell = collectionView.cellForItem(at: indexPath) as? UICollectionViewListCell else { continue }
                         let needsRefresh: Bool
                         switch item {
-                        case .track, .history:
+                        case .track, .history, .autoplayHeading:
                             needsRefresh = dependenciesChanged || insetChanged
                         case .songHeader:
                             needsRefresh = becameActive
@@ -1135,7 +1222,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
             switch item {
             case .track(let id): entriesByID[id]?.song
             case .history(let id): historyByID[id]?.song
-            case .songHeader, .empty: nil
+            case .songHeader, .empty, .autoplayHeading: nil
             }
         }
 
@@ -1157,40 +1244,27 @@ struct NowPlayingQueueList: UIViewRepresentable {
         private func configureHeader(_ header: UICollectionViewListCell) {
             guard let latest else { return }
             header.backgroundConfiguration = .clear()
+            guard let position = collectionView?.headingPosition else { return }
+            let heading = PinnedHeading(player: latest.player, position: position, subtitle: latest.subtitle, autoplayOnly: latest.autoplayOnly)
             if latest.usesCompactPadHeader {
                 header.contentConfiguration = UIHostingConfiguration {
                     HStack(alignment: .center, spacing: 12) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("继续播放")
-                                .font(.headline.bold())
-                                .nowPlayingPrimary()
-                                .accessibilityAddTraits(.isHeader)
-                            if !latest.subtitle.isEmpty {
-                                NowPlayingVibrantLabel(text: latest.subtitle, fontSize: 13)
-                            }
-                        }
+                        heading
                         Spacer(minLength: 12)
-                        NowPlayingPadQueueModeControls()
+                        NowPlayingPadQueueModeControls().padding(.bottom, 12)
                     }
                     .environment(latest.player)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .margins(.horizontal, latest.horizontalInset)
                 .margins(.top, 0)
-                .margins(.bottom, 10)
+                .margins(.bottom, 0)
                 .minSize(height: 0)
             } else {
                 header.contentConfiguration = UIHostingConfiguration {
                     let modes = NowPlayingQueueModeControls()
                         .padding(.vertical, 3)
                         .frame(height: NowPlayingQueueList.modeControlsHeight)
-                    let heading = VStack(alignment: .leading, spacing: 0) {
-                        Text("继续播放")
-                            .font(.headline.bold())
-                            .nowPlayingPrimary()
-                            .accessibilityAddTraits(.isHeader)
-                        NowPlayingVibrantLabel(text: latest.subtitle, fontSize: 13)
-                    }
                     VStack(alignment: .leading, spacing: 8) {
                         modes
                         heading
@@ -1200,7 +1274,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 }
                 .margins(.horizontal, latest.horizontalInset)
                 .margins(.top, 0)
-                .margins(.bottom, 12)
+                .margins(.bottom, 0)
                 .minSize(height: 0)
             }
         }
@@ -1276,6 +1350,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
             cell.directionalLayoutMargins = NSDirectionalEdgeInsets(
                 top: 0, leading: 0, bottom: 0, trailing: inset + 1.5
             )
+            (cell as? EdgeFadedListCell)?.isAutoplayHeading = item == .autoplayHeading
             cell.configurationUpdateHandler = nil
             if case .track = item {
                 cell.automaticallyUpdatesBackgroundConfiguration = false
@@ -1315,6 +1390,15 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 }
                 .margins(.horizontal, inset)
                 .margins(.vertical, 0)
+                .minSize(height: 0)
+
+            case .autoplayHeading:
+                cell.contentConfiguration = UIHostingConfiguration {
+                    QueueHeading(player: latest.player, autoplay: true, subtitle: "")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .margins(.horizontal, inset)
+                .margins(.vertical, 12)
                 .minSize(height: 0)
 
             case .empty:
@@ -1564,6 +1648,12 @@ struct NowPlayingQueueList: UIViewRepresentable {
         private func clampedMoveTarget(from original: IndexPath, to proposed: IndexPath) -> IndexPath {
             guard proposed.section == original.section else {
                 return IndexPath(item: proposed.section < original.section ? 0 : max(original.item, 0), section: original.section)
+            }
+            if let divider = dataSource?.indexPath(for: .autoplayHeading), divider.section == original.section {
+                let item = original.item < divider.item
+                    ? min(proposed.item, divider.item - 1)
+                    : max(proposed.item, divider.item + 1)
+                return IndexPath(item: item, section: original.section)
             }
             return proposed
         }

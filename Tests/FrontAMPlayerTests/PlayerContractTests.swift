@@ -227,6 +227,8 @@ private struct TestTransition: ViewModifier {
     var canAutomaticallyContinue = false
     var isAutomaticContinuationEnabled = false
     var automaticContinuationDescription = "Queue"
+    var automaticContinuationStartID: UUID?
+    var autoplaySubtitle = "将继续播放类似音乐"
     var previousInOrder: PlayerAdjacentTrack?
     var nextInOrder: PlayerAdjacentTrack?
     var upcoming: [PlayerAdjacentTrack] = []
