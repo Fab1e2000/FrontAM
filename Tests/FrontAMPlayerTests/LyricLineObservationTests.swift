@@ -61,6 +61,52 @@ import XCTest
         XCTAssertEqual(clockReads(for: nil, active: true), 0, "Lyrics still loading")
     }
 
+    func testLateLyricsUseCurrentProgressAndKeepTrackingDuringFade() throws {
+        struct Page: View {
+            @Namespace var namespace
+            let track: PlayerTrack
+            let lyrics: PlayerLyrics?
+            var body: some View {
+                NowPlayingLyricsPage(song: track, lyrics: lyrics, errorMessage: nil,
+                                     artworkNamespace: namespace, showsSongHeader: false)
+            }
+        }
+        let source = TestPlaybackSource()
+        let player = PlayerState(source: source)
+        let track = try XCTUnwrap(source.currentTrack)
+        let controller = UIHostingController(rootView: Page(track: track, lyrics: nil).environment(player))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        window.layoutIfNeeded()
+
+        func viewport(in view: UIView) -> NativeLyricsViewportView? {
+            if let viewport = view as? NativeLyricsViewportView { return viewport }
+            for child in view.subviews {
+                if let found = viewport(in: child) { return found }
+            }
+            return nil
+        }
+        XCTAssertNil(viewport(in: controller.view))
+        source.progress = 12
+        let lyrics = PlayerLyrics(lines: [
+            .init(id: 1, time: 0, text: "First"),
+            .init(id: 2, time: 10, text: "Second"),
+            .init(id: 3, time: 12.2, text: "Third")
+        ])
+        controller.rootView = Page(track: track, lyrics: lyrics).environment(player)
+        controller.view.layoutIfNeeded()
+        let scroll = try XCTUnwrap(viewport(in: controller.view)).lyricsView
+        XCTAssertEqual(scroll.input?.activeID, 2)
+        XCTAssertEqual(scroll.focusedIndex, 1)
+
+        source.progress = 12.25
+        controller.view.layoutIfNeeded()
+        XCTAssertEqual(scroll.input?.activeID, 3)
+        XCTAssertEqual(scroll.focusedIndex, 2)
+    }
+
     func testResolveLineImmediatelyReflectsBackgroundPlaybackProgress() {
         let lyrics = PlayerLyrics(lines: [
             .init(id: 1, time: 0, text: "Line 1"),

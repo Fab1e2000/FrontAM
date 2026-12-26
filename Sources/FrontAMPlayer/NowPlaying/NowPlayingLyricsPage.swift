@@ -125,21 +125,10 @@ struct NowPlayingLyricsPage: View {
         )
     }
 
-    private var contentReady: Bool { lyrics != nil || errorMessage != nil || showsLoadingFeedback }
-
-    @ViewBuilder
     private var lyricsStyleContent: some View {
-        Group {
-            if lyrics == nil, let errorMessage {
-                ContentUnavailableView {
-                    Label(playerText("歌词读取失败"), systemImage: "exclamationmark.bubble")
-                } description: {
-                    Text(errorMessage)
-                } actions: {
-                    if let onRetry { Button(playerText("重试"), action: onRetry) }
-                }
-                .padding(.top, sharedSongHeaderInset)
-            } else if let lyrics {
+        // Keep the opacity animation separate from the live playback clock and row layout.
+        ZStack {
+            if let lyrics {
                 if lyrics.isTimed {
                     let _ = lastActiveLineID
                     let liveAnchor = isActive ? player.presentedProgressTimeline : .zero
@@ -170,27 +159,32 @@ struct NowPlayingLyricsPage: View {
                 } else {
                     plainLyricsContent(lyrics.plainText)
                 }
-            } else {
-                Group {
-                    if showsLoadingFeedback {
-                        ProgressView("正在载入歌词")
-                            .font(.body)
-                            .tint(.white)
-                            .foregroundStyle(.white)
-                            .padding(.top, 24)
-                            .accessibilityIdentifier("player.lyrics.loading")
-                    } else {
-                        Color.clear.accessibilityHidden(true)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.top, sharedSongHeaderInset)
             }
         }
-        .opacity(contentReady ? 1 : 0)
-        .allowsHitTesting(contentReady)
-        .accessibilityHidden(!contentReady)
-        .transaction(value: contentReady) { $0.animation = nil; $0.disablesAnimations = true }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .animation(lyrics != nil && !accessibilityReduceMotion ? .easeIn(duration: 0.3) : nil) { content in
+            content.opacity(lyrics == nil ? 0 : 1)
+        }
+        .overlay {
+            if lyrics == nil, let errorMessage {
+                ContentUnavailableView {
+                    Label(playerText("歌词读取失败"), systemImage: "exclamationmark.bubble")
+                } description: {
+                    Text(errorMessage)
+                } actions: {
+                    if let onRetry { Button(playerText("重试"), action: onRetry) }
+                }
+                .padding(.top, sharedSongHeaderInset)
+            } else if lyrics == nil, showsLoadingFeedback {
+                ProgressView()
+                    .tint(.white)
+                    .accessibilityLabel("正在载入歌词")
+                    .accessibilityIdentifier("player.lyrics.loading")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .padding(.top, sharedSongHeaderInset)
+                    .padding(.bottom, isInterfaceHidden ? 0 : appleMusicBottomOverlayHeight)
+            }
+        }
         .overlay {
             // Controls stay hidden while the next track loads, so the placeholder still has to reveal them.
             if isInterfaceHidden, lyrics == nil, errorMessage == nil {
