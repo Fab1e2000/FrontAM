@@ -28,7 +28,9 @@ struct NowPlayingPagePresentation: ViewModifier {
         let spatialAnimation: Animation? = if !animates {
             nil
         } else if !usesVerticalSlide {
-            .smooth(duration: 0.28)
+            isVisible
+                ? (direct ? .smooth(duration: 0.28) : .smooth(duration: 0.30).delay(0.05))
+                : .smooth(duration: 0.24)
         } else if direct {
             isVisible
                 ? .interpolatingSpring(mass: 1, stiffness: 447, damping: 42.13).delay(0.069)
@@ -41,7 +43,9 @@ struct NowPlayingPagePresentation: ViewModifier {
         let opacityAnimation: Animation? = if !animates {
             nil
         } else if !usesVerticalSlide {
-            isVisible ? .easeInOut(duration: 0.22) : .easeInOut(duration: 0.16)
+            isVisible
+                ? (direct ? .easeInOut(duration: 0.20) : .easeInOut(duration: 0.24).delay(0.05))
+                : .easeInOut(duration: 0.16)
         } else if isVisible {
             direct ? .easeInOut(duration: 0.205).delay(0.055)
                 : (page == .queue ? .easeInOut(duration: 0.301).delay(0.105)

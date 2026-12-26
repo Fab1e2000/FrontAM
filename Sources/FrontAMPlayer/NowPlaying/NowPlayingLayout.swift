@@ -294,6 +294,21 @@ struct NowPlayingPadStage {
         playerColumnWidth(isSplit: true) + columnSpacing + sidePanelWidth()
     }
 
+    var splitContentMinX: CGFloat {
+        max(horizontalMargin, (size.width - splitTotalWidth) / 2)
+    }
+
+    func playerColumnMinX(isSplit: Bool) -> CGFloat {
+        if allowsSplit && isSplit {
+            return splitContentMinX
+        }
+        return (size.width - playerColumnWidth(isSplit: false)) / 2
+    }
+
+    var splitSidePanelMinX: CGFloat {
+        splitContentMinX + playerColumnWidth(isSplit: true) + columnSpacing
+    }
+
     func immersiveLeftBleedWidth(leadingSafeArea: CGFloat) -> CGFloat {
         max(0, leadingSafeArea) + horizontalMargin + playerColumnWidth(isSplit: true) + columnSpacing * 0.85
     }

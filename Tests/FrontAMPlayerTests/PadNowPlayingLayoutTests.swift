@@ -92,4 +92,33 @@ struct PadNowPlayingLayoutTests {
             #expect(stage.controlsScale >= 1.35)
         }
     }
+
+    @Test("Closing split panel anchors right panel coordinate while player column glides back to center")
+    func landscapeSplitAnchorsSidePanelCoordinate() {
+        for size in [
+            CGSize(width: 860, height: 580),
+            CGSize(width: 1194, height: 834),
+            CGSize(width: 1366, height: 1024),
+            CGSize(width: 1920, height: 1200)
+        ] {
+            let stage = NowPlayingPadStage(size: size)
+            #expect(stage != nil)
+            guard let stage else { continue }
+            #expect(stage.allowsSplit)
+
+            let centeredMinX = stage.playerColumnMinX(isSplit: false)
+            let centeredWidth = stage.playerColumnWidth(isSplit: false)
+            #expect(abs((centeredMinX + centeredWidth / 2) - size.width / 2) < 0.001)
+
+            let splitPlayerMinX = stage.playerColumnMinX(isSplit: true)
+            let splitPlayerWidth = stage.playerColumnWidth(isSplit: true)
+            let sideMinX = stage.splitSidePanelMinX
+            let sideWidth = stage.sidePanelWidth()
+
+            #expect(splitPlayerMinX >= stage.horizontalMargin - 0.001)
+            #expect(splitPlayerMinX < centeredMinX)
+            #expect(abs(sideMinX - (splitPlayerMinX + splitPlayerWidth + stage.columnSpacing)) < 0.001)
+            #expect(sideMinX + sideWidth <= size.width - stage.horizontalMargin + 0.001)
+        }
+    }
 }

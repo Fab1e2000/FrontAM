@@ -352,7 +352,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             let columnWidth = padStage.playerColumnWidth(isSplit: isSplit)
             let progressTop = measuredTop ?? (viewportSize.height * 0.68)
             if isSplit {
-                let contentStart = max(padStage.horizontalMargin, (viewportSize.width - padStage.splitTotalWidth) / 2)
+                let contentStart = padStage.playerColumnMinX(isSplit: true)
                 let controlsMaxX = contentStart + columnWidth
                 return NowPlayingTrackSwipeHitPolicy(
                     page: page,
@@ -360,11 +360,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         controlsMinX: contentStart,
                         controlsMaxX: controlsMaxX,
                         progressTopY: progressTop,
-                        sidePanelMinX: controlsMaxX + padStage.columnSpacing
+                        sidePanelMinX: padStage.splitSidePanelMinX
                     )
                 )
             }
-            let minX = (viewportSize.width - columnWidth) / 2
+            let minX = padStage.playerColumnMinX(isSplit: false)
             let padHeaderFrame: CGRect? = page != .artwork
                 ? CGRect(x: minX + 70, y: 56 - titleSize.height / 2, width: titleSize.width, height: titleSize.height)
                 : nil
@@ -482,8 +482,10 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let artworkSide = stage.artworkSide(isSplit: isSplit)
         let sideWidth = stage.sidePanelWidth()
         let columnLayout = ReferenceNowPlayingLayout(columnWidth: columnWidth, height: stage.size.height)
-        let splitAnimation = animatesPageChanges
-            ? NowPlayingPageTransition.motion.artworkCollapse.animation
+        let splitAnimation: Animation? = animatesPageChanges
+            ? (isSplit
+                ? NowPlayingPageTransition.motion.artworkCollapse.animation
+                : NowPlayingPageTransition.animation)
             : nil
         let externalOutputExtraPadding: CGFloat = stage.allowsSplit && showsPadAudioOutputName
             ? (ReferenceAirPlayButton.outputLabelHeight * scale).rounded()
@@ -673,7 +675,27 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .environment(\.nowPlayingLayout, columnLayout)
             } else {
-                HStack(alignment: .center, spacing: isSplit ? stage.columnSpacing : 0) {
+                let sidePanelLayout = ReferenceNowPlayingLayout(columnWidth: sideWidth, height: stage.size.height)
+                ZStack(alignment: .leading) {
+                    ZStack {
+                        residentQueuePage(for: song, wide: true, collapseDistance: 0,
+                                          usesCompactPadHeader: true, usesVerticalSlide: false)
+                            .padding(.top, usesImmersiveArtwork ? 36 : 48)
+                            .padding(.bottom, 12)
+                        residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: 24,
+                                                     usesVerticalSlide: false,
+                                                     lyricsFontScale: stage.lyricsFontScale,
+                                                     allowsAutoHidingControls: false)
+                            .padding(.top, usesImmersiveArtwork ? 36 : 48)
+                            .padding(.bottom, 12)
+                    }
+                    .frame(width: sideWidth)
+                    .frame(maxHeight: .infinity)
+                    .offset(x: stage.splitSidePanelMinX)
+                    .allowsHitTesting(isSplit)
+                    .accessibilityHidden(!isSplit)
+                    .environment(\.nowPlayingLayout, sidePanelLayout)
+
                     VStack(spacing: 0) {
                         if usesImmersiveArtwork {
                             Spacer(minLength: 0)
@@ -724,31 +746,10 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     .frame(width: columnWidth)
                     .frame(maxHeight: usesImmersiveArtwork ? .infinity : nil)
                     .environment(\.nowPlayingLayout, columnLayout)
-
-                    if isSplit {
-                        ZStack {
-                            residentQueuePage(for: song, wide: true, collapseDistance: 0,
-                                              usesCompactPadHeader: true, usesVerticalSlide: false)
-                                .padding(.top, usesImmersiveArtwork ? 36 : 48)
-                                .padding(.bottom, 12)
-                            residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: 24,
-                                                         usesVerticalSlide: false,
-                                                         lyricsFontScale: stage.lyricsFontScale,
-                                                         allowsAutoHidingControls: false)
-                                .padding(.top, usesImmersiveArtwork ? 36 : 48)
-                                .padding(.bottom, 12)
-                        }
-                        .frame(width: sideWidth)
-                        .frame(maxHeight: .infinity)
-                        .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .offset(x: 28)),
-                            removal: .opacity.combined(with: .offset(x: 18))
-                        ))
-                    }
+                    .offset(x: stage.playerColumnMinX(isSplit: isSplit))
+                    .animation(splitAnimation, value: isSplit)
                 }
-                .padding(.horizontal, isSplit ? stage.horizontalMargin : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .animation(splitAnimation, value: isSplit)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             }
 
             NowPlayingPadBottomBar(
@@ -838,7 +839,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let offsetY: CGFloat = -safeTop
         let trailingFade: Double = (stage.allowsSplit && isSplit) ? 0.30 : 0
         let backdropOpacity: Double = isPortraitSubpage ? 0 : 1
-        let splitMorphAnimation = animatesPageChanges ? NowPlayingPageTransition.motion.artworkCollapse.animation : nil
+        let splitMorphAnimation: Animation? = animatesPageChanges
+            ? (isSplit
+                ? NowPlayingPageTransition.motion.artworkCollapse.animation
+                : NowPlayingPageTransition.animation)
+            : nil
         let portraitSpatialAnimation: Animation? = animatesPageChanges
             ? (isPortraitSubpage ? NowPlayingPageTransition.motion.artworkCollapse.animation : NowPlayingPageTransition.animation)
             : nil
