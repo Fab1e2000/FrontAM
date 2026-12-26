@@ -1,16 +1,15 @@
+import CoreGraphics
 import Foundation
-import Observation
 
-@Observable
 final class LyricsRowGeometry {
     nonisolated struct Measurement: Equatable, Sendable {
         let height: CGFloat
         let top: CGFloat
     }
 
-    @ObservationIgnored private var heights: [Int: CGFloat] = [:]
-    @ObservationIgnored private var tops: [Int: CGFloat] = [:]
-    @ObservationIgnored private var focusedID: Int?
+    private var heights: [Int: CGFloat] = [:]
+    private var tops: [Int: CGFloat] = [:]
+    private var focusedID: Int?
     private(set) var focusedHeight: CGFloat?
 
     func height(for id: Int?) -> CGFloat? {

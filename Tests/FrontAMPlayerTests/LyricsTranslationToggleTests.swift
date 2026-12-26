@@ -4,21 +4,14 @@ import Testing
 import UIKit
 @testable import FrontAMPlayer
 
+@Observable @MainActor
+private final class LiveToggleState {
+    var showsTranslation = false
+    var activeID: Int? = 7
+}
+
 @MainActor
 struct LyricsTranslationToggleTests {
-    @Test("Translation preference defaults to enabled and persists updates")
-    func preferenceDefaultsToOnAndPersists() throws {
-        let suiteName = "frontam.tests.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
-
-        #expect(LyricsTranslationPreference.value(in: defaults) == true)
-        LyricsTranslationPreference.set(false, in: defaults)
-        #expect(LyricsTranslationPreference.value(in: defaults) == false)
-        LyricsTranslationPreference.set(true, in: defaults)
-        #expect(LyricsTranslationPreference.value(in: defaults) == true)
-    }
-
     @Test("hasTranslation ignores empty and whitespace-only translations")
     func hasTranslationTrimsWhitespace() {
         let empty = PlayerLyrics(lines: [
@@ -393,6 +386,94 @@ struct LyricsTranslationToggleTests {
                 abs(actualScreenY - expectedFocusScreenY) <= 1.5,
                 "Incoming active line 7 must reach focusTop (\(expectedFocusScreenY)) instead of stalling at \(actualScreenY) (separateControls=\(separateControls))"
             )
+
+            // Now reproduce the exact second-half video scenario using natural @Observable SwiftUI invalidation
+            // (no manual host.view.layoutIfNeeded(), matching tapping a UIMenu action during live playback).
+            let live = LiveToggleState()
+            struct LiveHarness: View {
+                var lyrics: PlayerLyrics
+                var live: LiveToggleState
+                var hasSeparateControls: Bool
+                @State private var hidden = false
+                var body: some View {
+                    AppleMusicLocalLyricsView(
+                        lyrics: lyrics,
+                        activeID: live.activeID,
+                        bottomOverlayHeight: hasSeparateControls ? 40 : 240,
+                        isActive: true,
+                        isPageVisible: true,
+                        isInterfaceHidden: $hidden,
+                        onSeek: { _ in },
+                        topOverlayHeight: hasSeparateControls ? 0 : 92,
+                        showsTranslation: live.showsTranslation,
+                        isPlaying: true
+                    )
+                    .environment(
+                        \.nowPlayingLayout,
+                        hasSeparateControls
+                            ? ReferenceNowPlayingLayout(columnWidth: 500, height: 778)
+                            : ReferenceNowPlayingLayout(contentSize: CGSize(width: 402, height: 778))
+                    )
+                }
+            }
+            let liveWindow = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+            let liveHost = UIHostingController(
+                rootView: LiveHarness(lyrics: lyrics, live: live, hasSeparateControls: separateControls)
+            )
+            liveWindow.rootViewController = liveHost
+            liveWindow.makeKeyAndVisible()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+            let liveTable = try #require(findScrollView(in: liveHost.view))
+
+            var logLines: [String] = []
+            func sampleLiveY(_ row: Int) -> CGFloat {
+                guard let cell = liveTable.displayedCell(forRow: row) else { return -999 }
+                let minY = (cell.isMoving ? cell.layer.presentation()?.frame.minY : nil) ?? cell.frame.minY
+                return minY - liveTable.contentOffset.y
+            }
+
+            // Advance 7 -> 8 via @Observable (natural RunLoop cycle, no manual layoutIfNeeded)
+            live.activeID = 8
+            var r6Trajectory: [CGFloat] = []
+            var r7Trajectory: [CGFloat] = []
+            for _ in 0..<13 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.0085))
+                r6Trajectory.append(sampleLiveY(6))
+                r7Trajectory.append(sampleLiveY(7))
+            }
+
+            // Toggle translation ON mid-flight via @Observable (natural RunLoop cycle, no manual layoutIfNeeded!)
+            live.showsTranslation = true
+            for _ in 0..<16 {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.0085))
+                r6Trajectory.append(sampleLiveY(6))
+                r7Trajectory.append(sampleLiveY(7))
+            }
+
+            for pair in zip(r6Trajectory, r6Trajectory.dropFirst()) where pair.0 > -500 && pair.1 > -500 {
+                #expect(
+                    pair.1 <= pair.0 + 0.5,
+                    "Outgoing row 6 must move monotonically upward across false->true toggle without snapping back (\(pair.0) -> \(pair.1))"
+                )
+            }
+            for pair in zip(r7Trajectory, r7Trajectory.dropFirst()) where pair.0 > -500 && pair.1 > -500 {
+                #expect(
+                    pair.1 <= pair.0 + 0.5,
+                    "Outgoing row 7 must move monotonically upward across false->true toggle without snapping back (\(pair.0) -> \(pair.1))"
+                )
+            }
+
+            RunLoop.main.run(until: Date().addingTimeInterval(0.55))
+            liveHost.view.layoutIfNeeded()
+            let settledRow8 = try #require(liveTable.displayedCell(forRow: 8))
+            let expectedRow8Y = liveTable.focusTop(
+                forActiveID: 8,
+                rowHeight: liveTable.textHeight(of: settledRow8)
+            ) + NativeLyricsScrollView.viewportOverscan
+            let actualRow8Y = liveTable.modelTop(of: settledRow8) + settledRow8.transform.ty - liveTable.contentOffset.y
+            #expect(abs(actualRow8Y - expectedRow8Y) <= 1.5)
+
+            liveWindow.isHidden = true
             window.isHidden = true
         }
     }

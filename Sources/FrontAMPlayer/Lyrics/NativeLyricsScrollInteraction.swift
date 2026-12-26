@@ -29,6 +29,7 @@ extension NativeLyricsScrollView {
         if animated, abs(current - height) >= 0.5 {
             fadeTargetHeight = height
             fadePendingStartHeight = current
+            pendingTransformsTimestamp = CACurrentMediaTime()
             let interfaceSpec = NowPlayingMotionSpec.appleMusic26.interface
             let duration = hidden ? interfaceSpec.coreHide.duration : interfaceSpec.coreShow.duration
             let spring = Spring.smooth(duration: duration)
@@ -81,35 +82,20 @@ extension NativeLyricsScrollView {
     }
 
     func handleDisplayLinkTick(_ link: CADisplayLink) {
+        let now = CACurrentMediaTime()
+        if (!pendingStartTransforms.isEmpty || fadePendingStartHeight != nil),
+           now - pendingTransformsTimestamp > 0.002 {
+            pendingStartTransforms.removeAll()
+            fadePendingStartHeight = nil
+            cancelPendingTransformCommitObserver()
+        }
         if scrollMotion != nil {
             stepScroll(timestamp: link.timestamp)
         }
-        if !animators.isEmpty {
-            sampleAnimatedRowVelocities(now: CACurrentMediaTime())
-        }
         if translationOpacityMotion != nil {
-            stepTranslationOpacityMotion(now: CACurrentMediaTime())
+            stepTranslationOpacityMotion(now: now)
         }
         refreshVisualGeometry()
-    }
-
-    private func sampleAnimatedRowVelocities(now: CFTimeInterval) {
-        for cell in subviews.compactMap({ $0 as? NativeLyricCell }) where cell.isMoving {
-            let key = ObjectIdentifier(cell)
-            let currentScreenY = visualMinY(for: cell, presentation: true) - contentOffset.y
-            if let previous = trackedRowScreenSamples[key] {
-                let dt = now - previous.time
-                if dt >= 1.0 / 300.0 && dt <= 0.1 {
-                    let instantVy = (currentScreenY - previous.y) / dt
-                    if let oldVy = trackedRowVelocities[key] {
-                        trackedRowVelocities[key] = oldVy * 0.35 + instantVy * 0.65
-                    } else {
-                        trackedRowVelocities[key] = instantVy
-                    }
-                }
-            }
-            trackedRowScreenSamples[key] = (currentScreenY, now)
-        }
     }
 
     @objc func refreshVisualGeometry() {
@@ -148,8 +134,8 @@ extension NativeLyricsScrollView {
         let tableFade = fade.shifted(by: Self.viewportOverscan)
         for cell in cells {
             if translationOpacityMotion == nil,
-               cell.cachedTranslationOpacityMultiplier < 0.999 || cell.hasFadingOutTranslationOverflow {
-                cell.finishTranslationFadeAndClearOverflow()
+               cell.appearance.rawTranslationOpacityMultiplier < 0.999 || cell.hasFadingOutTranslationOverflow {
+                cell.finishTranslationFade()
             }
             guard let row = indexPath(for: cell)?.row, renderedLines.indices.contains(row) else { continue }
             let id = renderedLines[row].id
@@ -162,10 +148,10 @@ extension NativeLyricsScrollView {
             let viewportTop = top - contentOffset.y - Self.viewportOverscan
             let bleed = NativeLyricCell.horizontalBleed
             var height = textHeight(of: cell)
-            if cell.cachedShowsTranslation,
-               cell.cachedTranslationOpacityMultiplier < 0.999,
+            if cell.appearance.rawShowsTranslation,
+               cell.appearance.rawTranslationOpacityMultiplier < 0.999,
                renderedLines.indices.contains(row) {
-                let unrevealed = 1 - CGFloat(min(max(cell.cachedTranslationOpacityMultiplier, 0), 1))
+                let unrevealed = 1 - CGFloat(min(max(cell.appearance.rawTranslationOpacityMultiplier, 0), 1))
                 height = max(1, height - estimatedTranslationExtraHeight(for: renderedLines[row]) * unrevealed)
             }
             let extraOverflow = cell.fadingTranslationOverflowHeight
@@ -173,7 +159,7 @@ extension NativeLyricsScrollView {
                 && viewportTop <= fade.bottomEnd + bleed
             if cell.isContentHidden == intersectsFade { cell.setContentHidden(!intersectsFade) }
             if intersectsFade {
-                if !cell.appearance.focused, !isInterludeRow(row) {
+                if !cell.appearance.rawFocused, !isInterludeRow(row) {
                     let radius = if let blurAnchor = layoutAnchorIndex(for: focusedIndex) {
                         motion.blurRadius(rowOffset: visualRowOffset(from: blurAnchor, to: row))
                     } else {
@@ -182,7 +168,7 @@ extension NativeLyricsScrollView {
                             lineHeight: Double(lineHeight)
                         )
                     }
-                    if cell.appearance.distanceBlurRadius != radius {
+                    if cell.appearance.rawDistanceBlurRadius != radius {
                         cell.appearance.distanceBlurRadius = radius
                     }
                 }

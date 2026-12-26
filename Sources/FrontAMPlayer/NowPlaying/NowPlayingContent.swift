@@ -555,13 +555,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                             .padding(.bottom, 12)
                             .overlay(alignment: .bottomLeading) {
                                 if showsLyricsOptionsButton {
-                                    NowPlayingLyricsOptionsButton(
-                                        showsTranslation: showsLyricsTranslation,
-                                        onToggleTranslation: toggleLyricsTranslation,
-                                        onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
-                                    )
-                                    .padding(.bottom, 18)
-                                    .transition(.opacity)
+                                    lyricsOptionsButton
+                                        .padding(.bottom, 18)
+                                        .transition(.opacity)
                                 }
                             }
                             .allowsHitTesting(isPortraitSubpage)
@@ -708,13 +704,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     .frame(maxHeight: .infinity)
                     .overlay(alignment: .bottomLeading) {
                         if isSplit && showsLyricsOptionsButton {
-                            NowPlayingLyricsOptionsButton(
-                                showsTranslation: showsLyricsTranslation,
-                                onToggleTranslation: toggleLyricsTranslation,
-                                onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
-                            )
-                            .padding(.bottom, 18)
-                            .transition(.opacity)
+                            lyricsOptionsButton
+                                .padding(.bottom, 18)
+                                .transition(.opacity)
                         }
                     }
                     .offset(x: stage.splitSidePanelMinX)
@@ -995,13 +987,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                             residentAppleMusicLyricsPage(for: song, wide: true, bottomExtension: height * 0.22)
                                 .padding(.top, height * NowPlayingColumns.lyricsTopFraction)
                             if showsLyricsOptionsButton && !hidesLyricsControls {
-                                NowPlayingLyricsOptionsButton(
-                                    showsTranslation: showsLyricsTranslation,
-                                    onToggleTranslation: toggleLyricsTranslation,
-                                    onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
-                                )
-                                .position(x: 22, y: height * 0.78 - 22)
-                                .transition(.opacity)
+                                lyricsOptionsButton
+                                    .position(x: 22, y: height * 0.78 - 22)
+                                    .transition(.opacity)
                             }
                             if !hidesLyricsControls {
                                 NowPlayingPageSelector(page: page, onPageTap: { selectPage(page == $0 ? .artwork : $0) },
@@ -1069,17 +1057,21 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .accessibilityHidden(hidesControls)
     }
 
+    private var lyricsOptionsButton: some View {
+        NowPlayingLyricsOptionsButton(
+            showsTranslation: showsLyricsTranslation,
+            onToggleTranslation: toggleLyricsTranslation,
+            onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
+        )
+    }
+
     private func portraitLyricsOptionsOverlay(layout: ReferenceNowPlayingLayout) -> some View {
         let hidesControls = hidesLyricsControls || (page == .queue && queueHeaderOffset.isReordering)
         return GeometryReader { _ in
-            NowPlayingLyricsOptionsButton(
-                showsTranslation: showsLyricsTranslation,
-                onToggleTranslation: toggleLyricsTranslation,
-                onMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 }
-            )
-            .transformEnvironment(\.playerVisualsActive) {
-                if hidesControls { $0 = false }
-            }
+            lyricsOptionsButton
+                .transformEnvironment(\.playerVisualsActive) {
+                    if hidesControls { $0 = false }
+                }
             .animation(
                 NowPlayingInterfaceTransition.controlAnimation(
                     for: .progress,
@@ -1499,8 +1491,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             showsLyricsControls = false
         }
     }
-
-
 
     private func cancelAppleMusicControlsAutoHide() {
         appleMusicControlsActivityGeneration &+= 1

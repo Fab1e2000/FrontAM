@@ -3,15 +3,6 @@ import UIKit
 
 enum LyricsTranslationPreference {
     static let storageKey = "frontam.lyrics.showsTranslation"
-
-    static func value(in defaults: UserDefaults = .standard) -> Bool {
-        guard defaults.object(forKey: storageKey) != nil else { return true }
-        return defaults.bool(forKey: storageKey)
-    }
-
-    static func set(_ showsTranslation: Bool, in defaults: UserDefaults = .standard) {
-        defaults.set(showsTranslation, forKey: storageKey)
-    }
 }
 
 struct NowPlayingLyricsOptionsButton: View {
@@ -148,6 +139,7 @@ enum LyricsOptionsMenuFactory {
 }
 
 final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
+    var onToggleTranslation: (() -> Void)?
     var onMenuVisibilityChange: ((Bool) -> Void)?
     var minimumHitDiameter: CGFloat = NowPlayingLyricsOptionsButton.hitDiameter
 
@@ -156,14 +148,8 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
     private let activeCutoutView = UIImageView()
 
     private var isMenuCurrentlyVisible = false
-    private var currentShowsTranslation = false
-    private var hasDeferredMenuState = false
-    private var deferredShowsTranslation = false
-    private var deferredVisualDiameter: CGFloat = NowPlayingLyricsOptionsButton.visualDiameter
-    private var deferredHitDiameter: CGFloat = NowPlayingLyricsOptionsButton.hitDiameter
-    private var deferredControlScale: CGFloat = 1
-    private var currentVisualDiameter: CGFloat = NowPlayingLyricsOptionsButton.visualDiameter
-    private var currentControlScale: CGFloat = 1
+    private(set) var currentShowsTranslation = false
+    private var deferredShowsTranslation: Bool?
     private var currentReducesMotion = false
     private var lastRenderedKey: RenderKey?
 
@@ -181,13 +167,7 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
         configureViews()
     }
 
-    required init?(coder: NSCoder) {
-        let glassEffect = UIGlassEffect(style: .regular)
-        glassEffect.isInteractive = true
-        glassView = UIVisualEffectView(effect: glassEffect)
-        super.init(coder: coder)
-        configureViews()
-    }
+    required init?(coder: NSCoder) { nil }
 
     private func configureViews() {
         backgroundColor = .clear
@@ -230,11 +210,20 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
 
     func preparePendingToggleState(showsTranslation: Bool) {
         guard isMenuCurrentlyVisible, currentShowsTranslation != showsTranslation else { return }
-        hasDeferredMenuState = true
         deferredShowsTranslation = showsTranslation
-        deferredVisualDiameter = currentVisualDiameter
-        deferredHitDiameter = minimumHitDiameter
-        deferredControlScale = currentControlScale
+    }
+
+    fileprivate func buildMenu() -> UIMenu {
+        let current = deferredShowsTranslation ?? currentShowsTranslation
+        return LyricsOptionsMenuFactory.makeMenu(
+            showsTranslation: current,
+            displayScale: max(traitCollection.displayScale, 1),
+            onToggleTranslation: { [weak self] in
+                guard let self else { return }
+                self.preparePendingToggleState(showsTranslation: !current)
+                self.onToggleTranslation?()
+            }
+        )
     }
 
     func applyState(
@@ -245,58 +234,42 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
         animated: Bool,
         reducesMotion: Bool = false
     ) {
+        minimumHitDiameter = hitDiameter
         currentReducesMotion = reducesMotion
+        updateRenderedImagesIfNeeded(visualDiameter: visualDiameter, controlScale: controlScale)
         if isMenuCurrentlyVisible && animated && currentShowsTranslation != showsTranslation {
             // Wait until UIKit collapses the menu glass back into the circle so the new state
             // blooms directly out of the shrinking glass instead of crossfading underneath it.
-            hasDeferredMenuState = true
             deferredShowsTranslation = showsTranslation
-            deferredVisualDiameter = visualDiameter
-            deferredHitDiameter = hitDiameter
-            deferredControlScale = controlScale
             return
         }
-        hasDeferredMenuState = false
-        commitVisualState(
-            showsTranslation: showsTranslation,
-            visualDiameter: visualDiameter,
-            hitDiameter: hitDiameter,
-            controlScale: controlScale,
-            animated: animated
-        )
+        deferredShowsTranslation = nil
+        commitTranslationState(showsTranslation, animated: animated)
     }
 
-    private func commitVisualState(
-        showsTranslation: Bool,
-        visualDiameter: CGFloat,
-        hitDiameter: CGFloat,
-        controlScale: CGFloat,
-        animated: Bool
-    ) {
-        minimumHitDiameter = hitDiameter
+    private func updateRenderedImagesIfNeeded(visualDiameter: CGFloat, controlScale: CGFloat) {
         let displayScale = max(traitCollection.displayScale, 1)
         let renderKey = RenderKey(
             diameter: Int((visualDiameter * 10).rounded()),
             scale: Int((controlScale * 100).rounded()),
             displayScale: Int((displayScale * 10).rounded())
         )
-        if lastRenderedKey != renderKey {
-            lastRenderedKey = renderKey
-            currentVisualDiameter = visualDiameter
-            currentControlScale = controlScale
-            let symbolPointSize = 16.5 * controlScale
-            let config = UIImage.SymbolConfiguration(pointSize: symbolPointSize, weight: .semibold)
-            inactiveIconView.image = UIImage(systemName: "translate", withConfiguration: config)?
-                .withRenderingMode(.alwaysTemplate)
-            activeCutoutView.image = LyricsOptionsMenuFactory.activeCutoutCircleImage(
-                diameter: visualDiameter,
-                symbolName: "translate",
-                symbolPointSize: symbolPointSize,
-                fillAlpha: 0.84,
-                displayScale: displayScale
-            )
-        }
+        guard lastRenderedKey != renderKey else { return }
+        lastRenderedKey = renderKey
+        let symbolPointSize = 16.5 * controlScale
+        let config = UIImage.SymbolConfiguration(pointSize: symbolPointSize, weight: .semibold)
+        inactiveIconView.image = UIImage(systemName: "translate", withConfiguration: config)?
+            .withRenderingMode(.alwaysTemplate)
+        activeCutoutView.image = LyricsOptionsMenuFactory.activeCutoutCircleImage(
+            diameter: visualDiameter,
+            symbolName: "translate",
+            symbolPointSize: symbolPointSize,
+            fillAlpha: 0.84,
+            displayScale: displayScale
+        )
+    }
 
+    private func commitTranslationState(_ showsTranslation: Bool, animated: Bool) {
         let stateChanged = currentShowsTranslation != showsTranslation
         currentShowsTranslation = showsTranslation
         accessibilityValue = showsTranslation ? playerText("显示翻译") : playerText("隐藏翻译")
@@ -346,21 +319,11 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
         animator: (any UIContextMenuInteractionAnimating)?
     ) {
         super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
-        let didChangeState = hasDeferredMenuState
-        if hasDeferredMenuState {
-            let nextShowsTranslation = deferredShowsTranslation
-            let nextVisualDiameter = deferredVisualDiameter
-            let nextHitDiameter = deferredHitDiameter
-            let nextControlScale = deferredControlScale
-            hasDeferredMenuState = false
+        let didChangeState = deferredShowsTranslation != nil
+        if let nextShowsTranslation = deferredShowsTranslation {
+            deferredShowsTranslation = nil
             // Switch the icon layers immediately while the glass is still collapsed/hidden.
-            commitVisualState(
-                showsTranslation: nextShowsTranslation,
-                visualDiameter: nextVisualDiameter,
-                hitDiameter: nextHitDiameter,
-                controlScale: nextControlScale,
-                animated: false
-            )
+            commitTranslationState(nextShowsTranslation, animated: false)
         }
 
         if didChangeState && !currentReducesMotion {
@@ -371,7 +334,7 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
                 self.glassView.transform = .identity
                 self.glassView.alpha = 1
             }
-            if let animator {
+            if animator != nil {
                 // Delay the bloom slightly so the new state emerges as the shrinking glass reaches circle size.
                 UIView.animate(
                     withDuration: 0.24,
@@ -423,57 +386,15 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
     let onToggleTranslation: () -> Void
     let onMenuVisibilityChange: ((Bool) -> Void)?
 
-    final class Coordinator {
-        weak var button: LyricsOptionsMenuButton?
-        var showsTranslation: Bool
-        var onToggleTranslation: () -> Void
-        var onMenuVisibilityChange: ((Bool) -> Void)?
-
-        init(
-            showsTranslation: Bool,
-            onToggleTranslation: @escaping () -> Void,
-            onMenuVisibilityChange: ((Bool) -> Void)?
-        ) {
-            self.showsTranslation = showsTranslation
-            self.onToggleTranslation = onToggleTranslation
-            self.onMenuVisibilityChange = onMenuVisibilityChange
-        }
-
-        @MainActor
-        func buildMenu(displayScale: CGFloat) -> UIMenu {
-            let current = showsTranslation
-            return LyricsOptionsMenuFactory.makeMenu(
-                showsTranslation: current,
-                displayScale: displayScale,
-                onToggleTranslation: { [weak self] in
-                    guard let self else { return }
-                    self.button?.preparePendingToggleState(showsTranslation: !current)
-                    self.onToggleTranslation()
-                }
-            )
-        }
-    }
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(
-            showsTranslation: showsTranslation,
-            onToggleTranslation: onToggleTranslation,
-            onMenuVisibilityChange: onMenuVisibilityChange
-        )
-    }
-
     func makeUIView(context: Context) -> LyricsOptionsMenuButton {
         let button = LyricsOptionsMenuButton(frame: CGRect(x: 0, y: 0, width: visualDiameter, height: visualDiameter))
-        context.coordinator.button = button
         button.geometry = geometry
-        button.onMenuVisibilityChange = { [weak coordinator = context.coordinator] visible in
-            coordinator?.onMenuVisibilityChange?(visible)
-        }
+        button.onToggleTranslation = onToggleTranslation
+        button.onMenuVisibilityChange = onMenuVisibilityChange
         button.menu = UIMenu(children: [
-            UIDeferredMenuElement.uncached { [weak coordinator = context.coordinator, weak button] completion in
-                guard let coordinator else { completion([]); return }
-                let scale = button?.traitCollection.displayScale ?? 3
-                completion([coordinator.buildMenu(displayScale: scale)])
+            UIDeferredMenuElement.uncached { [weak button] completion in
+                guard let button else { completion([]); return }
+                completion([button.buildMenu()])
             }
         ])
         button.accessibilityLabel = playerText("歌词显示选项")
@@ -490,12 +411,10 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
     }
 
     func updateUIView(_ button: LyricsOptionsMenuButton, context: Context) {
-        let coordinator = context.coordinator
-        let stateChanged = coordinator.showsTranslation != showsTranslation
-        coordinator.showsTranslation = showsTranslation
-        coordinator.onToggleTranslation = onToggleTranslation
-        coordinator.onMenuVisibilityChange = onMenuVisibilityChange
+        let stateChanged = button.currentShowsTranslation != showsTranslation
         button.geometry = geometry
+        button.onToggleTranslation = onToggleTranslation
+        button.onMenuVisibilityChange = onMenuVisibilityChange
         button.applyState(
             showsTranslation: showsTranslation,
             visualDiameter: visualDiameter,
@@ -506,8 +425,10 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
         )
     }
 
-    static func dismantleUIView(_ button: LyricsOptionsMenuButton, coordinator: Coordinator) {
+    static func dismantleUIView(_ button: LyricsOptionsMenuButton, coordinator: ()) {
+        let onVisibilityChange = button.onMenuVisibilityChange
         button.onMenuVisibilityChange = nil
-        coordinator.onMenuVisibilityChange?(false)
+        button.onToggleTranslation = nil
+        onVisibilityChange?(false)
     }
 }

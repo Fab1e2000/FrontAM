@@ -204,18 +204,30 @@ struct TimedLineExitTransition: Equatable {
 }
 
 @Observable final class LyricsRowAppearance {
-    var focused = false
+    @ObservationIgnored private(set) var rawFocused = false
+    @ObservationIgnored private(set) var rawDistanceBlurRadius: Double = 0
+    @ObservationIgnored private(set) var rawBrowsing = false
+    @ObservationIgnored private(set) var rawReducesMotion = false
+    @ObservationIgnored private(set) var rawIncreasedContrast = false
+    @ObservationIgnored private(set) var rawShowsTranslation = false
+    @ObservationIgnored private(set) var rawIsFadingOutTranslation = false
+    @ObservationIgnored private(set) var rawTranslationOpacityMultiplier: Double = 1
+    @ObservationIgnored private(set) var rawIsPageActive = true
+    @ObservationIgnored private(set) var rawTimelineAnchor: PlayerTimelineAnchor = .zero
+    @ObservationIgnored private(set) var rawInterludeInterval: LyricsInterludeInterval?
+
+    var focused = false { didSet { rawFocused = focused } }
     var exitTransition: TimedLineExitTransition?
-    var distanceBlurRadius: Double = 0
-    var browsing = false
-    var reducesMotion = false
-    var increasedContrast = false
-    var showsTranslation = false
-    var isFadingOutTranslation = false
-    var translationOpacityMultiplier: Double = 1
-    var isPageActive = true
-    var timelineAnchor: PlayerTimelineAnchor = .zero
-    var interludeInterval: LyricsInterludeInterval?
+    var distanceBlurRadius: Double = 0 { didSet { rawDistanceBlurRadius = distanceBlurRadius } }
+    var browsing = false { didSet { rawBrowsing = browsing } }
+    var reducesMotion = false { didSet { rawReducesMotion = reducesMotion } }
+    var increasedContrast = false { didSet { rawIncreasedContrast = increasedContrast } }
+    var showsTranslation = false { didSet { rawShowsTranslation = showsTranslation } }
+    var isFadingOutTranslation = false { didSet { rawIsFadingOutTranslation = isFadingOutTranslation } }
+    var translationOpacityMultiplier: Double = 1 { didSet { rawTranslationOpacityMultiplier = translationOpacityMultiplier } }
+    var isPageActive = true { didSet { rawIsPageActive = isPageActive } }
+    var timelineAnchor: PlayerTimelineAnchor = .zero { didSet { rawTimelineAnchor = timelineAnchor } }
+    var interludeInterval: LyricsInterludeInterval? { didSet { rawInterludeInterval = interludeInterval } }
     @ObservationIgnored var animated = false
     @ObservationIgnored var progressInteraction: NowPlayingProgressInteraction?
     @ObservationIgnored var onTap: (() -> Void)?
@@ -536,8 +548,6 @@ final class NativeLyricCell: UITableViewCell {
         appearance.timelineAnchor = timelineAnchor
         appearance.interludeInterval = interludeInterval
         appearance.progressInteraction = progressInteraction
-        cachedShowsTranslation = showsTranslation
-        cachedTranslationOpacityMultiplier = 1
         hasFadingOutTranslationOverflow = false
         isHidden = false
         isUserInteractionEnabled = interludeInterval == nil
@@ -590,53 +600,32 @@ final class NativeLyricCell: UITableViewCell {
         needsFadeTargetDiscovery = true
         lastLayoutHeight = 0
         hasFadingOutTranslationOverflow = false
-        cachedShowsTranslation = false
-        cachedTranslationOpacityMultiplier = 1
         isHidden = true
         isUserInteractionEnabled = false
         accessibilityElementsHidden = true
         setContentHidden(true)
     }
 
-    @ObservationIgnored var cachedShowsTranslation = false
-    @ObservationIgnored var cachedTranslationOpacityMultiplier: Double = 1
-
     func beginTranslationFadeIn(initialOpacity: Double) {
-        guard appearance.showsTranslation else { return }
+        guard appearance.rawShowsTranslation else { return }
         hasFadingOutTranslationOverflow = false
-        cachedShowsTranslation = true
-        cachedTranslationOpacityMultiplier = initialOpacity
         appearance.isFadingOutTranslation = false
         appearance.translationOpacityMultiplier = initialOpacity
         needsFadeTargetDiscovery = true
     }
 
     func beginTranslationFadeOut(initialOpacity: Double) {
-        guard !appearance.showsTranslation else { return }
+        guard !appearance.rawShowsTranslation else { return }
         hasFadingOutTranslationOverflow = true
-        cachedShowsTranslation = false
-        cachedTranslationOpacityMultiplier = initialOpacity
         appearance.isFadingOutTranslation = true
         appearance.translationOpacityMultiplier = initialOpacity
         needsFadeTargetDiscovery = true
     }
 
     func setTranslationFadeProgress(_ opacity: Double) {
-        cachedTranslationOpacityMultiplier = opacity
-        if abs(appearance.translationOpacityMultiplier - opacity) > 0.002 {
+        if abs(appearance.rawTranslationOpacityMultiplier - opacity) > 0.002 {
             appearance.translationOpacityMultiplier = opacity
         }
-    }
-
-    func finishTranslationFade() {
-        cachedTranslationOpacityMultiplier = 1
-        if !appearance.showsTranslation {
-            appearance.isFadingOutTranslation = false
-            appearance.translationOpacityMultiplier = 1
-        } else {
-            appearance.translationOpacityMultiplier = 1
-        }
-        needsFadeTargetDiscovery = true
     }
 
     @ObservationIgnored var hasFadingOutTranslationOverflow = false
@@ -645,17 +634,21 @@ final class NativeLyricCell: UITableViewCell {
         hasFadingOutTranslationOverflow ? 96 : 0
     }
 
-    func finishTranslationFadeAndClearOverflow() {
+    func finishTranslationFade() {
         hasFadingOutTranslationOverflow = false
-        finishTranslationFade()
+        if appearance.rawIsFadingOutTranslation {
+            appearance.isFadingOutTranslation = false
+        }
+        if appearance.rawTranslationOpacityMultiplier != 1 {
+            appearance.translationOpacityMultiplier = 1
+        }
+        needsFadeTargetDiscovery = true
     }
 
     override func prepareForReuse() {
         onPrepareForReuse?()
         isMoving = false
         hasFadingOutTranslationOverflow = false
-        cachedShowsTranslation = false
-        cachedTranslationOpacityMultiplier = 1
         hostedRowKey = nil
         transform = .identity
         isHidden = false

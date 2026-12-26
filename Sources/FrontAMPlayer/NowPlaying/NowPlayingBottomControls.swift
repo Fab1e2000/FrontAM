@@ -115,18 +115,6 @@ struct NowPlayingBottomControls: View {
     private var referenceLayout: some View {
         GeometryReader { proxy in
             ZStack {
-                if showsLyricsOptions {
-                    interfaceLayer(.progress) {
-                        NowPlayingLyricsOptionsButton(
-                            showsTranslation: showsTranslation,
-                            onToggleTranslation: onToggleTranslation,
-                            onMenuVisibilityChange: onLyricsOptionsMenuVisibilityChange
-                        )
-                    }
-                    .position(x: 19, y: layout.controlsY(506))
-                    .transition(.opacity)
-                }
-
                 interfaceLayer(.progress) {
                     NowPlayingProgressControl(song: song)
                 }
