@@ -24,23 +24,57 @@ public struct FrontAMTabItem<Tab: Hashable> {
     }
 }
 
+public indirect enum FrontAMTabNode<Tab: Hashable> {
+    case tab(Tab)
+    case group(FrontAMTabGroup<Tab>)
+
+    public var allTabs: [Tab] {
+        switch self {
+        case .tab(let id): [id]
+        case .group(let group): group.allTabs
+        }
+    }
+}
+
 public struct FrontAMTabGroup<Tab: Hashable> {
     public let identifier: String
     public let title: String
     public let image: UIImage?
     public let replacesTopTab: Tab?
-    public let children: [Tab]
+    public let destinationTab: Tab?
+    public let collapsedByDefault: Bool
+    public let nodes: [FrontAMTabNode<Tab>]
     public let sidebarOnly: Bool
     public let allowsReordering: Bool
 
+    public var allTabs: [Tab] {
+        (destinationTab.map { [$0] } ?? []) + nodes.flatMap(\.allTabs)
+    }
+
+    public var children: [Tab] { allTabs }
+
     public init(identifier: String, title: String, image: UIImage? = nil,
                 replacesTopTab: Tab? = nil, children: [Tab],
+                sidebarOnly: Bool = true, allowsReordering: Bool = true) {
+        self.init(identifier: identifier, title: title, image: image,
+                  replacesTopTab: replacesTopTab, destinationTab: nil,
+                  collapsedByDefault: false,
+                  nodes: children.map(FrontAMTabNode.tab),
+                  sidebarOnly: sidebarOnly, allowsReordering: allowsReordering)
+    }
+
+    public init(identifier: String, title: String, image: UIImage? = nil,
+                replacesTopTab: Tab? = nil, destinationTab: Tab? = nil,
+                collapsedByDefault: Bool = false,
+                nodes: [FrontAMTabNode<Tab>],
                 sidebarOnly: Bool = true, allowsReordering: Bool = true) {
         self.identifier = identifier
         self.title = title
         self.image = image
         self.replacesTopTab = replacesTopTab
-        self.children = children
+        self.destinationTab = destinationTab
+        self.collapsedByDefault = collapsedByDefault
+        self.nodes = nodes
         self.sidebarOnly = sidebarOnly
         self.allowsReordering = allowsReordering
     }
@@ -186,7 +220,7 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
                 controller.setTabs(resolved, animated: false)
                 coordinator.appliedOrder = order
                 coordinator.appliedGroups = FrontAMTabs<Tab>.Coordinator.groupSignature(groups)
-                let allTabs = FrontAMTabs<Tab>.Coordinator.flattenLeafTabs(controller.tabs)
+                let allTabs = FrontAMTabs<Tab>.Coordinator.flattenSelectableTabs(controller.tabs)
                 if let target = coordinator.builtTabs[selection],
                    allTabs.contains(where: { $0 === target && !$0.isHidden }) {
                     controller.selectedTab = target
@@ -291,12 +325,30 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
 
 extension FrontAMTabs {
     @MainActor public final class Coordinator: NSObject, UITabBarControllerDelegate, UITabBarController.Sidebar.Delegate {
+        indirect enum NodeSignature: Equatable {
+            case tab(Tab)
+            case group(GroupSignature)
+
+            var allTabs: [Tab] {
+                switch self {
+                case .tab(let id): [id]
+                case .group(let group): group.allTabs
+                }
+            }
+        }
+
         struct GroupSignature: Equatable {
             let identifier: String
             let title: String
             let replacesTopTab: Tab?
-            let children: [Tab]
+            let destinationTab: Tab?
+            let collapsedByDefault: Bool
+            let nodes: [NodeSignature]
             let sidebarOnly: Bool
+
+            var allTabs: [Tab] {
+                (destinationTab.map { [$0] } ?? []) + nodes.flatMap(\.allTabs)
+            }
         }
 
         fileprivate var selection: Binding<Tab>
@@ -354,18 +406,51 @@ extension FrontAMTabs {
         }
 
         fileprivate static func groupSignature(_ groups: [FrontAMTabGroup<Tab>]) -> [GroupSignature] {
-            groups.map {
-                GroupSignature(identifier: $0.identifier, title: $0.title,
-                               replacesTopTab: $0.replacesTopTab, children: $0.children,
-                               sidebarOnly: $0.sidebarOnly)
-            }
+            groups.map(singleGroupSignature)
         }
 
-        fileprivate static func flattenLeafTabs(_ tabs: [UITab]) -> [UITab] {
-            tabs.flatMap { tab -> [UITab] in
-                if let group = tab as? UITabGroup { return group.children }
-                return [tab]
+        private static func singleGroupSignature(_ spec: FrontAMTabGroup<Tab>) -> GroupSignature {
+            GroupSignature(
+                identifier: spec.identifier,
+                title: spec.title,
+                replacesTopTab: spec.replacesTopTab,
+                destinationTab: spec.destinationTab,
+                collapsedByDefault: spec.collapsedByDefault,
+                nodes: spec.nodes.map { node in
+                    switch node {
+                    case .tab(let id): .tab(id)
+                    case .group(let child): .group(singleGroupSignature(child))
+                    }
+                },
+                sidebarOnly: spec.sidebarOnly
+            )
+        }
+
+        fileprivate static func flattenSelectableTabs(_ tabs: [UITab]) -> [UITab] {
+            var result: [UITab] = []
+            func visit(_ tab: UITab) {
+                if let group = tab as? UITabGroup {
+                    if group.isSidebarDestination {
+                        result.append(group)
+                    }
+                    for child in group.children {
+                        visit(child)
+                    }
+                } else {
+                    result.append(tab)
+                }
             }
+            for tab in tabs { visit(tab) }
+            return result
+        }
+
+        fileprivate static func resolvedSelectedTab(_ tab: UITab?) -> UITab? {
+            var current = tab
+            while let group = current as? UITabGroup, !group.isSidebarDestination {
+                guard let child = group.selectedChild, child !== group else { break }
+                current = child
+            }
+            return current
         }
 
         fileprivate func performControllerUpdate(_ body: () -> Void) {
@@ -384,10 +469,26 @@ extension FrontAMTabs {
         }
 
         fileprivate func activateGroupContainerIfNeeded(for id: Tab) {
+            if let tab = builtTabs[id] {
+                if let destinationGroup = tab as? UITabGroup, destinationGroup.isSidebarDestination,
+                   destinationGroup.selectedChild != nil {
+                    destinationGroup.selectedChild = nil
+                }
+                var current: UITab = tab
+                while let parentGroup = current.parent {
+                    if parentGroup.selectedChild !== current {
+                        parentGroup.selectedChild = current
+                    }
+                    current = parentGroup
+                }
+            }
             guard let groupID = tabToGroupID[id],
                   let container = groupContainers[groupID],
                   let childVC = groupChildController(for: id) else { return }
-            if let group = builtGroups[groupID], let tab = builtTabs[id], group.selectedChild !== tab {
+            if let group = builtGroups[groupID],
+               let tab = builtTabs[id],
+               group.children.contains(where: { $0 === tab }),
+               group.selectedChild !== tab {
                 group.selectedChild = tab
             }
             container.show(childVC)
@@ -446,7 +547,7 @@ extension FrontAMTabs {
                     groupContainers[spec.identifier]?.show(vc)
                 }
             }
-            let activeTab = (controller.selectedTab as? UITabGroup)?.selectedChild ?? controller.selectedTab
+            let activeTab = Self.resolvedSelectedTab(controller.selectedTab)
             let activeID = activeTab.flatMap { tab in
                 builtTabs.first(where: { $0.value === tab || $0.value.identifier == tab.identifier })?.key
             } ?? selection.wrappedValue
@@ -476,7 +577,7 @@ extension FrontAMTabs {
         }
 
         func syncSelection(_ selection: Tab, desired: [Tab], in controller: UITabBarController) {
-            let allTabs = Self.flattenLeafTabs(controller.tabs)
+            let allTabs = Self.flattenSelectableTabs(controller.tabs)
             let resolvedSelection: Tab
             if isCompactPad(controller), !desired.contains(selection),
                let redirected = compactFallbackTab(for: selection, groups: sidebarGroups(), desired: desired) {
@@ -544,12 +645,18 @@ extension FrontAMTabs {
             cachedGroupChildControllers = cachedGroupChildControllers.filter { self.items[$0.key] != nil || retaining($0.key) }
             for (id, tab) in builtTabs {
                 if let item = self.items[id] {
+                    var changed = false
                     if tab.title != item.title {
                         tab.title = item.title
+                        changed = true
                     }
                     let resolvedImage = item.isSearch ? (item.image ?? UIImage(systemName: "magnifyingglass")) : item.image
                     if tab.image != resolvedImage {
                         tab.image = resolvedImage
+                        changed = true
+                    }
+                    if changed {
+                        controller?.sidebar.reconfigureItem(for: tab)
                     }
                 }
             }
@@ -583,9 +690,84 @@ extension FrontAMTabs {
             return tab
         }
 
-        private func ensureGroup(for spec: FrontAMTabGroup<Tab>, childIDs: [Tab], childTabs: [UITab]) -> UITabGroup? {
-            guard let firstID = childIDs.first, let firstChild = childTabs.first else { return nil }
-            for id in childIDs { tabToGroupID[id] = spec.identifier }
+        private func buildGroupNodes(_ nodes: [FrontAMTabNode<Tab>],
+                                     rootGroupID: String,
+                                     usedIDs: inout Set<Tab>,
+                                     activeGroupIDs: inout Set<String>) -> (tabs: [UITab], firstID: Tab?) {
+            var childTabs: [UITab] = []
+            var firstID: Tab?
+            for node in nodes {
+                switch node {
+                case .tab(let id):
+                    guard usedIDs.insert(id).inserted,
+                          let leaf = ensureLeafTab(for: id, isSidebarChild: true) else { continue }
+                    tabToGroupID[id] = rootGroupID
+                    if firstID == nil { firstID = id }
+                    childTabs.append(leaf)
+                case .group(let subSpec):
+                    if let subfolder = ensureDestinationSubgroup(for: subSpec, rootGroupID: rootGroupID,
+                                                                 usedIDs: &usedIDs, activeGroupIDs: &activeGroupIDs) {
+                        if firstID == nil, let dest = subSpec.destinationTab { firstID = dest }
+                        childTabs.append(subfolder)
+                    }
+                }
+            }
+            return (childTabs, firstID)
+        }
+
+        private func ensureDestinationSubgroup(for spec: FrontAMTabGroup<Tab>,
+                                               rootGroupID: String,
+                                               usedIDs: inout Set<Tab>,
+                                               activeGroupIDs: inout Set<String>) -> UITabGroup? {
+            guard let destID = spec.destinationTab,
+                  usedIDs.insert(destID).inserted,
+                  let destItem = items[destID] else { return nil }
+            activeGroupIDs.insert(spec.identifier)
+            tabToGroupID[destID] = rootGroupID
+            let builtChildren = buildGroupNodes(spec.nodes, rootGroupID: rootGroupID,
+                                                usedIDs: &usedIDs, activeGroupIDs: &activeGroupIDs)
+            let childTabs = builtChildren.tabs
+            let title = destItem.title
+            let image = destItem.image ?? spec.image
+
+            if let existing = builtGroups[spec.identifier] {
+                if existing.title != title { existing.title = title }
+                if existing.image !== image { existing.image = image }
+                existing.children = childTabs
+                if let selectedChild = existing.selectedChild,
+                   !childTabs.contains(where: { $0 === selectedChild }) {
+                    existing.selectedChild = nil
+                }
+                existing.isSidebarDestination = true
+                existing.preferredPlacement = spec.sidebarOnly ? .sidebarOnly : .optional
+                existing.allowsReordering = spec.allowsReordering
+                builtTabs[destID] = existing
+                return existing
+            }
+
+            let group = UITabGroup(title: title, image: image, identifier: destItem.identifier, children: childTabs) { [weak self] _ in
+                if let vc = self?.groupChildController(for: destID) {
+                    return vc
+                }
+                return destItem.makeController()
+            }
+            group.isSidebarDestination = true
+            group.isCollapsedByDefault = spec.collapsedByDefault
+            group.preferredPlacement = spec.sidebarOnly ? .sidebarOnly : .optional
+            group.allowsReordering = spec.allowsReordering
+            builtGroups[spec.identifier] = group
+            builtTabs[destID] = group
+            return group
+        }
+
+        private func ensureRootGroup(for spec: FrontAMTabGroup<Tab>,
+                                     usedIDs: inout Set<Tab>,
+                                     activeGroupIDs: inout Set<String>) -> UITabGroup? {
+            let builtChildren = buildGroupNodes(spec.nodes, rootGroupID: spec.identifier,
+                                                usedIDs: &usedIDs, activeGroupIDs: &activeGroupIDs)
+            let childTabs = builtChildren.tabs
+            guard let firstID = builtChildren.firstID, let firstChild = childTabs.first else { return nil }
+            activeGroupIDs.insert(spec.identifier)
 
             let container: FrontAMTabGroupContainerController
             if let existingContainer = groupContainers[spec.identifier] {
@@ -610,7 +792,11 @@ extension FrontAMTabs {
 
             let group = UITabGroup(title: spec.title, image: spec.image, identifier: spec.identifier, children: childTabs) { [weak self] tab in
                 let activeID: Tab
-                if let selected = (tab as? UITabGroup)?.selectedChild,
+                var deepest: UITab? = (tab as? UITabGroup)?.selectedChild
+                while let subGroup = deepest as? UITabGroup, let child = subGroup.selectedChild, child !== subGroup {
+                    deepest = child
+                }
+                if let selected = deepest,
                    let match = self?.builtTabs.first(where: { $0.value === selected || $0.value.identifier == selected.identifier })?.key {
                     activeID = match
                 } else {
@@ -631,6 +817,8 @@ extension FrontAMTabs {
         fileprivate func buildControllerTabs(order: [Tab], groups: [FrontAMTabGroup<Tab>]) -> [UITab] {
             tabToGroupID.removeAll()
             guard UIDevice.current.userInterfaceIdiom == .pad, !groups.isEmpty else {
+                builtGroups.removeAll()
+                groupContainers.removeAll()
                 return order.compactMap { ensureLeafTab(for: $0, isSidebarChild: false) }
             }
 
@@ -639,14 +827,13 @@ extension FrontAMTabs {
             })
             var usedIDs = Set<Tab>()
             var placedGroupIDs = Set<String>()
+            var activeGroupIDs = Set<String>()
             var result: [UITab] = []
 
             for id in order {
                 if let spec = groupByReplaced[id] {
                     placedGroupIDs.insert(spec.identifier)
-                    let uniqueChildren = spec.children.filter { usedIDs.insert($0).inserted }
-                    let childTabs = uniqueChildren.compactMap { ensureLeafTab(for: $0, isSidebarChild: true) }
-                    if let group = ensureGroup(for: spec, childIDs: uniqueChildren, childTabs: childTabs) {
+                    if let group = ensureRootGroup(for: spec, usedIDs: &usedIDs, activeGroupIDs: &activeGroupIDs) {
                         result.append(group)
                     } else if usedIDs.insert(id).inserted, let leaf = ensureLeafTab(for: id, isSidebarChild: false) {
                         result.append(leaf)
@@ -657,18 +844,19 @@ extension FrontAMTabs {
             }
 
             for spec in groups where !placedGroupIDs.contains(spec.identifier) {
-                let uniqueChildren = spec.children.filter { usedIDs.insert($0).inserted }
-                let childTabs = uniqueChildren.compactMap { ensureLeafTab(for: $0, isSidebarChild: true) }
-                if let group = ensureGroup(for: spec, childIDs: uniqueChildren, childTabs: childTabs) {
+                if let group = ensureRootGroup(for: spec, usedIDs: &usedIDs, activeGroupIDs: &activeGroupIDs) {
                     result.append(group)
                 }
             }
+
+            builtGroups = builtGroups.filter { activeGroupIDs.contains($0.key) }
+            groupContainers = groupContainers.filter { activeGroupIDs.contains($0.key) }
 
             return result
         }
 
         fileprivate func updateNavigationAppearance(systemStyle: UIUserInterfaceStyle) {
-            let extra = appliedGroups.flatMap(\.children)
+            let extra = appliedGroups.flatMap(\.allTabs)
             for id in appliedOrder + extra { items[id]?.updateNavigationAppearance?(systemStyle) }
         }
 
@@ -705,7 +893,7 @@ extension FrontAMTabs {
                 controller.setTabs(next, animated: animated)
                 appliedOrder = order
                 appliedGroups = nextGroups
-                let allTabs = Self.flattenLeafTabs(next)
+                let allTabs = Self.flattenSelectableTabs(next)
                 if let selectedID, let kept = allTabs.first(where: { $0.identifier == selectedID && !$0.isHidden }) {
                     if controller.selectedTab !== kept { controller.selectedTab = kept }
                     if let key = builtTabs.first(where: { $0.value === kept })?.key {
@@ -737,8 +925,8 @@ extension FrontAMTabs {
                 }
             }
             if UIDevice.current.userInterfaceIdiom == .pad {
-                let target = (tab as? UITabGroup)?.selectedChild ?? tab
-                let current = (tabBarController.selectedTab as? UITabGroup)?.selectedChild ?? tabBarController.selectedTab
+                let target = Self.resolvedSelectedTab(tab) ?? tab
+                let current = Self.resolvedSelectedTab(tabBarController.selectedTab)
                 if let current, current.identifier == target.identifier,
                    let id = builtTabs.first(where: { $0.value.identifier == target.identifier })?.key {
                     popToRootIfPossible(for: id, tab: target)
@@ -756,7 +944,7 @@ extension FrontAMTabs {
                group.selectedChild !== primaryTab {
                 group.selectedChild = primaryTab
             }
-            let effectiveTab = (selectedTab as? UITabGroup)?.selectedChild ?? selectedTab
+            let effectiveTab = Self.resolvedSelectedTab(selectedTab) ?? selectedTab
             guard let id = builtTabs.first(where: { $0.value.identifier == effectiveTab.identifier })?.key else { return }
             activateGroupContainerIfNeeded(for: id)
             if selection.wrappedValue != id {
@@ -792,7 +980,19 @@ extension FrontAMTabs {
 
         public func tabBarController(_ tabBarController: UITabBarController,
                                      sidebar: UITabBarController.Sidebar,
+                                     itemFor request: UITabSidebarItem.Request) -> UITabSidebarItem {
+            let item = UITabSidebarItem(request: request)
+            configureSidebarItem(item, in: tabBarController)
+            return item
+        }
+
+        public func tabBarController(_ tabBarController: UITabBarController,
+                                     sidebar: UITabBarController.Sidebar,
                                      update item: UITabSidebarItem) {
+            configureSidebarItem(item, in: tabBarController)
+        }
+
+        private func configureSidebarItem(_ item: UITabSidebarItem, in tabBarController: UITabBarController) {
             var content = item.defaultContentConfiguration()
             var background = item.defaultBackgroundConfiguration()
             let itemTab: UITab?
@@ -804,13 +1004,24 @@ extension FrontAMTabs {
             if itemTab is UISearchTab, content.image == nil {
                 content.image = UIImage(systemName: "magnifyingglass")
             }
-            if !(itemTab is UITabGroup) {
-                content.imageProperties.reservedLayoutSize = CGSize(
-                    width: UIListContentConfiguration.ImageProperties.standardDimension,
-                    height: 0
-                )
+            let isSectionHeaderGroup: Bool
+            if let group = itemTab as? UITabGroup {
+                isSectionHeaderGroup = !group.isSidebarDestination
+            } else {
+                isSectionHeaderGroup = false
             }
-            let isSelected = item.configurationState.isSelected && !(itemTab is UITabGroup)
+            if !isSectionHeaderGroup {
+                if let image = content.image, !image.isSymbolImage {
+                    content.imageProperties.maximumSize = CGSize(width: 22, height: 22)
+                    content.imageProperties.reservedLayoutSize = CGSize(width: 28, height: 22)
+                } else {
+                    content.imageProperties.reservedLayoutSize = CGSize(
+                        width: UIListContentConfiguration.ImageProperties.standardDimension,
+                        height: 0
+                    )
+                }
+            }
+            let isSelected = item.configurationState.isSelected && !isSectionHeaderGroup
             if isSelected {
                 background.backgroundColor = UIColor { traits in
                     traits.userInterfaceStyle == .dark

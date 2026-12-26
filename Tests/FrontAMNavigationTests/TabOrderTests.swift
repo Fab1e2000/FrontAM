@@ -316,4 +316,210 @@ final class TabOrderTests: XCTestCase {
         XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .pad), .never)
         XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .phone), .onScrollDown)
     }
+
+    @MainActor func testNestedSidebarDestinationFolderGroupsDisplayAndSelectCorrectly() async throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+
+        struct Host: View {
+            @State var selection = "home"
+            let homeVC: UIViewController
+            let folderVC: UIViewController
+            let emptyFolderVC: UIViewController
+            let childPlaylistVC: UIViewController
+            let rootPlaylistVC: UIViewController
+
+            var body: some View {
+                let groups = [
+                    FrontAMTabGroup(
+                        identifier: "sidebar.playlists",
+                        title: "播放列表",
+                        nodes: [
+                            .tab("all_playlists"),
+                            .tab("favorites"),
+                            .group(FrontAMTabGroup(
+                                identifier: "sidebar.folder.f1",
+                                title: "test",
+                                image: UIImage(systemName: "folder"),
+                                destinationTab: "folder:f1",
+                                collapsedByDefault: true,
+                                nodes: [.tab("pl:child")],
+                                sidebarOnly: true,
+                                allowsReordering: false
+                            )),
+                            .group(FrontAMTabGroup(
+                                identifier: "sidebar.folder.empty",
+                                title: "empty",
+                                image: UIImage(systemName: "folder"),
+                                destinationTab: "folder:empty",
+                                collapsedByDefault: true,
+                                nodes: [],
+                                sidebarOnly: true,
+                                allowsReordering: false
+                            )),
+                            .tab("pl:preloaded"),
+                            .tab("pl:root"),
+                        ],
+                        sidebarOnly: true
+                    ),
+                ]
+                let fixedBadge: UIImage = {
+                    let s = CGSize(width: 22, height: 22)
+                    return UIGraphicsImageRenderer(size: s).image { _ in
+                        UIColor.blue.setFill()
+                        UIBezierPath(roundedRect: CGRect(origin: .zero, size: s), cornerRadius: 5).fill()
+                    }.withRenderingMode(.alwaysOriginal)
+                }()
+                FrontAMTabs(selection: $selection, order: { ["home"] }, sidebarGroups: { groups }) { _ in
+                    [
+                        FrontAMTabItem(id: "home", identifier: "home", title: "Home", makeController: { homeVC }),
+                        FrontAMTabItem(id: "all_playlists", identifier: "all_playlists", title: "所有播放列表",
+                                       image: UIImage(systemName: "square.grid.2x2"), makeController: { UIViewController() }),
+                        FrontAMTabItem(id: "favorites", identifier: "favorites", title: "喜爱歌曲",
+                                       image: fixedBadge, makeController: { UIViewController() }),
+                        FrontAMTabItem(id: "folder:f1", identifier: "folder:f1", title: "test",
+                                       image: UIImage(systemName: "folder"), makeController: { folderVC }),
+                        FrontAMTabItem(id: "folder:empty", identifier: "folder:empty", title: "empty",
+                                       image: UIImage(systemName: "folder"), makeController: { emptyFolderVC }),
+                        FrontAMTabItem(id: "pl:child", identifier: "pl:child", title: "Child Playlist",
+                                       makeController: { childPlaylistVC }),
+                        FrontAMTabItem(id: "pl:preloaded", identifier: "pl:preloaded", title: "神作",
+                                       image: fixedBadge, makeController: { UIViewController() }),
+                        FrontAMTabItem(id: "pl:root", identifier: "pl:root", title: "Root Playlist",
+                                       image: {
+                                           let s = CGSize(width: 22, height: 22)
+                                           let asset = UIImageAsset()
+                                           for scale: CGFloat in [1, 2, 3] {
+                                               let fmt = UIGraphicsImageRendererFormat()
+                                               fmt.scale = scale
+                                               let l = UIGraphicsImageRenderer(size: s, format: fmt).image { _ in UIColor.gray.setFill(); UIBezierPath(roundedRect: CGRect(origin: .zero, size: s), cornerRadius: 5).fill() }.withRenderingMode(.alwaysOriginal)
+                                               let d = UIGraphicsImageRenderer(size: s, format: fmt).image { _ in UIColor.darkGray.setFill(); UIBezierPath(roundedRect: CGRect(origin: .zero, size: s), cornerRadius: 5).fill() }.withRenderingMode(.alwaysOriginal)
+                                               asset.register(l, with: UITraitCollection { $0.userInterfaceStyle = .light; $0.displayScale = scale })
+                                               asset.register(d, with: UITraitCollection { $0.userInterfaceStyle = .dark; $0.displayScale = scale })
+                                           }
+                                           return asset.image(with: UITraitCollection { $0.userInterfaceStyle = .light; $0.displayScale = 2 }).withRenderingMode(.alwaysOriginal)
+                                       }(),
+                                       makeController: { rootPlaylistVC }),
+                    ]
+                }
+            }
+        }
+
+        let homeVC = UIViewController(); homeVC.title = "home"
+        let folderVC = UIViewController(); folderVC.title = "folder:f1"
+        let emptyFolderVC = UIViewController(); emptyFolderVC.title = "folder:empty"
+        let childPlaylistVC = UIViewController(); childPlaylistVC.title = "pl:child"
+        let rootPlaylistVC = UIViewController(); rootPlaylistVC.title = "pl:root"
+
+        let host = UIHostingController(rootView: Host(
+            homeVC: homeVC,
+            folderVC: folderVC,
+            emptyFolderVC: emptyFolderVC,
+            childPlaylistVC: childPlaylistVC,
+            rootPlaylistVC: rootPlaylistVC
+        ))
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 1210, height: 834))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+
+        func findTabBarController(in vc: UIViewController?) -> UITabBarController? {
+            if let tbc = vc as? UITabBarController { return tbc }
+            for child in vc?.children ?? [] {
+                if let found = findTabBarController(in: child) { return found }
+            }
+            return nil
+        }
+
+        let tbc = try XCTUnwrap(findTabBarController(in: host))
+        let playlistsRoot = try XCTUnwrap(tbc.tabs.compactMap { $0 as? UITabGroup }.first)
+        XCTAssertEqual(playlistsRoot.children.count, 6)
+
+        let folderGroup = try XCTUnwrap(playlistsRoot.children[2] as? UITabGroup)
+        XCTAssertTrue(folderGroup.isSidebarDestination)
+        XCTAssertTrue(folderGroup.isCollapsedByDefault)
+        XCTAssertEqual(folderGroup.children.count, 1)
+        let childTab = try XCTUnwrap(folderGroup.children.first)
+
+        let emptyGroup = try XCTUnwrap(playlistsRoot.children[3] as? UITabGroup)
+        XCTAssertTrue(emptyGroup.isSidebarDestination)
+
+        func makeBadge(color: UIColor) -> UIImage {
+            let size = CGSize(width: 22, height: 22)
+            let renderer = UIGraphicsImageRenderer(size: size)
+            return renderer.image { _ in
+                color.setFill()
+                UIBezierPath(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 5).fill()
+            }.withRenderingMode(.alwaysOriginal)
+        }
+        let rootPlTab = try XCTUnwrap(playlistsRoot.children[5])
+        func assertSidebarAlignment() {
+            var expectedRows: [String: (labelX: CGFloat, iconCenterX: CGFloat)] = [:]
+            func visit(_ view: UIView) {
+                if let cell = view as? UICollectionViewCell {
+                    var imgs: [CGRect] = []
+                    var lbls: [(String, CGRect)] = []
+                    func sub(_ v: UIView) {
+                        if let iv = v as? UIImageView, !iv.isHidden, iv.image != nil {
+                            imgs.append(iv.convert(iv.bounds, to: window))
+                        } else if let l = v as? UILabel, !l.isHidden, let t = l.text, !t.isEmpty {
+                            lbls.append((t, l.convert(l.bounds, to: window)))
+                        }
+                        for c in v.subviews { sub(c) }
+                    }
+                    sub(cell)
+                    if let firstLabel = lbls.first, let firstImg = imgs.first,
+                       ["所有播放列表", "喜爱歌曲", "test", "empty", "神作", "Root Playlist"].contains(firstLabel.0) {
+                        expectedRows[firstLabel.0] = (firstLabel.1.minX, firstImg.midX)
+                    }
+                }
+                for c in view.subviews { visit(c) }
+            }
+            visit(tbc.view)
+            let reference = expectedRows["所有播放列表"]
+            XCTAssertNotNil(reference)
+            if let reference {
+                for (rowTitle, metrics) in expectedRows {
+                    XCTAssertEqual(metrics.labelX, reference.labelX, accuracy: 0.5,
+                                   "Sidebar title misaligned for \(rowTitle)")
+                    XCTAssertEqual(metrics.iconCenterX, reference.iconCenterX, accuracy: 0.5,
+                                   "Sidebar icon center misaligned for \(rowTitle)")
+                }
+            }
+        }
+        assertSidebarAlignment()
+        rootPlTab.image = makeBadge(color: .red)
+        tbc.sidebar.reconfigureItem(for: rootPlTab)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        assertSidebarAlignment()
+
+        // 1. Select folder destination itself -> folderVC must be visible in window
+        tbc.selectedTab = folderGroup
+        tbc.delegate?.tabBarController?(tbc, didSelectTab: folderGroup, previousTab: tbc.tabs.first)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNotNil(folderVC.view.window, "Folder destination VC should be mounted in window")
+
+        // 2. Select child playlist inside folder -> childPlaylistVC must be visible in window
+        tbc.selectedTab = childTab
+        tbc.delegate?.tabBarController?(tbc, didSelectTab: childTab, previousTab: folderGroup)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNotNil(childPlaylistVC.view.window, "Child playlist VC inside folder should be mounted in window")
+
+        // 3. Re-select folder destination after child was selected -> folderVC must become visible again
+        tbc.selectedTab = folderGroup
+        tbc.delegate?.tabBarController?(tbc, didSelectTab: folderGroup, previousTab: childTab)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNotNil(folderVC.view.window, "Re-selecting folder after child should mount folderVC again")
+
+        // 4. Select empty folder -> emptyFolderVC must be visible in window
+        tbc.selectedTab = emptyGroup
+        tbc.delegate?.tabBarController?(tbc, didSelectTab: emptyGroup, previousTab: folderGroup)
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNotNil(emptyFolderVC.view.window, "Empty folder destination VC should be mounted in window")
+    }
 }
