@@ -565,6 +565,13 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                         .transition(.opacity)
                                 }
                             }
+                            .overlay(alignment: .bottomTrailing) {
+                                if showsSingAlongButton(for: song), let singAlong = playerActions?.singAlong {
+                                    singAlongButton(for: song, model: singAlong)
+                                        .padding(.bottom, 18)
+                                        .transition(.opacity)
+                                }
+                            }
                             .allowsHitTesting(isPortraitSubpage)
                             .accessibilityHidden(!isPortraitSubpage)
 
@@ -710,6 +717,13 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     .overlay(alignment: .bottomLeading) {
                         if isSplit && showsLyricsOptionsButton {
                             lyricsOptionsButton
+                                .padding(.bottom, 18)
+                                .transition(.opacity)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if isSplit, showsSingAlongButton(for: song), let singAlong = playerActions?.singAlong {
+                            singAlongButton(for: song, model: singAlong)
                                 .padding(.bottom, 18)
                                 .transition(.opacity)
                         }
@@ -1079,6 +1093,18 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         page == .lyrics && currentLyricsHasTranslation
     }
 
+    private func showsSingAlongButton(for song: PlayerTrack) -> Bool {
+        guard page == .lyrics, !textSize.isAccessibilitySize,
+              let singAlong = playerActions?.singAlong else { return false }
+        return singAlong.canPresent(for: song)
+    }
+
+    private func singAlongButton(for song: PlayerTrack, model: PlayerSingAlong) -> some View {
+        NowPlayingSingAlongButton(model: model, track: song, onPressingChange: { touchesControls = $0 }) {
+            registerAppleMusicControlsActivity()
+        }
+    }
+
     private func toggleLyricsTranslation() {
         showsLyricsTranslation.toggle()
         registerAppleMusicControlsActivity()
@@ -1278,11 +1304,19 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)
                         .transition(.opacity)
                 }
-            } else if showsLyricsOptionsButton && !hidesLyricsControls {
-                lyricsOptionsButton
-                    .position(x: 22, y: rows.contentBottom - 22)
-                    .offset(x: stageLayout.columnMinX)
-                    .transition(.opacity)
+            } else if !hidesLyricsControls {
+                if showsLyricsOptionsButton {
+                    lyricsOptionsButton
+                        .position(x: 22, y: rows.contentBottom - 22)
+                        .offset(x: stageLayout.columnMinX)
+                        .transition(.opacity)
+                }
+                if showsSingAlongButton(for: song), let singAlong = playerActions?.singAlong {
+                    singAlongButton(for: song, model: singAlong)
+                        .position(x: stageLayout.columnWidth - 22, y: rows.contentBottom - 22)
+                        .offset(x: stageLayout.columnMinX)
+                        .transition(.opacity)
+                }
             }
         }
         .environment(\.nowPlayingLayout, layout)
