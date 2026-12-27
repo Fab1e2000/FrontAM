@@ -17,3 +17,8 @@
 "重试" = "Retry";
 "隐藏翻译" = "Hide Translation";
 "音频质量设置" = "Audio Quality Settings";
+"唱歌" = "Sing";
+"唱歌模式" = "Sing Mode";
+"关" = "Off";
+"人声 %lld%%" = "Vocals %lld%%";
+"调低原唱人声，跟着伴奏唱" = "Turn down the original vocals and sing along";

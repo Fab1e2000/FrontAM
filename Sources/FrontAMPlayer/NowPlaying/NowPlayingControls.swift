@@ -177,6 +177,9 @@ struct NowPlayingProgressControl: View {
                 if player.issue != nil {
                     Image(systemName: "exclamationmark.circle")
                         .nowPlayingPlusLighter(NowPlayingVisualHierarchy.audioQualityTextOpacity)
+                } else if actions.singAlong.isActive(for: song) {
+                    NowPlayingSingAlongBadge(isAdjusting: actions.singAlong.isAdjusting)
+                        .transition(.opacity)
                 } else {
                     NowPlayingAudioQualityControl(
                         quality: actions.audioQuality(for: song),
@@ -184,9 +187,11 @@ struct NowPlayingProgressControl: View {
                             ? { actions.openAudioQualitySettings() } : nil
                     )
                     .accessibilityIdentifier("player.audioQuality")
+                    .transition(.opacity)
                 }
             }
             .font(.system(size: effectiveTimeFontSize, weight: .medium).monospacedDigit())
+            .animation(.easeInOut(duration: 0.25), value: actions.singAlong.isActive(for: song))
         }
     }
 

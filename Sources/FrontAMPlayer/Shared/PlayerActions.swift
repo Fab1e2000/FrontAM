@@ -93,6 +93,7 @@ struct ReferenceSongMenuContents: View {
     private let audioQualitySettingsAction: (() -> Void)?
     public var playSimilar: ((PlayerTrack) -> Void)? = nil
     public var canPlaySimilar: (PlayerTrack) -> Bool = { _ in false }
+    public let singAlong = PlayerSingAlong()
     public init(isFavorite: @escaping (String) -> Bool, toggleFavorite: @escaping (String) -> Void,
          addToPlaylist: @escaping (String) -> Void, openAlbum: @escaping (String) -> Void,
          openArtist: @escaping (String) -> Void, artistNames: ((String) -> [String])? = nil,

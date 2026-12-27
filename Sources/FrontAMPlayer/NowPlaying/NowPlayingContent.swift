@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     let artworkTransition: ArtworkTransition
     @Environment(PlayerServices.self) private var services: PlayerServices?
+    @Environment(PlayerActions.self) private var playerActions: PlayerActions?
     private var portraitHorizontalPadding: CGFloat { ReferenceNowPlayingLayout.horizontalInset }
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
@@ -1024,6 +1025,52 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .accessibilityHidden(!showsLyricsOptionsButton || hidesControls)
     }
 
+    private func singAlongOverlay(for song: PlayerTrack, model: PlayerSingAlong, layout: ReferenceNowPlayingLayout) -> some View {
+        let inset = portraitHorizontalPadding
+        let hidesControls = hidesLyricsControls
+        let isShown = page == .lyrics && !hidesControls
+        return GeometryReader { proxy in
+            NowPlayingSingAlongButton(model: model, track: song, onPressingChange: { touchesControls = $0 }) {
+                registerAppleMusicControlsActivity()
+            }
+            .transformEnvironment(\.playerVisualsActive) {
+                if hidesControls { $0 = false }
+            }
+            .animation(
+                NowPlayingInterfaceTransition.controlAnimation(
+                    for: .progress,
+                    isVisible: !hidesControls,
+                    reducesMotion: accessibilityReduceMotion
+                )
+            ) {
+                $0.offset(
+                    y: hidesControls
+                        ? NowPlayingInterfaceTransition.hiddenOffset(for: .progress) * layout.verticalScale
+                        : 0
+                )
+            }
+            .animation(
+                NowPlayingInterfaceTransition.controlOpacityAnimation(
+                    isVisible: !hidesControls,
+                    reducesMotion: accessibilityReduceMotion
+                )
+            ) {
+                $0.opacity(hidesControls ? 0 : 1)
+            }
+            .padding(3)
+            .position(x: proxy.size.width - 19, y: layout.pageY(506))
+        }
+        .padding(.horizontal, inset)
+        .modifier(NowPlayingPagePresentation(
+            isVisible: page == .lyrics, page: .lyrics, selectedPage: page, change: pageChange,
+            animates: animatesPageChanges, isLyricsAccessory: true, phoneLandscape: false
+        ))
+        .padding(.horizontal, -inset)
+        .geometryGroup()
+        .allowsHitTesting(isShown)
+        .accessibilityHidden(!isShown)
+    }
+
     private var currentLyricsHasTranslation: Bool {
         lyricsContent.lyrics?.hasTranslation == true
     }
@@ -1223,6 +1270,13 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         .frame(width: stageLayout.lyricsOptionsFrame.width, height: stageLayout.lyricsOptionsFrame.height, alignment: .top)
                         .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)
                         .animation(rotationAnimation, value: wide)
+                }
+                if !wide, !textSize.isAccessibilitySize, let singAlong = playerActions?.singAlong,
+                   singAlong.isAvailable(song) {
+                    singAlongOverlay(for: song, model: singAlong, layout: layout)
+                        .frame(width: stageLayout.lyricsOptionsFrame.width, height: stageLayout.lyricsOptionsFrame.height, alignment: .top)
+                        .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)
+                        .transition(.opacity)
                 }
             } else if showsLyricsOptionsButton && !hidesLyricsControls {
                 lyricsOptionsButton
