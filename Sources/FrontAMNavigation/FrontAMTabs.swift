@@ -912,9 +912,9 @@ extension FrontAMTabs {
         func apply(_ order: [Tab], groups: [FrontAMTabGroup<Tab>] = [], to controller: UITabBarController, animated: Bool) {
             let nextGroups = Self.groupSignature(groups)
             guard appliedOrder != order || appliedGroups != nextGroups else { return }
+            let selectedID = Self.resolvedSelectedTab(controller.selectedTab)?.identifier
             let next = buildControllerTabs(order: order, groups: groups)
             guard order.compactMap({ builtTabs[$0] }).count == order.count else { return }
-            let selectedID = controller.selectedTab?.identifier
             performControllerUpdate {
                 controller.setTabs(next, animated: animated)
                 appliedOrder = order

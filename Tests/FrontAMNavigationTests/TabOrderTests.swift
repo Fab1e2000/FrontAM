@@ -272,6 +272,41 @@ final class TabOrderTests: XCTestCase {
         }
     }
 
+    @MainActor func testCompactPlaylistGroupOpensAllPlaylistsAndKeepsSelectionOnResize() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        var selection = "home"
+        let binding = Binding(get: { selection }, set: { selection = $0 })
+        let order = ["home", "search", "playlists"]
+        let children = ["playlists", "favorites"]
+        let groups = [FrontAMTabGroup(identifier: "sidebar.playlists", title: "播放列表",
+                                      replacesTopTab: "playlists", children: children, sidebarOnly: false)]
+        let items = (order + ["favorites"]).map { id in
+            FrontAMTabItem(id: id, identifier: id, title: id, makeController: { UIViewController() })
+        }
+        let tabs = FrontAMTabs(selection: binding, order: { order }, sidebarGroups: { groups }) { _ in items }
+        let coordinator = tabs.makeCoordinator()
+        let controller = UITabBarController()
+        controller.traitOverrides.horizontalSizeClass = .compact
+        controller.loadViewIfNeeded()
+        coordinator.updateItems(items, retaining: { _ in true })
+        coordinator.apply(order, groups: groups, to: controller, animated: false)
+        let group = try XCTUnwrap(controller.tabs.last as? UITabGroup)
+        let home = try XCTUnwrap(coordinator.builtTabs["home"])
+        controller.selectedTab = home
+        group.selectedChild = coordinator.builtTabs["favorites"]
+        XCTAssertTrue(coordinator.tabBarController(controller, shouldSelectTab: group))
+        controller.selectedTab = group
+        coordinator.tabBarController(controller, didSelectTab: group, previousTab: home)
+        coordinator.syncSelection(selection, desired: order, in: controller)
+        XCTAssertEqual(selection, "playlists")
+        XCTAssertTrue(group.selectedChild === coordinator.builtTabs["playlists"])
+        controller.traitOverrides.horizontalSizeClass = .regular
+        let wide = FrontAMTabGroup(identifier: "sidebar.playlists", title: "播放列表", children: children)
+        coordinator.apply(["home", "search"], groups: [wide], to: controller, animated: false)
+        XCTAssertEqual(selection, "playlists")
+        XCTAssertTrue(group.selectedChild === coordinator.builtTabs["playlists"])
+    }
+
     @MainActor func testSidebarGroupSelectionKeepsSelectedChild() throws {
         guard UIDevice.current.userInterfaceIdiom == .pad else { return }
         var selection = "home"
