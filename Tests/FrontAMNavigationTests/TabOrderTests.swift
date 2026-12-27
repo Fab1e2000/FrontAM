@@ -98,6 +98,55 @@ final class TabOrderTests: XCTestCase {
         XCTAssertNil(second.hidden)
     }
 
+    @MainActor func testReselectScrollsOnlyCurrentRootToAdjustedTop() throws {
+        final class ScrollProbe: UIScrollView {
+            var simulatedDrag = false
+            var simulatedDeceleration = false
+            override var isDragging: Bool { simulatedDrag }
+            override var isDecelerating: Bool { simulatedDeceleration }
+            override func stopScrollingAndZooming() {
+                simulatedDrag = false
+                simulatedDeceleration = false
+                super.stopScrollingAndZooming()
+            }
+        }
+
+        let root = UIViewController()
+        let scroll = ScrollProbe(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+        scroll.contentSize = CGSize(width: 320, height: 1800)
+        scroll.contentInset.top = 72
+        root.view.addSubview(scroll)
+        root.setContentScrollView(scroll, for: .top)
+        let nav = UINavigationController(rootViewController: root)
+        let items = [
+            FrontAMTabItem(id: "home", identifier: "home", title: "Home", makeController: { nav }),
+            FrontAMTabItem(id: "library", identifier: "library", title: "Library", makeController: { UIViewController() })
+        ]
+        let order = ["home", "library"]
+        let coordinator = FrontAMTabs(selection: .constant("home"), order: { order }) { _ in items }.makeCoordinator()
+        let controller = UITabBarController()
+        coordinator.updateItems(items, retaining: { _ in true })
+        coordinator.apply(order, to: controller, animated: false)
+        let home = try XCTUnwrap(coordinator.builtTabs["home"])
+        let library = try XCTUnwrap(coordinator.builtTabs["library"])
+        controller.selectedTab = home
+        controller.loadViewIfNeeded()
+        for motion in [\ScrollProbe.simulatedDrag, \ScrollProbe.simulatedDeceleration] {
+            scroll.contentOffset.y = 420
+            scroll[keyPath: motion] = true
+            _ = coordinator.tabBarController(controller, shouldSelectTab: library)
+            XCTAssertTrue(scroll[keyPath: motion])
+            XCTAssertEqual(scroll.contentOffset.y, 420)
+            XCTAssertFalse(coordinator.tabBarController(controller, shouldSelectTab: home))
+            XCTAssertFalse(scroll[keyPath: motion])
+            XCTAssertEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top)
+        }
+        scroll.contentOffset.y = 420
+        _ = coordinator.tabBarController(controller, shouldSelectTab: home)
+        XCTAssertEqual(scroll.contentOffset.y, -scroll.adjustedContentInset.top)
+        XCTAssertTrue(controller.selectedTab === home)
+    }
+
     @MainActor func testStaleSwiftUIRenderDuringNativeTabSwitchDoesNotSnapBack() throws {
         var selection = "home"
         let order = ["home", "library", "search"]

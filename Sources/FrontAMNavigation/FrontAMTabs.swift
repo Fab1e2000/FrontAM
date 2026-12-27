@@ -534,10 +534,26 @@ extension FrontAMTabs {
             return tab.viewController as? UINavigationController
         }
 
-        private func popToRootIfPossible(for id: Tab, tab: UITab) {
+        private func scrollReselectedRootToTop(_ tab: UITab, id: Tab) -> Bool {
             guard let nav = navigationController(for: id, tab: tab),
-                  nav.viewControllers.count > 1 else { return }
-            nav.popToRootViewController(animated: true)
+                  nav.transitionCoordinator == nil else { return false }
+            if nav.viewControllers.count > 1 {
+                // UIKit handles the native iPhone pop on reselection.
+                if UIDevice.current.userInterfaceIdiom == .pad {
+                    nav.popToRootViewController(animated: true)
+                }
+                return false
+            }
+            guard let scroll = nav.topViewController?.contentScrollView(for: .top),
+                  scroll.isScrollEnabled else { return false }
+            if scroll.isDragging || scroll.isDecelerating || scroll.isScrollAnimating {
+                scroll.stopScrollingAndZooming()
+            }
+            let top = -scroll.adjustedContentInset.top
+            guard scroll.contentOffset.y > top else { return false }
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top),
+                                    animated: scroll.window != nil && !UIAccessibility.isReduceMotionEnabled)
+            return true
         }
 
         fileprivate func handleCompactFallbackIfNeeded(in controller: UITabBarController, asyncSelectionUpdate: Bool = false) {
@@ -924,6 +940,7 @@ extension FrontAMTabs {
 
         public func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
             guard !isUpdatingController else { return true }
+            let current = Self.resolvedSelectedTab(tabBarController.selectedTab)
             if isCompactPad(tabBarController),
                let group = tab as? UITabGroup,
                let primaryID = primaryTopTab(forGroupIdentifier: group.identifier, groups: sidebarGroups()),
@@ -934,13 +951,12 @@ extension FrontAMTabs {
                     groupContainers[group.identifier]?.show(vc)
                 }
             }
-            if UIDevice.current.userInterfaceIdiom == .pad {
-                let target = Self.resolvedSelectedTab(tab) ?? tab
-                let current = Self.resolvedSelectedTab(tabBarController.selectedTab)
-                if let current, current.identifier == target.identifier,
-                   let id = builtTabs.first(where: { $0.value.identifier == target.identifier })?.key {
-                    popToRootIfPossible(for: id, tab: target)
-                }
+            let target = Self.resolvedSelectedTab(tab) ?? tab
+            if current?.identifier == target.identifier,
+               let match = builtTabs.first(where: { $0.value.identifier == target.identifier }),
+               scrollReselectedRootToTop(match.value, id: match.key) {
+                // Keep UIKit from reselecting the container during the scroll animation.
+                return false
             }
             return true
         }
