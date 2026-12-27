@@ -1272,7 +1272,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         .animation(rotationAnimation, value: wide)
                 }
                 if !wide, !textSize.isAccessibilitySize, let singAlong = playerActions?.singAlong,
-                   singAlong.isAvailable(song) {
+                   singAlong.canPresent(for: song) {
                     singAlongOverlay(for: song, model: singAlong, layout: layout)
                         .frame(width: stageLayout.lyricsOptionsFrame.width, height: stageLayout.lyricsOptionsFrame.height, alignment: .top)
                         .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)

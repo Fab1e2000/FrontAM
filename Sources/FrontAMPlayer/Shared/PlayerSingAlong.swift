@@ -15,14 +15,37 @@ import SwiftUI
 
     public internal(set) var isEnabled = false
     public internal(set) var vocalLevel = PlayerSingAlong.defaultVocalLevel
+    public private(set) var availabilityRevision: UInt64 = 0
     var isAdjusting = false
 
     public init() {}
 
     public var state: State { State(isEnabled: isEnabled, vocalLevel: vocalLevel) }
 
+    public func notifyAvailabilityChanged() {
+        availabilityRevision &+= 1
+    }
+
+    public func canPresent(for track: PlayerTrack) -> Bool {
+        _ = availabilityRevision
+        return isAvailable(track)
+    }
+
     public func isActive(for track: PlayerTrack) -> Bool {
-        isEnabled && isAvailable(track)
+        isEnabled && canPresent(for: track)
+    }
+
+    /// 供宿主在切歌无伴奏或加载伴奏失败时主动同步开关状态，不反向触发 onChange。
+    public func syncState(isEnabled: Bool, vocalLevel: Double? = nil) {
+        if let vocalLevel {
+            self.vocalLevel = min(max(vocalLevel, 0), 1)
+        }
+        if self.isEnabled != isEnabled {
+            self.isEnabled = isEnabled
+        }
+        if !isEnabled && isAdjusting {
+            isAdjusting = false
+        }
     }
 
     func setEnabled(_ enabled: Bool, for track: PlayerTrack) {
@@ -34,6 +57,14 @@ import SwiftUI
 
     func setVocalLevel(_ level: Double) {
         vocalLevel = min(max(level, 0), 1)
+    }
+
+    func setVocalLevel(_ level: Double, for track: PlayerTrack) {
+        let clamped = min(max(level, 0), 1)
+        let reachedBoundary = clamped != vocalLevel && (clamped == 0 || clamped == 1)
+        guard abs(clamped - vocalLevel) >= 0.005 || reachedBoundary else { return }
+        vocalLevel = clamped
+        onChange?(track, state)
     }
 
     func commitVocalLevel(for track: PlayerTrack) {

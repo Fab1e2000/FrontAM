@@ -191,7 +191,7 @@ struct NowPlayingSingAlongButton: View {
         }
         if didAdjust {
             let delta = Double((lastTranslation - anchorTranslation) / max(expandedHeight, 1))
-            model.setVocalLevel(anchorLevel - delta)
+            model.setVocalLevel(anchorLevel - delta, for: track)
         }
     }
 
@@ -204,7 +204,7 @@ struct NowPlayingSingAlongButton: View {
 
     private func adjustVocalLevel(by step: Double) {
         guard model.isEnabled else { return }
-        model.setVocalLevel(model.vocalLevel + step)
+        model.setVocalLevel(model.vocalLevel + step, for: track)
         model.commitVocalLevel(for: track)
     }
 
