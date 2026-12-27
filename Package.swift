@@ -34,7 +34,7 @@ if let enumerator = FileManager.default.enumerator(
 let package = Package(
     name: "FrontAM",
     defaultLocalization: "zh-Hans",
-    platforms: [.iOS("27.0")],
+    platforms: [.iOS("26.0")],
     products: [
         .library(name: "FrontAMCore", targets: ["FrontAMCore"]),
         .library(name: "FrontAMPlayer", targets: ["FrontAMPlayer"]),

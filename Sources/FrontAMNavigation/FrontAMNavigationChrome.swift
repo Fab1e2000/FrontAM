@@ -69,10 +69,12 @@ public final class FrontAMNavigationChrome: NSObject, UISearchResultsUpdating, U
         if item.title != title { item.title = title }
         let effectiveMode: UINavigationItem.LargeTitleDisplayMode = (isRoot && locksLargeTitleOnRoot) ? .always : mode
         if item.largeTitleDisplayMode != effectiveMode { item.largeTitleDisplayMode = effectiveMode }
-        let minimizesOnScroll = isRoot && UIDevice.current.userInterfaceIdiom != .pad
-        item.navigationBarMinimization.minimizationBehavior = minimizesOnScroll ? .onScrollDown : .never
-        item.navigationBarMinimization.restorationBehavior = minimizesOnScroll ? .atScrollEdge : .automatic
-        item.navigationBarMinimization.safeAreaAdjustment = minimizesOnScroll ? .disabled : .automatic
+        if #available(iOS 27.0, *) {
+            let minimizesOnScroll = isRoot && UIDevice.current.userInterfaceIdiom != .pad
+            item.navigationBarMinimization.minimizationBehavior = minimizesOnScroll ? .onScrollDown : .never
+            item.navigationBarMinimization.restorationBehavior = minimizesOnScroll ? .atScrollEdge : .automatic
+            item.navigationBarMinimization.safeAreaAdjustment = minimizesOnScroll ? .disabled : .automatic
+        }
     }
     public func setColorScheme(_ scheme: ColorScheme?) {
         setColorScheme(scheme, navigationBar: scheme)
@@ -370,17 +372,22 @@ private struct LibraryHomeChrome: ViewModifier {
     @Environment(\.libraryNavigationChrome) private var chrome
     private var minimizesOnScroll: Bool { UIDevice.current.userInterfaceIdiom != .pad }
     @ViewBuilder func body(content: Content) -> some View {
+        let base = content
         if chrome != nil {
+            applyMinimization(to: base)
+        } else {
+            applyMinimization(to: base.navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge))
+        }
+    }
+
+    @ViewBuilder private func applyMinimization(to content: some View) -> some View {
+        if #available(iOS 27.0, *) {
             content
                 .toolbarMinimizationBehavior(minimizesOnScroll ? .onScrollDown : .never, for: .navigationBar)
                 .toolbarMinimizationRestoration(minimizesOnScroll ? .atScrollEdge : .automatic, for: .navigationBar)
                 .toolbarMinimizationSafeAreaAdjustment(minimizesOnScroll ? .disabled : .automatic, for: .navigationBar)
-        }
-        else {
-            content.navigationTitle(title).toolbarTitleDisplayMode(.inlineLarge)
-                .toolbarMinimizationBehavior(minimizesOnScroll ? .onScrollDown : .never, for: .navigationBar)
-                .toolbarMinimizationRestoration(minimizesOnScroll ? .atScrollEdge : .automatic, for: .navigationBar)
-                .toolbarMinimizationSafeAreaAdjustment(minimizesOnScroll ? .disabled : .automatic, for: .navigationBar)
+        } else {
+            content
         }
     }
 }

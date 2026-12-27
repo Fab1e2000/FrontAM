@@ -725,7 +725,17 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let projectedDistance = targetContentOffset.pointee.y - top
         guard velocity.y < -2 || (velocity.y < -0.5 && projectedDistance < scrollView.bounds.width) else { return }
         guard !environment.accessibilityReduceMotion,
-              let link = scrollView.window?.windowScene?.displayLink(target: self, selector: #selector(advanceHeaderReturn(_:))) else {
+              let scene = scrollView.window?.windowScene else {
+            targetContentOffset.pointee.y = top
+            return
+        }
+        let maybeLink: CADisplayLink?
+        if #available(iOS 27.0, *) {
+            maybeLink = scene.displayLink(target: self, selector: #selector(advanceHeaderReturn(_:)))
+        } else {
+            maybeLink = scene.screen.displayLink(withTarget: self, selector: #selector(advanceHeaderReturn(_:)))
+        }
+        guard let link = maybeLink else {
             targetContentOffset.pointee.y = top
             return
         }

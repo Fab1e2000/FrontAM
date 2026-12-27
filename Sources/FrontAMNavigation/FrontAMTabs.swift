@@ -294,17 +294,19 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
     private static func applySelectedItemAppearance(_ style: UIUserInterfaceStyle, to bar: UITabBar) {
         // UIKit consults the selected item's edge appearance while zooming over scrolling content.
         if bar.overrideUserInterfaceStyle != style { bar.overrideUserInterfaceStyle = style }
-        guard let item = bar.selectedItem else { return }
-        let standard = item.standardAppearance ?? bar.standardAppearance
-        if item.standardAppearance?.overrideUserInterfaceStyle != style {
-            let appearance = standard.copy()
-            appearance.overrideUserInterfaceStyle = style
-            item.standardAppearance = appearance
-        }
-        if item.scrollEdgeAppearance?.overrideUserInterfaceStyle != style {
-            let appearance = (item.scrollEdgeAppearance ?? bar.scrollEdgeAppearance ?? standard).copy()
-            appearance.overrideUserInterfaceStyle = style
-            item.scrollEdgeAppearance = appearance
+        if #available(iOS 27.0, *) {
+            guard let item = bar.selectedItem else { return }
+            let standard = item.standardAppearance ?? bar.standardAppearance
+            if item.standardAppearance?.overrideUserInterfaceStyle != style {
+                let appearance = standard.copy()
+                appearance.overrideUserInterfaceStyle = style
+                item.standardAppearance = appearance
+            }
+            if item.scrollEdgeAppearance?.overrideUserInterfaceStyle != style {
+                let appearance = (item.scrollEdgeAppearance ?? bar.scrollEdgeAppearance ?? standard).copy()
+                appearance.overrideUserInterfaceStyle = style
+                item.scrollEdgeAppearance = appearance
+            }
         }
     }
 
@@ -397,8 +399,14 @@ extension FrontAMTabs {
         }
 
         fileprivate func reportSidebarVisibility(of controller: UITabBarController) {
+            let sidebarAvailable: Bool
+            if #available(iOS 27.0, *) {
+                sidebarAvailable = controller.sidebar.isAvailable
+            } else {
+                sidebarAvailable = controller.traitCollection.horizontalSizeClass == .regular
+            }
             let visible = UIDevice.current.userInterfaceIdiom == .pad
-                && controller.sidebar.isAvailable
+                && sidebarAvailable
                 && !controller.sidebar.isHidden
             guard lastReportedSidebarVisible != visible else { return }
             lastReportedSidebarVisible = visible
@@ -752,7 +760,9 @@ extension FrontAMTabs {
                 return destItem.makeController()
             }
             group.isSidebarDestination = true
-            group.isCollapsedByDefault = spec.collapsedByDefault
+            if #available(iOS 26.1, *) {
+                group.isCollapsedByDefault = spec.collapsedByDefault
+            }
             group.preferredPlacement = spec.sidebarOnly ? .sidebarOnly : .optional
             group.allowsReordering = spec.allowsReordering
             builtGroups[spec.identifier] = group

@@ -302,15 +302,17 @@ final class TabOrderTests: XCTestCase {
         chrome.attach(controller)
         chrome.apply()
 
-        let minimization = controller.navigationItem.navigationBarMinimization
-        if UIDevice.current.userInterfaceIdiom == .pad {
-            XCTAssertEqual(minimization.minimizationBehavior, .never)
-            XCTAssertEqual(minimization.restorationBehavior, .automatic)
-            XCTAssertEqual(minimization.safeAreaAdjustment, .automatic)
-        } else {
-            XCTAssertEqual(minimization.minimizationBehavior, .onScrollDown)
-            XCTAssertEqual(minimization.restorationBehavior, .atScrollEdge)
-            XCTAssertEqual(minimization.safeAreaAdjustment, .disabled)
+        if #available(iOS 27, *) {
+            let minimization = controller.navigationItem.navigationBarMinimization
+            if UIDevice.current.userInterfaceIdiom == .pad {
+                XCTAssertEqual(minimization.minimizationBehavior, .never)
+                XCTAssertEqual(minimization.restorationBehavior, .automatic)
+                XCTAssertEqual(minimization.safeAreaAdjustment, .automatic)
+            } else {
+                XCTAssertEqual(minimization.minimizationBehavior, .onScrollDown)
+                XCTAssertEqual(minimization.restorationBehavior, .atScrollEdge)
+                XCTAssertEqual(minimization.safeAreaAdjustment, .disabled)
+            }
         }
 
         XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .pad), .never)
@@ -437,7 +439,7 @@ final class TabOrderTests: XCTestCase {
 
         let folderGroup = try XCTUnwrap(playlistsRoot.children[2] as? UITabGroup)
         XCTAssertTrue(folderGroup.isSidebarDestination)
-        XCTAssertTrue(folderGroup.isCollapsedByDefault)
+        if #available(iOS 26.1, *) { XCTAssertTrue(folderGroup.isCollapsedByDefault) }
         XCTAssertEqual(folderGroup.children.count, 1)
         let childTab = try XCTUnwrap(folderGroup.children.first)
 
