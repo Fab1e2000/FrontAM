@@ -325,12 +325,17 @@ public struct PlaylistDetailView: View {
                 ? "\(summary)|\(layoutKey)"
                 : "\(summary)|\(layoutKey)|" + artists.map { $0.id + $0.name }.joined(separator: "|")
         }()
+        let headerBottomPadding: CGFloat = hasFeaturedHeader
+            ? 20
+            : (usesSplitHeader
+                ? (isCompactLandscape ? 20 : 28)
+                : (tracks.isEmpty && !awaitingDetail ? 39 : 24))
         var list = NativePlaylistTrackList(
             songs: awaitingDetail ? [] : displayed.tracks,
             title: playlist.title,
             header: AnyView(header(playlist, tracks: tracks, input: input, displayed: displayed)
                 .padding(.horizontal, (hasFeaturedHeader || usesImmersiveHeader || usesSplitHeader) ? 0 : 20)
-                .padding(.bottom, hasFeaturedHeader ? 20 : (tracks.isEmpty ? 39 : (usesSplitHeader ? (isCompactLandscape ? 20 : 28) : 24)))),
+                .padding(.bottom, headerBottomPadding)),
             banner: errorBanner,
             footer: summaryFooter,
             showsAddMusicRow: query.isEmpty && playlist.canEditTracks,
