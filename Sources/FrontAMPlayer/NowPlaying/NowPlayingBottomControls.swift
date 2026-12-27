@@ -10,6 +10,7 @@ struct NowPlayingBottomControls: View {
     private var accessibilityReduceMotion
 
     @Environment(\.nowPlayingLayout) private var layout
+    @Environment(\.nowPlayingRotationAnimation) private var rotationAnimation
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(PlayerState.self) private var player
 
@@ -24,6 +25,8 @@ struct NowPlayingBottomControls: View {
     let onToggleTranslation: () -> Void
     let onLyricsOptionsMenuVisibilityChange: ((Bool) -> Void)?
     let onImportLyrics: (() -> Void)?
+    let landscapeRows: LandscapePlayerRows?
+    let isPageChange: Bool
     let isInterfaceHidden: Bool
 
     init(
@@ -36,8 +39,12 @@ struct NowPlayingBottomControls: View {
         onToggleTranslation: @escaping () -> Void = {},
         onLyricsOptionsMenuVisibilityChange: ((Bool) -> Void)? = nil,
         onImportLyrics: (() -> Void)?,
-        isInterfaceHidden: Bool
+        isInterfaceHidden: Bool,
+        landscapeRows: LandscapePlayerRows? = nil,
+        isPageChange: Bool = false
     ) {
+        self.landscapeRows = landscapeRows
+        self.isPageChange = isPageChange
         self.song = song
         self.page = page
         self.onPageTap = onPageTap
@@ -51,7 +58,7 @@ struct NowPlayingBottomControls: View {
     }
 
     var body: some View {
-        if layout.hasSeparateControls {
+        if layout.hasSeparateControls && landscapeRows == nil {
             ScrollView {
                 stackedControls
             }
@@ -59,8 +66,8 @@ struct NowPlayingBottomControls: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             .defaultScrollAnchor(.center, for: .alignment)
-        } else if dynamicTypeSize.isAccessibilitySize {
-            stackedControls.padding(.top, max(0, layout.controlsY(571) - 26))
+        } else if dynamicTypeSize.isAccessibilitySize && landscapeRows == nil {
+            stackedControls.padding(.top, max(0, layout.progressControlY - 26))
         } else {
             referenceLayout
         }
@@ -97,7 +104,7 @@ struct NowPlayingBottomControls: View {
                 NowPlayingProgressControl(song: song)
             }
             interfaceLayer(.transport) {
-                NowPlayingTransportControls()
+                NowPlayingTransportControls(isHidden: isInterfaceHidden || hidesPlayback)
             }
             .frame(height: 82)
             interfaceLayer(.volume) {
@@ -113,37 +120,58 @@ struct NowPlayingBottomControls: View {
     }
 
     private var referenceLayout: some View {
-        GeometryReader { proxy in
+        let isLandscape = landscapeRows != nil
+        let resolvedRotationAnimation = rotationAnimation
+            ?? NowPlayingRotationTransition.geometryAnimation(reducesMotion: accessibilityReduceMotion)
+        return GeometryReader { proxy in
             ZStack {
                 interfaceLayer(.progress) {
                     NowPlayingProgressControl(song: song)
                 }
-                .position(x: proxy.size.width / 2, y: layout.controlsY(571))
+                .position(x: proxy.size.width / 2, y: landscapeRows?.progressControlY ?? layout.progressControlY)
 
                 interfaceLayer(.transport) {
-                    NowPlayingTransportControls()
+                    NowPlayingTransportControls(isHidden: isInterfaceHidden || hidesPlayback)
                 }
-                .position(x: proxy.size.width / 2, y: layout.controlsY(652.5))
+                .position(x: proxy.size.width / 2, y: landscapeRows?.transportY ?? layout.transportY)
 
                 interfaceLayer(.volume) {
                     NowPlayingVolumeControl(isInterfaceHidden: isInterfaceHidden)
                 }
-                .position(x: proxy.size.width / 2, y: layout.controlsY(744.5))
+                .position(x: proxy.size.width / 2, y: landscapeRows?.volumeY ?? layout.volumeControlY)
 
                 interfaceLayer(.pageSelector) {
                     NowPlayingPageSelector(page: page, onPageTap: onPageTap, hasLyrics: hasLyrics)
                 }
-                .position(x: proxy.size.width / 2, y: layout.controlsY(796))
+                .position(x: proxy.size.width / 2, y: landscapeRows?.selectorY ?? layout.selectorY)
             }
+            .animation(resolvedRotationAnimation, value: isLandscape)
         }
-        .frame(height: Self.overlayHeight)
+        .frame(height: landscapeRows?.height ?? Self.overlayHeight)
+        .animation(resolvedRotationAnimation, value: isLandscape)
+    }
+
+    private var hidesPlayback: Bool {
+        landscapeRows != nil && page != .artwork
     }
 
     private func interfaceLayer<Content: View>(
         _ layer: NowPlayingInterfaceTransition.ControlLayer,
         @ViewBuilder content: () -> Content
     ) -> some View {
-        content()
+        let hidden = layer != .pageSelector && hidesPlayback
+        return content()
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
+            .animation(
+                NowPlayingRotationTransition.controlsOpacityAnimation(
+                    isPageChange: isPageChange,
+                    isShowing: !hidden,
+                    reducesMotion: accessibilityReduceMotion
+                ),
+                value: hidden
+            )
             .transformEnvironment(\.playerVisualsActive) {
                 if layer == .progress && isInterfaceHidden { $0 = false }
             }

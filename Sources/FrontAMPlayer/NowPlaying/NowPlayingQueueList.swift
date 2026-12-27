@@ -895,9 +895,20 @@ struct NowPlayingQueueList: UIViewRepresentable {
             let browsingDeepInQueue = previousQueueOffset >= list.headerHeight - HistoryStops.restTolerance
                 || collectionView?.isTracking == true || collectionView?.isDecelerating == true
                 || collectionView?.hasActiveDrag == true
-            let targetQueueOffset = (trackChanged && !browsingDeepInQueue && !sameSong) ? 0 : max(0, previousQueueOffset)
             let insetChanged = previousList?.horizontalInset != list.horizontalInset
             let headerHeightChanged = hasApplied && previousList?.headerHeight != list.headerHeight
+            let targetQueueOffset: CGFloat = if trackChanged && !browsingDeepInQueue && !sameSong {
+                0
+            } else if headerHeightChanged, let previousHeaderHeight = previousList?.headerHeight {
+                NowPlayingRotationTransition.preservedQueueOffset(
+                    previousOffset: previousQueueOffset,
+                    previousHeaderHeight: previousHeaderHeight,
+                    newHeaderHeight: list.headerHeight,
+                    restTolerance: HistoryStops.restTolerance
+                )
+            } else {
+                max(0, previousQueueOffset)
+            }
             let historySizingChanged = hasApplied && !history.isEmpty && previousList.map {
                 $0.historyRowHeight != list.historyRowHeight || $0.historyHeaderHeight != list.historyHeaderHeight
             } == true
@@ -947,7 +958,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 configureHistoryHeader(header)
             }
             defer {
-                if (returnsToQueue || trackChanged || historyOrderChanged), let collectionView {
+                if (returnsToQueue || trackChanged || historyOrderChanged || headerHeightChanged), let collectionView {
                     if returnsToQueue {
                         animateReturnToQueue(in: collectionView, reason: "playFromHistory")
                     } else if staysInHistory, let target = snapshotTargetOffset {
@@ -956,9 +967,16 @@ struct NowPlayingQueueList: UIViewRepresentable {
                             collectionView.setContentOffset(CGPoint(x: collectionView.contentOffset.x, y: target), animated: false)
                         }
                     } else if !staysInHistory && !isReturningAfterHistoryClear {
-                        if historyOrderChanged { collectionView.layoutIfNeeded() }
-                        let reason = trackChanged ? "trackChanged" : "historyOrderChanged"
-                        setQueueOffset(targetQueueOffset, in: collectionView, reason: reason)
+                        if historyOrderChanged || headerHeightChanged {
+                            UIView.performWithoutAnimation {
+                                collectionView.layoutIfNeeded()
+                                let reason = trackChanged ? "trackChanged"
+                                    : (historyOrderChanged ? "historyOrderChanged" : "headerHeightChanged")
+                                setQueueOffset(targetQueueOffset, in: collectionView, reason: reason)
+                            }
+                        } else {
+                            setQueueOffset(targetQueueOffset, in: collectionView, reason: "trackChanged")
+                        }
                     }
                     scrollViewDidScroll(collectionView)
                 }

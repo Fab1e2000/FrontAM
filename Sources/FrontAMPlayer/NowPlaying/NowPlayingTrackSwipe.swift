@@ -59,10 +59,11 @@ struct LandscapeSongHeaderLayout {
     static let queueTop: CGFloat = 44
 
     init(page: NowPlayingPage, height: CGFloat, rawPoints: CGFloat) {
-        collapseDistance = max(0, height * NowPlayingColumns.lyricsTopFraction - Self.queueTop)
+        let rows = LandscapePlayerRows(height: height)
+        collapseDistance = max(0, rows.lyricsTop - Self.queueTop)
         let travel = page == .queue ? min(collapseDistance, -rawPoints) : 0
         titleY = height * (page == .artwork ? 0.245 : 0.185) - travel
-        queueBottom = height * 0.78
+        queueBottom = rows.contentBottom
         opacity = page == .queue ? max(0, min(1, 1 - travel / 44, (queueBottom - titleY - 22) / 32)) : 1
     }
 

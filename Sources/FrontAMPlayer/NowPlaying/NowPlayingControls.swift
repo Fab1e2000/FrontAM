@@ -130,8 +130,8 @@ struct NowPlayingProgressControl: View {
     private var referenceLayout: some View {
         GeometryReader { proxy in
             let s = controlScale
-            let timeOffset: CGFloat = 10.5 * s * (layout.hasSeparateControls ? 1 : layout.verticalScale)
-            let sliderWidth = layout.hasSeparateControls ? proxy.size.width : layout.width(338)
+            let timeOffset: CGFloat = ReferenceNowPlayingLayout.timeOffset * s * (layout.hasSeparateControls ? 1 : layout.verticalScale)
+            let sliderWidth = layout.hasSeparateControls ? proxy.size.width : layout.referenceSpan
             let labelsWidth = layout.hasSeparateControls ? proxy.size.width : layout.width(337.5)
             ZStack {
             progressSlider(allowsSpatialExpansion: true)
@@ -650,6 +650,7 @@ struct NowPlayingTransportControls: View {
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(PlayerState.self) private var player
     @Environment(\.nowPlayingLayout) private var layout
+    var isHidden: Bool = false
 
     private var controlConfiguration: ControlConfiguration {
         var motion = ControlMotionConfiguration.standard
@@ -680,36 +681,40 @@ struct NowPlayingTransportControls: View {
     var body: some View {
         let configuration = controlConfiguration
         GeometryReader { proxy in
+            let centers = layout.transportCenters(width: proxy.size.width)
             ZStack {
                 NowPlayingMelismaSkipButton(
                     direction: .previous,
                     isEnabled: true,
+                    isAccessibilityHidden: isHidden,
                     configuration: configuration,
                     reducesMotion: accessibilityReduceMotion
                 ) {
                     player.previous()
                 }
-                .position(x: layout.x(94.25), y: 41)
+                .position(x: centers.previous, y: 41)
 
                 NowPlayingMelismaPlayPauseButton(
                     isPlaying: player.isPlaying,
                     isEnabled: true,
+                    isAccessibilityHidden: isHidden,
                     configuration: configuration,
                     reducesMotion: accessibilityReduceMotion
                 ) {
                     player.togglePlayback()
                 }
-                .position(x: proxy.size.width / 2, y: 41)
+                .position(x: centers.play, y: 41)
 
                 NowPlayingMelismaSkipButton(
                     direction: .next,
                     isEnabled: player.canPlayNext,
+                    isAccessibilityHidden: isHidden,
                     configuration: configuration,
                     reducesMotion: accessibilityReduceMotion
                 ) {
                     player.next()
                 }
-                .position(x: layout.x(307.75), y: 41)
+                .position(x: centers.next, y: 41)
             }
         }
         .frame(height: 82)
@@ -1141,6 +1146,7 @@ private final class NowPlayingMelismaHighlightContainer<ButtonView: UIView>: UIV
 private struct NowPlayingMelismaPlayPauseButton: View {
     let isPlaying: Bool
     let isEnabled: Bool
+    var isAccessibilityHidden: Bool = false
     let configuration: ControlConfiguration
     let reducesMotion: Bool
     let action: () -> Void
@@ -1152,6 +1158,7 @@ private struct NowPlayingMelismaPlayPauseButton: View {
         NowPlayingMelismaPlayPauseRepresentable(
             isPlaying: isPlaying,
             isEnabled: isEnabled && environmentIsEnabled,
+            isAccessibilityHidden: isAccessibilityHidden,
             configuration: configuration,
             reducesMotion: reducesMotion,
             action: action
@@ -1163,6 +1170,7 @@ private struct NowPlayingMelismaPlayPauseButton: View {
 private struct NowPlayingMelismaPlayPauseRepresentable: UIViewRepresentable {
     let isPlaying: Bool
     let isEnabled: Bool
+    let isAccessibilityHidden: Bool
     let configuration: ControlConfiguration
     let reducesMotion: Bool
     let action: () -> Void
@@ -1186,6 +1194,10 @@ private struct NowPlayingMelismaPlayPauseRepresentable: UIViewRepresentable {
         container.hitSlop = configuration.metrics.hitSlop
         container.isControlEnabled = isEnabled
         container.reducesMotion = reducesMotion
+        container.accessibilityElementsHidden = isAccessibilityHidden
+        container.button.isAccessibilityElement = !isAccessibilityHidden
+        container.button.accessibilityElementsHidden = isAccessibilityHidden
+        container.isUserInteractionEnabled = !isAccessibilityHidden
         return container
     }
 
@@ -1194,6 +1206,10 @@ private struct NowPlayingMelismaPlayPauseRepresentable: UIViewRepresentable {
         container.hitSlop = configuration.metrics.hitSlop
         container.isControlEnabled = isEnabled
         container.reducesMotion = reducesMotion
+        container.accessibilityElementsHidden = isAccessibilityHidden
+        container.button.isAccessibilityElement = !isAccessibilityHidden
+        container.button.accessibilityElementsHidden = isAccessibilityHidden
+        container.isUserInteractionEnabled = !isAccessibilityHidden
 
         if container.button.configuration != configuration {
             container.button.configuration = configuration
@@ -1216,6 +1232,7 @@ private struct NowPlayingMelismaPlayPauseRepresentable: UIViewRepresentable {
 private struct NowPlayingMelismaSkipButton: View {
     let direction: SkipDirection
     let isEnabled: Bool
+    var isAccessibilityHidden: Bool = false
     let configuration: ControlConfiguration
     let reducesMotion: Bool
     let action: () -> Void
@@ -1227,6 +1244,7 @@ private struct NowPlayingMelismaSkipButton: View {
         NowPlayingMelismaSkipRepresentable(
             direction: direction,
             isEnabled: isEnabled && environmentIsEnabled,
+            isAccessibilityHidden: isAccessibilityHidden,
             configuration: configuration,
             reducesMotion: reducesMotion,
             action: action
@@ -1238,6 +1256,7 @@ private struct NowPlayingMelismaSkipButton: View {
 private struct NowPlayingMelismaSkipRepresentable: UIViewRepresentable {
     let direction: SkipDirection
     let isEnabled: Bool
+    let isAccessibilityHidden: Bool
     let configuration: ControlConfiguration
     let reducesMotion: Bool
     let action: () -> Void
@@ -1261,6 +1280,10 @@ private struct NowPlayingMelismaSkipRepresentable: UIViewRepresentable {
         container.hitSlop = configuration.metrics.hitSlop
         container.isControlEnabled = isEnabled
         container.reducesMotion = reducesMotion
+        container.accessibilityElementsHidden = isAccessibilityHidden
+        container.button.isAccessibilityElement = !isAccessibilityHidden
+        container.button.accessibilityElementsHidden = isAccessibilityHidden
+        container.isUserInteractionEnabled = !isAccessibilityHidden
         return container
     }
 
@@ -1269,6 +1292,10 @@ private struct NowPlayingMelismaSkipRepresentable: UIViewRepresentable {
         container.hitSlop = configuration.metrics.hitSlop
         container.isControlEnabled = isEnabled
         container.reducesMotion = reducesMotion
+        container.accessibilityElementsHidden = isAccessibilityHidden
+        container.button.isAccessibilityElement = !isAccessibilityHidden
+        container.button.accessibilityElementsHidden = isAccessibilityHidden
+        container.isUserInteractionEnabled = !isAccessibilityHidden
 
         if container.button.direction != direction {
             container.button.direction = direction

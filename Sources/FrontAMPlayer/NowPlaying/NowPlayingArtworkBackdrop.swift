@@ -71,6 +71,9 @@ struct NowPlayingArtworkBackdrop: View {
         let currentRequest = canPrepare ? BackdropRequestID(url: artworkURL, trackID: trackID) : nil
         let nextRequest = canPrepare && nextArtworkURL != artworkURL ? nextArtworkURL : nil
         GeometryReader { proxy in
+            let backdrop = ignoresSafeArea
+                ? NowPlayingRotationTransition.backdropFrame(for: proxy.size)
+                : CGRect(origin: .zero, size: proxy.size)
             ZStack {
                 Color.black
 
@@ -81,13 +84,17 @@ struct NowPlayingArtworkBackdrop: View {
             }
             .animation(crossfadesTracks && hasDisplayedPalette ? .easeInOut(duration: 0.6) : nil,
                        value: displayedPalette)
-            .frame(width: proxy.size.width, height: proxy.size.height)
-            .clipped()
-            .background { if let geometry { PlayerMenuAnchor(location: geometry.backdropAnchor) } }
-            .onGeometryChange(for: CGRect.self) {
-                $0.frame(in: .named(NowPlayingContentCoordinateSpace.name))
-            } action: {
-                onFrameChange?($0)
+            .frame(width: backdrop.width, height: backdrop.height)
+            .position(x: backdrop.midX, y: backdrop.midY)
+            .background {
+                Color.clear
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .background { if let geometry { PlayerMenuAnchor(location: geometry.backdropAnchor) } }
+                    .onGeometryChange(for: CGRect.self) {
+                        $0.frame(in: .named(NowPlayingContentCoordinateSpace.name))
+                    } action: {
+                        onFrameChange?($0)
+                    }
             }
         }
         .ignoresSafeArea(edges: ignoresSafeArea ? .all : [])

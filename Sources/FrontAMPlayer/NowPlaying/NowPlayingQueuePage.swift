@@ -37,7 +37,7 @@ struct NowPlayingQueuePage: View {
             usesCompactPadHeader: usesCompactPadHeader,
             onImportLyrics: onImportLyrics,
             headerHeight: layout.hasSeparateControls ? landscapeHeaderHeight : Self.songHeaderHeight,
-            horizontalInset: layout.hasSeparateControls ? 0 : 32,
+            horizontalInset: layout.hasSeparateControls ? 0 : ReferenceNowPlayingLayout.horizontalInset,
             onPlay: { player.playFromQueue(at: $0) },
             onMove: { player.moveUpcomingQueueItems(fromOffsets: $0, toOffset: $1) },
             onScroll: onScroll,
@@ -56,7 +56,7 @@ struct NowPlayingQueuePage: View {
     }
 
     static func bottomContentInset(layout: ReferenceNowPlayingLayout, controlsOverflow: CGFloat) -> CGFloat {
-        layout.hasSeparateControls ? 0 : max(0, layout.contentSize.height - 3 - layout.contentY(554)) + controlsOverflow
+        layout.hasSeparateControls ? 0 : max(0, layout.contentSize.height - ReferenceNowPlayingLayout.bottomInset - layout.contentY(ReferenceNowPlayingLayout.progressY - 6.5)) + controlsOverflow
     }
 }
 

@@ -277,6 +277,10 @@ final class AlignedSystemVolumeView: MPVolumeView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        // MPVolumeView can add a route status label over our custom track.
+        for label in subviews.compactMap({ $0 as? UILabel }) where label.alpha != 0 {
+            label.alpha = 0
+        }
         for slider in subviews.compactMap({ $0 as? UISlider }) {
             if slider.alpha != 1 { slider.alpha = 1 }
             if !slider.isUserInteractionEnabled { slider.isUserInteractionEnabled = true }

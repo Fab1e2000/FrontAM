@@ -50,15 +50,55 @@ struct ReferenceNowPlayingLayout {
     var hasSeparateControls = false
     var horizontalScale: CGFloat { contentSize.width / 402 }
     var verticalScale: CGFloat { contentSize.height / 778 }
-    var artworkSide: CGFloat {
-        return min(width(338), max(170, contentY(490) - contentY(112) - 22))
+    static let horizontalInset: CGFloat = 32
+    static let bottomInset: CGFloat = 3
+    static let actionSpacing: CGFloat = 4.25
+    static let actionWidth: CGFloat = 2 * 44 + actionSpacing
+    static let actionOverhang: CGFloat = 6
+
+    // Keep the original 402 × 778 portrait projection, including its optical offsets.
+    var centerX: CGFloat { contentSize.width / 2 - Self.horizontalInset }
+    var referenceSpan: CGFloat { width(402 - 2 * Self.horizontalInset) }
+    var transportOffset: CGFloat { width(106.75) }
+    var selectorOffset: CGFloat { width(114) }
+    static let selectorEdgeCenter: CGFloat = 44 / 2
+
+    func selectorCenters(width: CGFloat) -> (lyrics: CGFloat, output: CGFloat, queue: CGFloat) {
+        let center = width / 2
+        let offset = hasSeparateControls ? center - Self.selectorEdgeCenter : selectorOffset
+        return (center - offset, center, center + offset)
     }
 
-    var informationCenterY: CGFloat { contentY(501) }
+    func transportCenters(width: CGFloat) -> (previous: CGFloat, play: CGFloat, next: CGFloat) {
+        let center = width / 2
+        return (center - transportOffset, center, center + transportOffset)
+    }
+    var actionsCenterX: CGFloat {
+        x(402 - Self.horizontalInset + Self.actionOverhang - Self.actionWidth / 2)
+    }
+
+    static let progressY: CGFloat = 560.5
+    static let timeOffset: CGFloat = 10.5
+    static let volumeY: CGFloat = 744.5
+    var progressControlY: CGFloat { controlsY(Self.progressY + Self.timeOffset) }
+    var transportY: CGFloat { controlsY((Self.progressY + Self.volumeY) / 2) }
+    var volumeControlY: CGFloat { controlsY(Self.volumeY) }
+    var selectorY: CGFloat { controlsY(Self.volumeY + 51.5) }
+    var contentLimitY: CGFloat { contentY(Self.progressY - 3.5) }
+    var pageLimitY: CGFloat { contentLimitY - NowPlayingDismissalHandleLayout.height }
+    var artworkTop: CGFloat { pageY(95) }
+    var artworkSide: CGFloat {
+        return min(referenceSpan, max(170, contentY(490) - contentY(112) - 22))
+    }
+
+    var informationCenterY: CGFloat {
+        let referenceBottom: CGFloat = 95 + 402 - 2 * Self.horizontalInset
+        return contentY((referenceBottom + Self.progressY) / 2 + 4.25)
+    }
 
     // Portrait controls express their coordinates relative to a 32-point inset.
     init(columnWidth: CGFloat, height: CGFloat) {
-        contentSize = CGSize(width: columnWidth + 64, height: height)
+        contentSize = CGSize(width: columnWidth + 2 * Self.horizontalInset, height: height)
         hasSeparateControls = true
     }
 
@@ -68,14 +108,14 @@ struct ReferenceNowPlayingLayout {
 
     func width(_ value: CGFloat) -> CGFloat { value * horizontalScale }
     func contentY(_ screenY: CGFloat) -> CGFloat { (screenY - 62) * verticalScale }
-    func pageY(_ screenY: CGFloat) -> CGFloat { contentY(screenY) - 22 }
+    func pageY(_ screenY: CGFloat) -> CGFloat { contentY(screenY) - NowPlayingDismissalHandleLayout.height }
     func visiblePageHeight(_ height: CGFloat, topExtension: CGFloat = 0) -> CGFloat {
-        hasSeparateControls ? height : min(height, max(0, pageY(557) + topExtension))
+        hasSeparateControls ? height : min(height, max(0, pageLimitY + topExtension))
     }
     func controlsY(_ screenY: CGFloat) -> CGFloat {
-        contentY(screenY) - (contentSize.height - 3 - NowPlayingBottomControls.overlayHeight)
+        contentY(screenY) - (contentSize.height - Self.bottomInset - NowPlayingBottomControls.overlayHeight)
     }
-    func x(_ screenX: CGFloat) -> CGFloat { width(screenX) - 32 }
+    func x(_ screenX: CGFloat) -> CGFloat { width(screenX) - Self.horizontalInset }
 }
 
 struct NowPlayingImmersiveArtworkLayout: Equatable, Sendable {
@@ -92,7 +132,7 @@ struct NowPlayingImmersiveArtworkLayout: Equatable, Sendable {
         horizontalPadding: CGFloat,
         controlsOverflow: CGFloat
     ) -> CGRect {
-        let bottomY = layout.pageY(557) - controlsOverflow
+        let bottomY = layout.pageLimitY - controlsOverflow
         let width = layout.contentSize.width
         let height = max(width, bottomY - screenTop)
         return CGRect(x: -horizontalPadding, y: screenTop, width: width, height: height)
@@ -201,12 +241,11 @@ struct NowPlayingLandscapeArtworkLayout: Equatable, Sendable {
         let safeTop = max(0, topSafeArea)
         let fullHeight = max(0, viewportHeight + safeTop)
         let screenLeftX = -safeLeading
-        let controlsMinX = columns.inset + columns.contentWidth + columns.spacing
-        let availableWidth = max(0, controlsMinX - screenLeftX)
+        let availableWidth = max(0, columns.controlsMinX - screenLeftX)
         let width = min(fullHeight, availableWidth)
-        let visualCenterX = columns.inset + columns.contentWidth / 2
+        let visualCenterX = columns.artworkCenterX
         let rawMinX = visualCenterX - width / 2
-        let minX = min(max(screenLeftX, rawMinX), controlsMinX - width)
+        let minX = min(max(screenLeftX, rawMinX), columns.controlsMinX - width)
         let fadesLeading = minX > screenLeftX + 0.5 || safeLeading > 0
         let fade = HorizontalFade(
             leadingFraction: fadesLeading ? 0.17 : 0,
@@ -314,6 +353,18 @@ struct NowPlayingPadStage {
     }
 }
 
+struct LandscapePlayerRows {
+    let height: CGFloat
+    var progressY: CGFloat { height * 0.38 }
+    var volumeY: CGFloat { height * 0.67 }
+    var transportY: CGFloat { (progressY + volumeY) / 2 }
+    var progressControlY: CGFloat { progressY + ReferenceNowPlayingLayout.timeOffset }
+    var selectorY: CGFloat { height * 0.85 }
+    var contentBottom: CGFloat { height * 0.78 }
+    var bottomInset: CGFloat { height - contentBottom }
+    var lyricsTop: CGFloat { height * NowPlayingColumns.lyricsTopFraction }
+}
+
 struct NowPlayingColumns {
     static let lyricsTopFraction: CGFloat = 0.28
     static let lyricsMidpointFraction = (0.5 - lyricsTopFraction) / (1 - lyricsTopFraction)
@@ -321,6 +372,9 @@ struct NowPlayingColumns {
     let spacing: CGFloat
     let contentWidth: CGFloat
     let controlsWidth: CGFloat
+    var artworkCenterX: CGFloat { inset + contentWidth / 2 }
+    var artworkMaxX: CGFloat { inset + contentWidth }
+    var controlsMinX: CGFloat { artworkMaxX + spacing }
 
     init?(size: CGSize) {
         guard size.width > size.height, NowPlayingPadStage(size: size) == nil else { return nil }
@@ -329,6 +383,222 @@ struct NowPlayingColumns {
         let available = max(0, size.width - inset)
         contentWidth = max(0, min(size.height * 0.85, available * 0.435))
         controlsWidth = max(0, available - spacing - contentWidth)
+    }
+}
+
+enum NowPlayingRotationTransition {
+    static let duration: TimeInterval = 0.35
+    static let controlsHideDuration: TimeInterval = 0.18
+    static let controlsShowDuration: TimeInterval = 0.22
+    static let controlsShowDelay: TimeInterval = 0.08
+    static let pageControlsFadeDuration: TimeInterval = 0.16
+    static let artworkHeaderHideDuration: TimeInterval = 0.12
+    static let artworkHeaderShowDuration: TimeInterval = 0.16
+    static let artworkHeaderShowDelay: TimeInterval = 0.12
+
+    static func geometryAnimation(
+        duration: TimeInterval = duration,
+        curve: UIView.AnimationCurve = .easeInOut,
+        reducesMotion: Bool
+    ) -> Animation? {
+        guard !reducesMotion, duration > 0 else { return nil }
+        return switch curve {
+        case .linear: .linear(duration: duration)
+        case .easeIn: .easeIn(duration: duration)
+        case .easeOut: .easeOut(duration: duration)
+        case .easeInOut: .easeInOut(duration: duration)
+        @unknown default: .easeInOut(duration: duration)
+        }
+    }
+
+    static func controlsOpacityAnimation(
+        isPageChange: Bool,
+        isShowing: Bool = false,
+        reducesMotion: Bool
+    ) -> Animation? {
+        guard !reducesMotion else { return nil }
+        if isPageChange {
+            return .easeInOut(duration: pageControlsFadeDuration)
+        }
+        return isShowing
+            ? .easeInOut(duration: controlsShowDuration).delay(controlsShowDelay)
+            : .easeInOut(duration: controlsHideDuration)
+    }
+
+    static func artworkHeaderOpacityAnimation(isShowing: Bool, reducesMotion: Bool) -> Animation? {
+        guard !reducesMotion else { return nil }
+        return isShowing
+            ? .easeInOut(duration: artworkHeaderShowDuration).delay(artworkHeaderShowDelay)
+            : .easeInOut(duration: artworkHeaderHideDuration)
+    }
+
+    static let backdropRotationBleed: CGFloat = 128
+
+    static func backdropFrame(for viewportSize: CGSize) -> CGRect {
+        let maxSide = max(viewportSize.width, viewportSize.height)
+        guard maxSide > 0 else { return .zero }
+        let side = maxSide + backdropRotationBleed * 2
+        return CGRect(x: -backdropRotationBleed, y: -backdropRotationBleed, width: side, height: side)
+    }
+
+    @MainActor
+    static func fallbackPortraitArtworkFrame(
+        layout: ReferenceNowPlayingLayout,
+        controlsOverflow: CGFloat = 0
+    ) -> CGRect {
+        let side = NowPlayingArtworkPage.artworkSide(
+            layout: layout,
+            textScale: 1,
+            controlsOverflow: controlsOverflow
+        )
+        let containerWidth = max(0, layout.contentSize.width - 2 * ReferenceNowPlayingLayout.horizontalInset)
+        return CGRect(
+            x: (containerWidth - side) / 2,
+            y: layout.artworkTop,
+            width: side,
+            height: side
+        )
+    }
+
+    static func preservedQueueOffset(
+        previousOffset: CGFloat,
+        previousHeaderHeight: CGFloat,
+        newHeaderHeight: CGFloat,
+        restTolerance: CGFloat
+    ) -> CGFloat {
+        guard previousOffset > restTolerance else { return 0 }
+        guard previousHeaderHeight > 0 else { return max(0, previousOffset) }
+        if previousOffset >= previousHeaderHeight - restTolerance {
+            return max(newHeaderHeight, previousOffset + (newHeaderHeight - previousHeaderHeight))
+        }
+        return min(newHeaderHeight, max(0, previousOffset * (newHeaderHeight / previousHeaderHeight)))
+    }
+}
+
+struct PhonePlayerStageLayout: Equatable, Sendable {
+    let isLandscape: Bool
+    let viewportSize: CGSize
+    let portraitOrigin: CGPoint
+    let portraitBottomInset: CGFloat
+    let columnMinX: CGFloat
+    let columnWidth: CGFloat
+    let lyricsFrame: CGRect
+    let queueFrame: CGRect
+    let lyricsOptionsFrame: CGRect
+    let artworkDetailsFrame: CGRect
+    let controlsBottomOffset: CGFloat
+    let dismissalTop: CGFloat
+
+    init(viewportSize: CGSize, layout: ReferenceNowPlayingLayout, columns: NowPlayingColumns?) {
+        self.viewportSize = viewportSize
+        let portraitTop = NowPlayingDismissalHandleLayout.height
+        let portraitBottom = ReferenceNowPlayingLayout.bottomInset
+        let portraitSpan = min(viewportSize.width, layout.contentSize.width)
+        let portraitInsetX = (viewportSize.width - portraitSpan) / 2 + ReferenceNowPlayingLayout.horizontalInset
+        let portraitWidth = max(0, portraitSpan - 2 * ReferenceNowPlayingLayout.horizontalInset)
+        let portraitHeight = max(0, viewportSize.height - portraitTop - portraitBottom)
+
+        portraitOrigin = CGPoint(x: portraitInsetX, y: portraitTop)
+        portraitBottomInset = portraitBottom
+
+        if let columns {
+            let rows = LandscapePlayerRows(height: viewportSize.height)
+            isLandscape = true
+            columnMinX = columns.controlsMinX
+            columnWidth = columns.controlsWidth
+            lyricsFrame = CGRect(
+                x: columns.controlsMinX,
+                y: rows.lyricsTop,
+                width: columns.controlsWidth,
+                height: max(0, viewportSize.height - rows.lyricsTop)
+            )
+            queueFrame = CGRect(
+                x: columns.controlsMinX,
+                y: LandscapeSongHeaderLayout.queueTop,
+                width: columns.controlsWidth,
+                height: max(0, viewportSize.height - LandscapeSongHeaderLayout.queueTop - rows.bottomInset)
+            )
+            lyricsOptionsFrame = CGRect(
+                x: columns.controlsMinX,
+                y: 0,
+                width: columns.controlsWidth,
+                height: rows.contentBottom
+            )
+            artworkDetailsFrame = CGRect(
+                x: columns.controlsMinX,
+                y: portraitTop,
+                width: columns.controlsWidth,
+                height: max(0, viewportSize.height - portraitTop)
+            )
+            controlsBottomOffset = 0
+            dismissalTop = 11
+        } else {
+            isLandscape = false
+            columnMinX = portraitInsetX
+            columnWidth = portraitWidth
+            let portraitRect = CGRect(x: portraitInsetX, y: portraitTop, width: portraitWidth, height: portraitHeight)
+            lyricsFrame = portraitRect
+            queueFrame = portraitRect
+            lyricsOptionsFrame = portraitRect
+            artworkDetailsFrame = portraitRect
+            controlsBottomOffset = portraitBottom
+            dismissalTop = 0
+        }
+    }
+}
+
+@MainActor
+final class NowPlayingRotationCoordinator {
+    private(set) var transitionDuration: TimeInterval = NowPlayingRotationTransition.duration
+    private(set) var transitionCurve: UIView.AnimationCurve = .easeInOut
+
+    func recordTransition(duration: TimeInterval, curve: UIView.AnimationCurve) {
+        guard duration > 0 else { return }
+        transitionDuration = duration
+        transitionCurve = curve
+    }
+
+    func geometryAnimation(reducesMotion: Bool) -> Animation? {
+        NowPlayingRotationTransition.geometryAnimation(
+            duration: transitionDuration,
+            curve: transitionCurve,
+            reducesMotion: reducesMotion
+        )
+    }
+}
+
+struct NowPlayingRotationObserver: UIViewControllerRepresentable {
+    let coordinator: NowPlayingRotationCoordinator
+
+    func makeUIViewController(context: Context) -> ObserverViewController {
+        let controller = ObserverViewController()
+        controller.coordinator = coordinator
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: ObserverViewController, context: Context) {
+        uiViewController.coordinator = coordinator
+    }
+
+    final class ObserverViewController: UIViewController {
+        weak var coordinator: NowPlayingRotationCoordinator?
+
+        override func loadView() {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            view.accessibilityElementsHidden = true
+            self.view = view
+        }
+
+        override func viewWillTransition(
+            to size: CGSize,
+            with transitionCoordinator: any UIViewControllerTransitionCoordinator
+        ) {
+            super.viewWillTransition(to: size, with: transitionCoordinator)
+            let duration = transitionCoordinator.isAnimated ? transitionCoordinator.transitionDuration : 0
+            coordinator?.recordTransition(duration: duration, curve: transitionCoordinator.completionCurve)
+        }
     }
 }
 
@@ -350,6 +620,7 @@ extension EnvironmentValues {
     @Entry public var playerArtworkTransitionTargetVisible = true
     @Entry var nowPlayingControlsOverflow: CGFloat = 0
     @Entry var nowPlayingControlScale: CGFloat = 1
+    @Entry var nowPlayingRotationAnimation: Animation? = nil
 
     var nowPlayingLayout: ReferenceNowPlayingLayout {
         get { self[NowPlayingLayoutKey.self] }

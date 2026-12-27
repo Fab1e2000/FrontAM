@@ -100,10 +100,6 @@ struct NowPlayingLyricsPage: View {
                         .padding(.top, NowPlayingSongHeader.topInset)
                 }
             }
-        .animation(
-            accessibilityReduceMotion ? nil : .smooth(duration: 0.3),
-            value: presentation
-        )
         .background {
             LyricLineObserver(
                 lyrics: lyrics,
@@ -222,7 +218,7 @@ struct NowPlayingLyricsPage: View {
             ? max(baseBottomInset, LyricsViewportFade.plainHiddenBottomFadeHeight)
             : baseBottomInset + bottomFadeAllowance
         let bottomIndicatorInset = presentation == .landscape ? bottomInset : baseBottomInset
-        let horizontalBleed: CGFloat = presentation == .landscape ? NativeLyricsScrollView.horizontalBleed : 32
+        let horizontalBleed: CGFloat = presentation == .landscape ? NativeLyricsScrollView.horizontalBleed : ReferenceNowPlayingLayout.horizontalInset
         let attributedText = Self.makePlainLyricsAttributedText(
             plainText,
             fontSize: plainLyricsFontSize * fontScale,
@@ -305,7 +301,7 @@ struct NowPlayingLyricsPage: View {
         if layout.hasSeparateControls { return bottomOverlayExtension }
         return switch presentation {
         case .portrait:
-            max(0, layout.contentSize.height - 3 - layout.contentY(557))
+            max(0, layout.contentSize.height - ReferenceNowPlayingLayout.bottomInset - layout.contentLimitY)
                 + bottomOverlayExtension + controlsOverflow
         case .landscape:
             50

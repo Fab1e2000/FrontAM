@@ -129,9 +129,9 @@ struct NowPlayingArtworkPage: View {
                     handledBounceGeneration = bounceGeneration
                     await animateArtworkBounce()
                 }
-                .position(x: proxy.size.width / 2, y: layout.pageY(95) + artworkSize / 2)
+                .position(x: proxy.size.width / 2, y: layout.artworkTop + artworkSize / 2)
 
-                let actionsLeft = layout.x(329.875) - 46.125
+                let actionsLeft = layout.actionsCenterX - ReferenceNowPlayingLayout.actionWidth / 2
                 let titleWidth = layout.width(227)
                 let artistWidth = layout.width(215)
                 let slotLeft = layout.x(145.5) - titleWidth / 2
@@ -178,9 +178,9 @@ struct NowPlayingArtworkPage: View {
 
                 NowPlayingSongActions(track: artworkTrack, onImportLyrics: onImportLyrics)
                     .fixedSize()
-                    .frame(width: 92.25, height: 44, alignment: .trailing)
+                    .frame(width: ReferenceNowPlayingLayout.actionWidth, height: 44, alignment: .trailing)
                     .contentShape(.rect)
-                    .position(x: layout.x(329.875), y: informationY - extraInformationHeight / 2 - controlsOverflow)
+                    .position(x: layout.actionsCenterX, y: informationY - extraInformationHeight / 2 - controlsOverflow)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
 
@@ -233,7 +233,7 @@ struct NowPlayingArtworkFrameMeasurement: View {
                 NowPlayingImmersiveArtworkLayout.fullBleedDecodeSize(
                     layout: layout,
                     screenTop: screenTop,
-                    horizontalPadding: 32,
+                    horizontalPadding: ReferenceNowPlayingLayout.horizontalInset,
                     controlsOverflow: controlsOverflow,
                     fallbackSide: artworkSize
                 )?.width ?? artworkSize
@@ -247,7 +247,7 @@ struct NowPlayingArtworkFrameMeasurement: View {
                     $0.frame(in: .named(NowPlayingPortraitCoordinateSpace.name))
                 } action: { onFrameChange($0) }
                 .position(x: proxy.size.width / 2,
-                          y: layout.hasSeparateControls ? proxy.size.height / 2 : layout.pageY(95) + artworkSize / 2)
+                          y: layout.hasSeparateControls ? proxy.size.height / 2 : layout.artworkTop + artworkSize / 2)
                 .task(id: ArtworkPrefetchKey(urls: prefetchURLs, size: prefetchSide, scale: displayScale)) {
                     guard !prefetchURLs.isEmpty, let provider = services?.artwork else { return }
                     let pixels = Int(prefetchSide * displayScale)

@@ -51,6 +51,7 @@ struct NowPlayingSongHeader: View {
 
     let song: PlayerTrack
     let artworkNamespace: Namespace.ID
+    let landscapeColumn: Bool
     let usesReferenceLayout: Bool
     let usesArtworkTransition: Bool
     let showsArtwork: Bool
@@ -59,6 +60,8 @@ struct NowPlayingSongHeader: View {
     var onArtworkTap: (() -> Void)? = nil
     var onImportLyrics: (() -> Void)? = nil
 
+    @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
+    @Environment(\.nowPlayingRotationAnimation) private var rotationAnimation
     @Environment(PlayerState.self) private var player
 
     private var displayedSong: PlayerTrack { player.presentedTrack ?? song }
@@ -72,8 +75,10 @@ struct NowPlayingSongHeader: View {
         artworkDecodeSize: CGSize? = nil,
         clipsToQueueEdges: Bool = false,
         onArtworkTap: (() -> Void)? = nil,
-        onImportLyrics: (() -> Void)? = nil
+        onImportLyrics: (() -> Void)? = nil,
+        landscapeColumn: Bool = false
     ) {
+        self.landscapeColumn = landscapeColumn
         self.onArtworkTap = onArtworkTap
         self.onImportLyrics = onImportLyrics
         self.song = song
@@ -86,8 +91,8 @@ struct NowPlayingSongHeader: View {
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            artworkSlot
+        let content = HStack(spacing: landscapeColumn ? 8 : 12) {
+            if showsArtwork, !landscapeColumn { artworkSlot }
 
             NowPlayingTrackSwipe(song: song, rowSpacing: 2, viewportInsets: .header) { track, marqueeActive in
                 NowPlayingMarqueeText(text: track.title, isActive: marqueeActive)
@@ -97,7 +102,7 @@ struct NowPlayingSongHeader: View {
                     .offset(y: usesReferenceLayout ? 5 : 0)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } artist: { track, interactive in
-                NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: usesReferenceLayout ? 18 : 26, fontSize: 15)
+                NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: landscapeColumn ? 21 : (usesReferenceLayout ? 18 : 26), fontSize: landscapeColumn ? 17 : 15)
                     .font(.subheadline)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -107,7 +112,20 @@ struct NowPlayingSongHeader: View {
             NowPlayingSongActions(
                 track: displayedSong, onImportLyrics: onImportLyrics
             )
-            .offset(x: usesReferenceLayout ? 6 : 0)
+            .offset(x: usesReferenceLayout ? ReferenceNowPlayingLayout.actionOverhang : 0)
+        }
+        if showsArtwork {
+            content
+        } else {
+            content
+                .padding(.leading, landscapeColumn ? 0 : artworkSize + 12)
+                .animation(
+                    rotationAnimation ?? NowPlayingRotationTransition.geometryAnimation(reducesMotion: accessibilityReduceMotion),
+                    value: landscapeColumn
+                )
+                .overlay(alignment: .leading) {
+                    if !landscapeColumn { artworkSlot }
+                }
         }
     }
 

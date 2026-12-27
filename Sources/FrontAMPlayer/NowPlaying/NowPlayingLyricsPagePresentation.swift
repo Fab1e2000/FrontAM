@@ -10,6 +10,23 @@ struct NowPlayingPagePresentation: ViewModifier {
     var animates = true
     var clipsAboveControls = true
     var usesVerticalSlide = true
+    var isLyricsAccessory = false
+    var phoneLandscape = false
+
+    func verticalOffset(selection: NowPlayingPage, layout: ReferenceNowPlayingLayout) -> CGFloat {
+        guard usesVerticalSlide else { return 0 }
+        if phoneLandscape {
+            guard animates, selection == .artwork else { return 0 }
+            let height = layout.contentSize.height
+            if isLyricsAccessory { return height * 0.14 }
+            return height * (page == .lyrics ? 0.85 : 0.60)
+        }
+        if selection == .artwork { return 470 * layout.verticalScale }
+        // Park only the hidden lyric rows below their resting position after the queue settles.
+        guard selection == .queue, page == .lyrics, !isLyricsAccessory,
+              !layout.hasSeparateControls, change == nil, animates else { return 0 }
+        return 156 * layout.verticalScale
+    }
 
     static func scaleAnchor(top: CGFloat, height: CGFloat) -> UnitPoint {
         guard height > 0, height.isFinite, top.isFinite else { return .center }
@@ -22,11 +39,17 @@ struct NowPlayingPagePresentation: ViewModifier {
         let direct = change.map {
             NowPlayingPageTransition.isDirectLyricsQueueTransition(from: $0.source, to: $0.destination)
         } ?? false
-        let hiddenScale: CGFloat = usesVerticalSlide
-            ? (selection == .artwork && change == nil ? 0.95 : 0.9)
-            : 0.97
+        let hiddenScale: CGFloat = if phoneLandscape {
+            isLyricsAccessory ? 1 : 0.95
+        } else if usesVerticalSlide {
+            selection == .artwork && change == nil ? 0.95 : 0.9
+        } else {
+            0.97
+        }
         let spatialAnimation: Animation? = if !animates {
             nil
+        } else if phoneLandscape && !direct {
+            NowPlayingPageTransition.animation.delay(isVisible && page == .lyrics && !isLyricsAccessory ? 0.06 : 0)
         } else if !usesVerticalSlide {
             isVisible
                 ? (direct ? .smooth(duration: 0.28) : .smooth(duration: 0.30).delay(0.05))
@@ -42,6 +65,12 @@ struct NowPlayingPagePresentation: ViewModifier {
         }
         let opacityAnimation: Animation? = if !animates {
             nil
+        } else if phoneLandscape && !direct {
+            if isVisible {
+                Animation.easeInOut(duration: 0.22).delay(page == .queue ? 0.09 : (isLyricsAccessory ? 0.12 : 0.16))
+            } else {
+                Animation.easeInOut(duration: 0.16)
+            }
         } else if !usesVerticalSlide {
             isVisible
                 ? (direct ? .easeInOut(duration: 0.20) : .easeInOut(duration: 0.24).delay(0.05))
@@ -60,7 +89,7 @@ struct NowPlayingPagePresentation: ViewModifier {
             let anchor = usesVerticalSlide
                 ? Self.scaleAnchor(top: layout.pageY(319.3) + topExtension, height: proxy.size.height)
                 : .center
-            let yOffset: CGFloat = (usesVerticalSlide && selection == .artwork) ? 470 * layout.verticalScale : 0
+            let yOffset = verticalOffset(selection: selection, layout: layout)
             Color.clear
                 .frame(width: proxy.size.width,
                        height: clipsAboveControls ? layout.visiblePageHeight(proxy.size.height, topExtension: topExtension) : proxy.size.height)

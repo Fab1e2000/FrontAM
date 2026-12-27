@@ -353,6 +353,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             || renderedForeground != value.foreground
         let interfaceChanged = previous?.isInterfaceHidden != value.isInterfaceHidden
         let scrubbingChanged = previous?.isScrubbing != value.isScrubbing
+        let layoutModeChanged = previous != nil && previous?.hasSeparateControls != value.hasSeparateControls
         let geometryChanged = previous?.topOverlayHeight != value.topOverlayHeight
             || previous?.bottomOverlayHeight != value.bottomOverlayHeight
             || previous?.hasSeparateControls != value.hasSeparateControls
@@ -434,16 +435,19 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             width: bounds.width,
             height: max(bounds.height - 2 * Self.viewportOverscan, 0)
         )
+        let awaitingRotationLayout = layoutModeChanged && lastVisualSize != .zero && currentVisualSize == lastVisualSize
         let canAnimate = wasActive && !replaced && !value.reducesMotion
             && lastVisualSize != .zero && currentVisualSize == lastVisualSize
-        if bounds.width > 0, bounds.height > 0 {
+        if bounds.width > 0, bounds.height > 0, !awaitingRotationLayout {
             updateMetricsIfNeeded()
             updateAppearances(activeIndex: next, animated: appearanceAnimated)
             if interfaceChanged || geometryChanged || replaced || needsFocus {
                 updateFade(animated: interfaceChanged && wasActive && !value.reducesMotion)
             }
-            if finishLine {
-                align(to: next, cascade: false)
+            if finishLine || layoutModeChanged {
+                UIView.performWithoutAnimation {
+                    align(to: next, cascade: false)
+                }
             } else if needsAlignment {
                 if value.isScrubbing || scrollMotion != nil {
                     followScrollTarget(to: next, animated: !value.reducesMotion)
@@ -1106,17 +1110,19 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                                 height: max(bounds.height - 2 * Self.viewportOverscan, 0))
         if visualSize != lastVisualSize {
             let firstLayout = lastVisualSize == .zero
-            freezeRows()
-            positioning = true
-            lastVisualSize = visualSize
-            updateMetrics()
-            if !firstLayout { reloadData() }
-            layoutIfNeeded()
-            positioning = false
-            let activeIndex = activeRowIndex(for: input.activeID, updatingSuppression: false)
-            updateAppearances(activeIndex: activeIndex, animated: false)
-            updateFade(animated: false)
-            if !browsing { align(to: activeIndex, cascade: false) }
+            UIView.performWithoutAnimation {
+                freezeRows()
+                positioning = true
+                lastVisualSize = visualSize
+                updateMetrics()
+                if !firstLayout { reloadData() }
+                layoutIfNeeded()
+                positioning = false
+                let activeIndex = activeRowIndex(for: input.activeID, updatingSuppression: false)
+                updateAppearances(activeIndex: activeIndex, animated: false)
+                updateFade(animated: false)
+                if !browsing { align(to: activeIndex, cascade: false) }
+            }
         } else if needsFocus && !browsing {
             align(to: activeRowIndex(for: input.activeID, updatingSuppression: false), cascade: false)
         }

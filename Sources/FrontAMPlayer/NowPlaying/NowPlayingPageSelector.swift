@@ -6,6 +6,7 @@ struct NowPlayingPageSelector: View {
     @Environment(PlayerState.self) private var player
 
     @Environment(\.nowPlayingLayout) private var layout
+    @Environment(\.nowPlayingRotationAnimation) private var rotationAnimation
     @State private var showsAudioOutputName = false
 
     let page: NowPlayingPage
@@ -14,20 +15,25 @@ struct NowPlayingPageSelector: View {
 
     var body: some View {
         GeometryReader { proxy in
+            let centers = layout.selectorCenters(width: proxy.size.width)
             ZStack {
                 pageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
                     .disabled(!hasLyrics && page != .lyrics)
                     .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
-                    .position(x: layout.hasSeparateControls ? 22 : layout.x(87), y: 25)
+                    .position(x: centers.lyrics, y: 25)
                 ReferenceAirPlayButton(opacity: NowPlayingVisualHierarchy.airPlayOpacity) {
                     showsAudioOutputName = $0
                 }
                     .frame(width: 44, height: 44)
-                    .position(x: proxy.size.width / 2, y: 25)
+                    .position(x: centers.output, y: 25)
                 pageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"),
                            badgeSystemImage: page == .queue ? nil : player.queueModeBadgeSystemImage)
-                    .position(x: layout.hasSeparateControls ? proxy.size.width - 22 : layout.x(315), y: 25)
+                    .position(x: centers.queue, y: 25)
             }
+            .animation(
+                rotationAnimation ?? NowPlayingRotationTransition.geometryAnimation(reducesMotion: accessibilityReduceMotion),
+                value: layout.hasSeparateControls
+            )
         }
         .frame(height: 50)
         .padding(.bottom, layout.hasSeparateControls && showsAudioOutputName ? ReferenceAirPlayButton.outputLabelHeight : 0)

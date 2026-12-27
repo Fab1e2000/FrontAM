@@ -8,7 +8,7 @@ struct NowPlayingSongActions: View {
     @Environment(\.nowPlayingControlScale) private var controlScale
     var body: some View {
         SongMenuHost(track: track, extras: extras) { configuration in
-            HStack(spacing: 4.25 * controlScale) {
+            HStack(spacing: ReferenceNowPlayingLayout.actionSpacing * controlScale) {
                 FavoriteButton(track: track, playerStyle: true)
                 NowPlayingMenuButton(track: track) { configuration.nativeItems }
                     .frame(width: 44 * controlScale, height: 44 * controlScale)
