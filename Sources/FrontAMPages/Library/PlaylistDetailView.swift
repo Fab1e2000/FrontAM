@@ -17,9 +17,20 @@ private struct RootArtworkName: ViewModifier {
     }
 }
 
+private struct PlaylistContainerGeometry: Equatable, Sendable {
+    var size: CGSize = .zero
+    var leadingSafeArea: CGFloat = 0
+    var trailingSafeArea: CGFloat = 0
+
+    var horizontalSafeArea: EdgeInsets {
+        EdgeInsets(top: 0, leading: leadingSafeArea, bottom: 0, trailing: trailingSafeArea)
+    }
+}
+
 public struct PlaylistDetailView: View {
     @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.scenePhase) private var scenePhase
     public let playlistID: String
@@ -28,7 +39,14 @@ public struct PlaylistDetailView: View {
     @Environment(\.featuredPlaylistDetailStyle) private var featuredStyle
     private var hasFeaturedHeader: Bool { isHotChart || featuredByline != nil || featuredStyle != nil }
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
-    private var usesSplitHeader: Bool { sizeClass == .regular && !textSize.isAccessibilitySize }
+    private var isCompactLandscape: Bool {
+        sizeClass == .compact && (
+            verticalSizeClass == .compact
+            || (containerGeometry.size.width > containerGeometry.size.height
+                && containerGeometry.size.width >= 500)
+        )
+    }
+    private var usesSplitHeader: Bool { (sizeClass == .regular || isCompactLandscape) && !textSize.isAccessibilitySize }
     private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && !usesSplitHeader }
     @Environment(\.dailyRecommendationByline) private var featuredByline
     @Environment(\.dailyRecommendationPalette) private var dailyPalette
@@ -41,6 +59,8 @@ public struct PlaylistDetailView: View {
     }
     @Environment(\.openLibraryRoute) private var openRoute
     @State private var dailyScroll = PlaylistScrollDistance()
+    @State private var containerGeometry = PlaylistContainerGeometry()
+    private var horizontalSafeArea: EdgeInsets { containerGeometry.horizontalSafeArea }
     @State private var coverSize: CGSize?
     @State private var detailHasAppeared = false
     @State private var submission = PlaylistSubmission()
@@ -290,7 +310,7 @@ public struct PlaylistDetailView: View {
                     .font(.subheadline)
                     .foregroundStyle(palette.secondaryColor)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, usesSplitHeader ? 28 : 20)
+                    .padding(.horizontal, usesSplitHeader ? (isCompactLandscape ? 20 : 28) : 20)
                     .padding(.top, 14)
                     .padding(.bottom, artists.isEmpty ? (regularBottomClearance ? 96 : 30) : 20)
                 if !artists.isEmpty {
@@ -299,7 +319,7 @@ public struct PlaylistDetailView: View {
             })
         } ?? (regularBottomClearance ? AnyView(Color.clear.frame(height: 96)) : nil)
         let footerContentID: String? = {
-            let layoutKey = regularBottomClearance ? "regular:\(usesSplitHeader)" : "compact"
+            let layoutKey = regularBottomClearance ? "regular:\(usesSplitHeader)" : "compact:\(usesSplitHeader)"
             guard let summary else { return regularBottomClearance ? "spacer|\(layoutKey)" : nil }
             return !hasFeaturedHeader
                 ? "\(summary)|\(layoutKey)"
@@ -310,7 +330,7 @@ public struct PlaylistDetailView: View {
             title: playlist.title,
             header: AnyView(header(playlist, tracks: tracks, input: input, displayed: displayed)
                 .padding(.horizontal, (hasFeaturedHeader || usesImmersiveHeader || usesSplitHeader) ? 0 : 20)
-                .padding(.bottom, hasFeaturedHeader ? 20 : (tracks.isEmpty ? 39 : (usesSplitHeader ? 28 : 24)))),
+                .padding(.bottom, hasFeaturedHeader ? 20 : (tracks.isEmpty ? 39 : (usesSplitHeader ? (isCompactLandscape ? 20 : 28) : 24)))),
             banner: errorBanner,
             footer: summaryFooter,
             showsAddMusicRow: query.isEmpty && playlist.canEditTracks,
@@ -361,7 +381,28 @@ public struct PlaylistDetailView: View {
         }
         return list
         .ignoresSafeArea(.container, edges: .vertical)
-        .background(pageBackground.animation(detailHasAppeared && !reducesMotion ? .easeInOut(duration: 0.24) : nil, value: preparedBackdrop))
+        .background {
+            ZStack {
+                pageBackground.animation(detailHasAppeared && !reducesMotion ? .easeInOut(duration: 0.24) : nil, value: preparedBackdrop)
+                Color.clear
+                    .onGeometryChange(for: PlaylistContainerGeometry.self) { proxy in
+                        PlaylistContainerGeometry(
+                            size: proxy.size,
+                            leadingSafeArea: proxy.safeAreaInsets.leading,
+                            trailingSafeArea: proxy.safeAreaInsets.trailing
+                        )
+                    } action: { geometry in
+                        let sizeChanged = abs(containerGeometry.size.width - geometry.size.width) > 0.5
+                            || abs(containerGeometry.size.height - geometry.size.height) > 0.5
+                        let insetsChanged = abs(containerGeometry.leadingSafeArea - geometry.leadingSafeArea) > 0.5
+                            || abs(containerGeometry.trailingSafeArea - geometry.trailingSafeArea) > 0.5
+                        if sizeChanged || insetsChanged {
+                            containerGeometry = geometry
+                        }
+                    }
+            }
+            .ignoresSafeArea()
+        }
         .detailLoadingMask(awaitingDetail: (!hasFeaturedHeader && awaitingDetail) || (matchingPreview?.usesPlaceholderCover == true && !detailHasAppeared),
                            pageColor: pageBackground)
         .onAppear { detailHasAppeared = true }
@@ -416,7 +457,13 @@ public struct PlaylistDetailView: View {
                                      tracks: [LibrarySongItem],
                                      input: TrackFilterProjectionInput,
                                      displayed: TrackFilterProjectionResult) -> some View {
-        HStack(alignment: .bottom, spacing: 28) {
+        let coverSide: CGFloat = isCompactLandscape ? 180 : 240
+        let headerSpacing: CGFloat = isCompactLandscape ? 20 : 28
+        let horizontalPadding: CGFloat = isCompactLandscape ? 20 : 28
+        let topPadding: CGFloat = isCompactLandscape ? 12 : 20
+        let titleTopPadding: CGFloat = isCompactLandscape ? 8 : 24
+        let playButtonWidth: CGFloat = isCompactLandscape ? 136 : 150
+        return HStack(alignment: .bottom, spacing: headerSpacing) {
             Group {
                 if let featuredStyle {
                     if let ribbonAction = featuredStyle.featuredRibbonAction {
@@ -433,11 +480,11 @@ public struct PlaylistDetailView: View {
                                     .padding(.horizontal, 16)
                                     .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
                             }
-                            .frame(width: 240, height: 240)
+                            .frame(width: coverSide, height: coverSide)
                             .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover, style: .continuous))
                     } else {
                         featuredStyle.headerArtwork
-                            .frame(width: 240, height: 240)
+                            .frame(width: coverSide, height: coverSide)
                             .clipped()
                             .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
                     }
@@ -455,7 +502,7 @@ public struct PlaylistDetailView: View {
                                 .padding(.horizontal, 16)
                                 .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
                         }
-                        .frame(width: 240, height: 240)
+                        .frame(width: coverSide, height: coverSide)
                         .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover, style: .continuous))
                 } else {
                     LibraryArtworkSurface(content: Group {
@@ -471,7 +518,7 @@ public struct PlaylistDetailView: View {
                     }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
                 }
             }
-            .frame(width: 240, height: 240)
+            .frame(width: coverSide, height: coverSide)
             .detailCoverShadow(on: pageBackground, coverSize: (featuredStyle == nil && !hasFeaturedHeader && externalArtwork == nil) ? coverSize : nil)
             .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
             VStack(alignment: .leading, spacing: 0) {
@@ -479,7 +526,7 @@ public struct PlaylistDetailView: View {
                     .font(.title.bold())
                     .multilineTextAlignment(.leading)
                     .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 24)
+                    .padding(.top, titleTopPadding)
                 Text(featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? (isHotChart ? musicAppName : pageText("我")))
                     .font(.title3)
                     .padding(.top, 4)
@@ -521,7 +568,7 @@ public struct PlaylistDetailView: View {
                         .foregroundStyle(palette.secondaryColor)
                         .padding(.top, 6)
                 }
-                Spacer(minLength: 20)
+                Spacer(minLength: isCompactLandscape ? 12 : 20)
                 if hasFeaturedHeader || !tracks.isEmpty || library.canCollectPreview(playlist) {
                     HStack(spacing: 14) {
                         Button {
@@ -543,7 +590,7 @@ public struct PlaylistDetailView: View {
                             }
                             .font(.headline)
                             .foregroundStyle(palette.playForeground)
-                            .frame(width: 150, height: 48)
+                            .frame(width: playButtonWidth, height: 48)
                             .background(Color.primary, in: .capsule)
                             .contentShape(.capsule)
                         }
@@ -571,10 +618,10 @@ public struct PlaylistDetailView: View {
                     }
                 }
             }
-            .frame(maxWidth: .infinity, minHeight: 240, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, minHeight: coverSide, alignment: .bottomLeading)
         }
-        .padding(.horizontal, 28)
-        .padding(.top, 20)
+        .padding(.horizontal, horizontalPadding)
+        .padding(.top, topPadding)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
@@ -595,6 +642,8 @@ public struct PlaylistDetailView: View {
                             )
                                 .padding(.top, -120)
                                 .padding(.bottom, -78)
+                                .padding(.leading, -horizontalSafeArea.leading)
+                                .padding(.trailing, -horizontalSafeArea.trailing)
                         }
                 } else if let side = featuredStyle.heroSquareSize {
                     FeaturedSquareHeroArtwork(
@@ -608,7 +657,8 @@ public struct PlaylistDetailView: View {
                 } else {
                     ImmersiveCollectionHeaderArtwork(
                         pageBackground: featuredStyle.backdrop.color,
-                        isZoomAlignmentTarget: true
+                        isZoomAlignmentTarget: true,
+                        horizontalBleed: horizontalSafeArea
                     ) {
                         featuredStyle.headerArtwork
                     }
@@ -628,11 +678,14 @@ public struct PlaylistDetailView: View {
                         )
                             .padding(.top, -120)
                             .padding(.bottom, -78)
+                            .padding(.leading, -horizontalSafeArea.leading)
+                            .padding(.trailing, -horizontalSafeArea.trailing)
                     }
             } else if usesImmersiveHeader {
                 ImmersiveCollectionHeaderArtwork(
                     pageBackground: pageBackground,
-                    isZoomAlignmentTarget: true
+                    isZoomAlignmentTarget: true,
+                    horizontalBleed: horizontalSafeArea
                 ) {
                     immersivePlaylistArtwork(playlist)
                 }

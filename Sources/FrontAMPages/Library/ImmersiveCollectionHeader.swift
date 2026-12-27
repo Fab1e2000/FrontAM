@@ -4,6 +4,7 @@ import SwiftUI
 struct ImmersiveCollectionHeaderArtwork<Content: View>: View {
     let pageBackground: Color
     var isZoomAlignmentTarget = true
+    var horizontalBleed = EdgeInsets()
     @ViewBuilder let content: () -> Content
     @Environment(\.playlistScrollDistance) private var scroll
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -27,6 +28,8 @@ struct ImmersiveCollectionHeaderArtwork<Content: View>: View {
                 )
                 .padding(.top, -140)
                 .padding(.bottom, -86)
+                .padding(.leading, -horizontalBleed.leading)
+                .padding(.trailing, -horizontalBleed.trailing)
             }
             .accessibilityHidden(true)
     }
