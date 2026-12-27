@@ -238,6 +238,11 @@
 	return self;
 }
 
+- (CGFloat)requestedAlpha
+{
+	return _alpha;
+}
+
 - (void)setAlpha:(CGFloat)alpha
 {
 	_alpha = alpha;

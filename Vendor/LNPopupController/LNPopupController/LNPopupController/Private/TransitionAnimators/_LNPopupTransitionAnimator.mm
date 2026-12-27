@@ -8,6 +8,7 @@
 
 #import "_LNPopupTransitionAnimator.h"
 #import "LNPopupBar+Private.h"
+#import "LNPopupImageView+Private.h"
 #import <LNPopupController/UIViewController+LNPopupSupport.h>
 #import <objc/runtime.h>
 #import "LNPopupContentView+Private.h"
@@ -108,7 +109,14 @@ static const void* _LNPopupOpenCloseTransitionViewKey = &_LNPopupOpenCloseTransi
 			}
 		}
 		
-		_popupBarImageAlphaBeforeAnimation = self.popupBar.imageView.alpha;
+		if([self.popupBar.imageView isKindOfClass:LNPopupBarImageView.class])
+		{
+			_popupBarImageAlphaBeforeAnimation = ((LNPopupBarImageView*)self.popupBar.imageView).requestedAlpha;
+		}
+		else
+		{
+			_popupBarImageAlphaBeforeAnimation = self.popupBar.imageView.alpha;
+		}
 		
 		if(_transitionView != nil)
 		{

@@ -14,6 +14,7 @@ NS_ASSUME_NONNULL_BEGIN
 @interface LNPopupBarImageView: LNPopupImageView
 
 @property (nonatomic) CGFloat allowedAlpha;
+@property (nonatomic, readonly) CGFloat requestedAlpha;
 
 - (instancetype)initWithContainingPopupBar:(LNPopupBar*)popupBar;
 

@@ -61,15 +61,14 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
 
     private var displayedTrack: PlayerTrack? { isSuppressed ? nil : player.presentedTrack }
     private var isBarActive: Bool { displayedTrack != nil && !isPresented && scenePhase == .active }
-    private var isPadRegular: Bool {
-        horizontalSizeClass == .regular && UIDevice.current.userInterfaceIdiom == .pad
-    }
     private var layoutMode: MiniPlayerLayoutMode {
-        guard isPadRegular else { return .phoneCompact }
-        if barMetrics.barWidth > 0 && barMetrics.barWidth < 560 {
-            return .padNarrow
-        }
-        return .padWide
+        MiniPlayerLayoutMode.resolve(
+            horizontalSizeClass: horizontalSizeClass,
+            idiom: UIDevice.current.userInterfaceIdiom,
+            isInline: barMetrics.isInline,
+            effectiveContentWidth: barMetrics.effectiveContentWidth,
+            fallbackBarWidth: barMetrics.barWidth
+        )
     }
 
     private func openNowPlaying(page: NowPlayingPage) {
@@ -112,7 +111,10 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
                         .environment(\.nowPlayingPageRequest, pageRequest)
                 }
             }
-            .popupBarStyle(isPadRegular ? .floating : .floatingCompact)
+            .popupBarStyle(layoutMode.isPadBar ? .floating : .floatingCompact)
+            .onPopupBarGeometryChange(for: CGFloat.self, of: { $0.effectiveBarContentSize.width }) { width in
+                barMetrics.updateEffectiveContentWidth(width)
+            }
             .popupContentViewCustomizer { view in
                 view.overrideUserInterfaceStyle = .dark
                 view.isTranslucent = false
@@ -227,34 +229,130 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     }
 }
 
-private enum MiniPlayerLayoutMode: Equatable {
+enum MiniPlayerLayoutMode: Equatable {
     case phoneCompact
     case padNarrow
     case padWide
 
+    static let padWideMinContentWidth: CGFloat = 560
+    static let padNarrowMinContentWidth: CGFloat = 460
+    static let phoneWideFallbackBarWidth: CGFloat = 700
+
     var isPadBar: Bool { self != .phoneCompact }
+
+    static func resolve(
+        horizontalSizeClass: UserInterfaceSizeClass?,
+        idiom: UIUserInterfaceIdiom,
+        isInline: Bool,
+        effectiveContentWidth: CGFloat,
+        fallbackBarWidth: CGFloat
+    ) -> Self {
+        guard horizontalSizeClass == .regular, !isInline else {
+            return .phoneCompact
+        }
+        if effectiveContentWidth > 0 {
+            if effectiveContentWidth >= padWideMinContentWidth {
+                return .padWide
+            }
+            if effectiveContentWidth >= padNarrowMinContentWidth {
+                return .padNarrow
+            }
+            return .phoneCompact
+        }
+        if idiom == .pad {
+            return fallbackBarWidth > 0 && fallbackBarWidth < padWideMinContentWidth ? .padNarrow : .padWide
+        }
+        return fallbackBarWidth >= phoneWideFallbackBarWidth ? .padWide : .phoneCompact
+    }
 }
 
 @MainActor @Observable private final class PopupBarLayoutMetrics {
+    var effectiveContentWidth: CGFloat = 0
     var barWidth: CGFloat = 0
+    var isInline = false
     @ObservationIgnored private weak var observedBar: LNPopupBar?
     @ObservationIgnored private var boundsObservation: NSKeyValueObservation?
+    @ObservationIgnored private var environmentRegistration: (any UITraitChangeRegistration)?
+    @ObservationIgnored private var pendingEffectiveContentWidth: CGFloat?
+    @ObservationIgnored private var pendingBarWidth: CGFloat?
+    @ObservationIgnored private var pendingIsInline: Bool?
+    @ObservationIgnored private var updateScheduled = false
 
     func attach(to bar: LNPopupBar) {
         if observedBar !== bar {
             boundsObservation?.invalidate()
+            if let observedBar, let environmentRegistration {
+                observedBar.unregisterForTraitChanges(environmentRegistration)
+            }
             observedBar = bar
             boundsObservation = bar.observe(\.bounds, options: [.initial, .new]) { [weak self] bar, _ in
                 let width = bar.bounds.width
                 MainActor.assumeIsolated {
-                    guard let self, abs(self.barWidth - width) > 0.5 else { return }
+                    self?.scheduleUpdate(barWidth: width)
+                }
+            }
+            environmentRegistration = bar.registerForTraitChanges([LNPopupBar.EnvironmentTrait.self]) { [weak self] (bar: LNPopupBar, _) in
+                let inline = bar.traitCollection.popupBarEnvironment == .inline
+                MainActor.assumeIsolated {
+                    self?.scheduleUpdate(isInline: inline)
+                }
+            }
+        }
+        scheduleUpdate(
+            effectiveContentWidth: bar.effectiveContentSize.width,
+            barWidth: bar.bounds.width,
+            isInline: bar.traitCollection.popupBarEnvironment == .inline
+        )
+    }
+
+    func updateEffectiveContentWidth(_ width: CGFloat) {
+        let inline = observedBar?.traitCollection.popupBarEnvironment == .inline
+        scheduleUpdate(effectiveContentWidth: width, isInline: inline)
+    }
+
+    private func scheduleUpdate(
+        effectiveContentWidth: CGFloat? = nil,
+        barWidth: CGFloat? = nil,
+        isInline: Bool? = nil
+    ) {
+        var changed = false
+        if let effectiveContentWidth,
+           abs((pendingEffectiveContentWidth ?? self.effectiveContentWidth) - effectiveContentWidth) > 0.5 {
+            pendingEffectiveContentWidth = effectiveContentWidth
+            changed = true
+        }
+        if let barWidth,
+           abs((pendingBarWidth ?? self.barWidth) - barWidth) > 0.5 {
+            pendingBarWidth = barWidth
+            changed = true
+        }
+        if let isInline,
+           (pendingIsInline ?? self.isInline) != isInline {
+            pendingIsInline = isInline
+            changed = true
+        }
+        guard changed, !updateScheduled else { return }
+        updateScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.updateScheduled = false
+            if let width = self.pendingEffectiveContentWidth {
+                self.pendingEffectiveContentWidth = nil
+                if abs(self.effectiveContentWidth - width) > 0.5 {
+                    self.effectiveContentWidth = width
+                }
+            }
+            if let width = self.pendingBarWidth {
+                self.pendingBarWidth = nil
+                if abs(self.barWidth - width) > 0.5 {
                     self.barWidth = width
                 }
             }
-        } else {
-            let width = bar.bounds.width
-            if abs(barWidth - width) > 0.5 {
-                barWidth = width
+            if let inline = self.pendingIsInline {
+                self.pendingIsInline = nil
+                if self.isInline != inline {
+                    self.isInline = inline
+                }
             }
         }
     }
@@ -293,50 +391,33 @@ private struct PlayerPopupContent<ExpandedContent: View>: View {
         .popupStatusBarStyle(.lightContent)
         .environment(\.playerTrackSwipeGestureRole, interactionDelegate.trackSwipeRole(for:))
 
-        if layoutMode.isPadBar {
-            base.popupItem {
-                PopupItem(id: track?.id, image: barImage,
-                          accessibilityLabel: accessibilityLabel,
-                          accessibilityHint: accessibilityHint, title: {
-                    titleContent
-                }, leadingButtons: {
+        base.popupItem {
+            PopupItem(id: track?.id, image: barImage,
+                      accessibilityLabel: accessibilityLabel,
+                      accessibilityHint: accessibilityHint, title: {
+                titleContent
+            }, leadingButtons: {
+                if layoutMode.isPadBar {
                     ToolbarItem(placement: .popupBar) {
-                        PadMiniPlayerLeadingControls(
-                            hasTrack: track != nil,
-                            showsModeToggles: layoutMode == .padWide
-                        )
-                        .environment(player)
-                        .environment(\.colorScheme, barColorScheme)
+                        PadMiniPlayerLeadingControls(hasTrack: track != nil, showsModeToggles: layoutMode == .padWide)
+                            .environment(player)
+                            .environment(\.colorScheme, barColorScheme)
                     }
-                }, trailingButtons: {
-                    ToolbarItem(placement: .popupBar) {
-                        PadMiniPlayerTrailingControls(
-                            track: track,
-                            showsPageShortcuts: layoutMode == .padWide,
-                            openPage: openPage
-                        )
-                        .environment(player)
-                        .environment(actions)
-                        .environment(\.colorScheme, barColorScheme)
+                }
+            }, trailingButtons: {
+                ToolbarItem(placement: .popupBar) {
+                    if layoutMode.isPadBar {
+                        PadMiniPlayerTrailingControls(track: track, showsPageShortcuts: layoutMode == .padWide, openPage: openPage)
+                            .environment(player)
+                            .environment(actions)
+                            .environment(\.colorScheme, barColorScheme)
+                    } else if track != nil || !textSize.isAccessibilitySize {
+                        MiniPlayerControlsObserver(hasTrack: track != nil)
+                            .environment(player)
+                            .environment(\.colorScheme, barColorScheme)
                     }
-                })
-            }
-        } else {
-            base.popupItem {
-                PopupItem(id: track?.id, image: barImage,
-                          accessibilityLabel: accessibilityLabel,
-                          accessibilityHint: accessibilityHint, title: {
-                    titleContent
-                }, buttons: {
-                    if track != nil || !textSize.isAccessibilitySize {
-                        ToolbarItem(placement: .popupBar) {
-                            MiniPlayerControlsObserver(hasTrack: track != nil)
-                                .environment(player)
-                                .environment(\.colorScheme, barColorScheme)
-                        }
-                    }
-                })
-            }
+                }
+            })
         }
     }
 

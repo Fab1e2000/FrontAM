@@ -108,6 +108,7 @@ let package = Package(
         .testTarget(name: "FrontAMNavigationTests", dependencies: ["FrontAMNavigation"]),
         .testTarget(name: "FrontAMPagesTests", dependencies: ["FrontAMPages"]),
         .testTarget(name: "FrontAMPlayerTests", dependencies: ["FrontAMPlayer"]),
+        .testTarget(name: "FrontAMPopupTests", dependencies: ["FrontAMPopup", "LNPopupController"]),
     ],
     swiftLanguageModes: [.v6],
     cxxLanguageStandard: .gnucxx20

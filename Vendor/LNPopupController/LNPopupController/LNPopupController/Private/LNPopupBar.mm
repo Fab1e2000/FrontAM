@@ -980,10 +980,19 @@ LNPopupBarProgressViewStyle _LNPopupResolveProgressViewStyleFromProgressViewStyl
 	
 	[self.swiftuiHiddenLeadingController.view layoutIfNeeded];
 	[self.swiftuiHiddenTrailingController.view layoutIfNeeded];
+	BOOL detachedItems = [self _hasDetachedBarButtonItems];
+	if(detachedItems)
+	{
+		_needsBarButtonItemLayout = YES;
+	}
 	if(_needsBarButtonItemLayout)
 	{
 		_needsLabelsLayout = YES;
 		
+		if(detachedItems)
+		{
+			[_toolbar setItems:nil animated:NO];
+		}
 		[self _layoutBarButtonItems];
 	}
 	
@@ -2279,6 +2288,26 @@ static CGSize LNMakeSizeWithAspectRatioInsideSize(CGSize aspectRatio, CGSize siz
 	{
 		[self setNeedsLayout];
 	}
+}
+
+- (BOOL)_hasDetachedBarButtonItems
+{
+	for(NSArray<UIBarButtonItem*>* group in @[self.leadingBarButtonItems ?: @[], self.trailingBarButtonItems ?: @[]])
+	{
+		for(UIBarButtonItem* item in group)
+		{
+			if(item.isHidden)
+			{
+				continue;
+			}
+			UIView* view = [_LNPopupToolbar _viewForBarButtonItem:item];
+			if(view != nil && [view isDescendantOfView:_toolbar] == NO)
+			{
+				return YES;
+			}
+		}
+	}
+	return NO;
 }
 
 - (void)_layoutBarButtonItems

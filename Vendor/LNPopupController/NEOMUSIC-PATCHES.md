@@ -15,12 +15,12 @@ Local presentation correction:
   animator keeps touch delivery enabled. A new pull that starts while the player
   is still springing back stops that animator where it is and continues the drag,
   so the screen corners stay on and the pan is not rebound under the finger. Attach the dismiss pan to opening content before starting the spring so a new downward gesture can interrupt it. Keep screen corners off while open unless a dismiss drag or open/close animation is actively running, and clear them if a non-dismiss gesture ends without transitioning.
-- `LNPopupController/LNPopupController/Private/TransitionAnimators/_LNPopupTransitionAnimator.mm`: carry the mini-player's resolved interface style
+- `LNPopupController/LNPopupController/Private/TransitionAnimators/_LNPopupTransitionAnimator.mm`, `LNPopupController/LNPopupController/Private/LNPopupImageView+Private.h`, and `LNPopupController/LNPopupController/Private/LNPopupImageView.mm`: carry the mini-player's resolved interface style
   into the sibling glass transition wrapper, so opening and closing retain the
-  endpoint appearance even when the page overrides the system style.
+  endpoint appearance even when the page overrides the system style. Preserve `LNPopupBarImageView.requestedAlpha` instead of the clamped `alpha` across open/close transitions so artwork does not remain permanently hidden after a narrow-bar transition.
 - `LNPopupController/LNPopupController/Private/LNPopupBar.mm`: extend the compact custom-title viewport to the artwork edge; the SwiftUI title preserves its resting inset and owns swipe fading. Forward the bar placement trait to the detached SwiftUI toolbar
   hosts at attachment and on trait changes. Buttons can adapt locally without
-  resubmitting the popup item or rebuilding the full-screen content.
+  resubmitting the popup item or rebuilding the full-screen content. Detect bar button items re-parented back into the off-screen SwiftUI toolbar hosts (for example during rotation) and re-attach them to `_toolbar`.
 - `LNPopupController/LNPopupController/Private/UIViewController+LNPopupSupport.mm`: the transition lock no longer drops hits
   or disables the window. Opening and closing still animate and still lock rotation.
 

@@ -33,4 +33,6 @@ targets iOS 27.0+ (where the legacy `< iOS 26` view-based helper is obsoleted).
 `Sources/LNPopupUI/Private/LNPopupProxyViewController.swift` routes bar shine
 through `floatingBackgroundEffect` (`UIGlassEffect.shiny`) and omits the
 deprecated pre-iOS 26 safe-area bar extension property so iOS 27 builds compile
-without deprecation warnings.
+without deprecation warnings. `Sources/LNPopupUI/Private/Utils.swift` triggers a
+popup bar layout pass if an off-screen `LNPopupBarItemAdapter` re-parents shared
+`UIBarButtonItem` views out of `LNPopupBar` during rotation or layout.

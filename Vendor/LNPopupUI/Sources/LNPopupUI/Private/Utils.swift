@@ -152,9 +152,18 @@ func createOrUpdateBarItemAdapter(in popupItem: LNPopupItem, key: String, button
 		if let adapter = popupItem.value(forKey: key) as? LNPopupBarItemAdapter {
 			adapter.rootView = anyView
 		} else {
-			let adapter = LNPopupBarItemAdapter(rootView: anyView) { [weak popupItem] buttonItems in
-				guard let popupItem, popupItem[keyPath: buttonKeyPath] != buttonItems else { return }
-				popupItem[keyPath: buttonKeyPath] = buttonItems
+			let adapter = LNPopupBarItemAdapter(rootView: anyView) { [weak popupItem, weak popupBar] buttonItems in
+				guard let popupItem else { return }
+				if popupItem[keyPath: buttonKeyPath] != buttonItems {
+					popupItem[keyPath: buttonKeyPath] = buttonItems
+				} else if let popupBar,
+						  let buttonItems,
+						  buttonItems.contains(where: { item in
+							  guard !item.isHidden, let view = item.value(forKey: "view") as? UIView else { return false }
+							  return !view.isDescendant(of: popupBar)
+						  }) {
+					popupBar.setNeedsLayout()
+				}
 			}
 			if #available(iOS 16.4, *) {
 				adapter.safeAreaRegions = []
