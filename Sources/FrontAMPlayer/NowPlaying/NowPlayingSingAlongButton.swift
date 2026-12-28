@@ -286,19 +286,71 @@ private struct SingAlongGlyph: View {
 /// 进度条下方替代音质标识的“唱歌”字样，调节时提亮。
 struct NowPlayingSingAlongBadge: View {
     let isAdjusting: Bool
+    let activationDate: Date?
+    @State private var animating = false
     @Environment(\.nowPlayingControlScale) private var controlScale
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @ScaledMetric(relativeTo: .caption2) private var fontSize = 12
     @ScaledMetric(relativeTo: .caption2) private var lineHeight = 18
 
     var body: some View {
-        Text(playerText("唱歌"))
-            .font(.system(size: fontSize * controlScale, weight: .semibold))
-            .nowPlayingPlusLighter(isAdjusting ? 0.92 : NowPlayingVisualHierarchy.audioQualityTextOpacity)
+        let start = reducesMotion ? nil : activationDate
+        Group {
+            if let start, animating {
+                TimelineView(.animation) { context in
+                    illuminatedLabel(elapsed: context.date.timeIntervalSince(start))
+                }
+            } else {
+                label
+            }
+        }
+            .task(id: start) {
+                guard let start else { animating = false; return }
+                let remaining = 5.0 + start.timeIntervalSinceNow
+                guard remaining > 0 else { animating = false; return }
+                animating = true
+                try? await Task.sleep(for: .seconds(remaining))
+                if !Task.isCancelled { animating = false }
+            }
             .frame(minWidth: 64, minHeight: max(36, lineHeight * controlScale))
             .animation(reducesMotion ? nil : .easeInOut(duration: 0.2), value: isAdjusting)
             .accessibilityLabel(playerText("唱歌模式"))
             .accessibilityIdentifier("player.singAlongBadge")
+    }
+
+    private var title: Text {
+        Text(playerText("唱歌"))
+            .font(.system(size: fontSize * controlScale, weight: .semibold))
+    }
+
+    private var label: some View {
+        title.nowPlayingPlusLighter(isAdjusting ? 0.92 : NowPlayingVisualHierarchy.audioQualityTextOpacity)
+    }
+
+    private func illuminatedLabel(elapsed: TimeInterval) -> some View {
+        func ramp(_ start: Double, _ duration: Double) -> Double {
+            let t = min(1, max(0, (elapsed - start) / duration))
+            return t * t * (3 - 2 * t)
+        }
+
+        // 遮罩跟随文字宽度，扫过的笔画保持全亮，光晕先于字面退去。
+        let edge = 1.6 * ramp(1.25, 0.9)
+        return label
+            .overlay {
+                title.foregroundStyle(.white)
+                    .mask {
+                        LinearGradient(
+                            colors: [.white, .clear],
+                            startPoint: UnitPoint(x: edge - 0.6, y: 0.5),
+                            endPoint: UnitPoint(x: edge, y: 0.5)
+                        )
+                    }
+                    .shadow(color: .white.opacity(0.85 * (1 - ramp(3.8, 0.8))),
+                            radius: 4 * controlScale)
+                    .opacity(1 - ramp(4.35, 0.65))
+                    .accessibilityHidden(true)
+            }
+            .opacity(ramp(0.35, 0.8))
     }
 }
 

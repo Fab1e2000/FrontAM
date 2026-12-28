@@ -16,6 +16,7 @@ import SwiftUI
     public internal(set) var isEnabled = false
     public internal(set) var vocalLevel = PlayerSingAlong.defaultVocalLevel
     public private(set) var availabilityRevision: UInt64 = 0
+    private(set) var activationDate: Date?
     var isAdjusting = false
 
     public init() {}
@@ -43,6 +44,7 @@ import SwiftUI
         if self.isEnabled != isEnabled {
             self.isEnabled = isEnabled
         }
+        if !isEnabled { activationDate = nil }
         if !isEnabled && isAdjusting {
             isAdjusting = false
         }
@@ -50,6 +52,7 @@ import SwiftUI
 
     func setEnabled(_ enabled: Bool, for track: PlayerTrack) {
         guard isEnabled != enabled else { return }
+        activationDate = enabled ? Date() : nil
         isEnabled = enabled
         if !enabled { isAdjusting = false }
         onChange?(track, state)

@@ -178,7 +178,10 @@ struct NowPlayingProgressControl: View {
                     Image(systemName: "exclamationmark.circle")
                         .nowPlayingPlusLighter(NowPlayingVisualHierarchy.audioQualityTextOpacity)
                 } else if actions.singAlong.isActive(for: song) {
-                    NowPlayingSingAlongBadge(isAdjusting: actions.singAlong.isAdjusting)
+                    NowPlayingSingAlongBadge(
+                        isAdjusting: actions.singAlong.isAdjusting,
+                        activationDate: actions.singAlong.activationDate
+                    )
                         .transition(.opacity)
                 } else {
                     NowPlayingAudioQualityControl(
