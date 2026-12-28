@@ -73,6 +73,7 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         nav.navigationBar.prefersLargeTitles = true
         navigationController = nav
         displayedChrome = page.chrome
+        updateColorScheme(page.chrome)
         nav.delegate = self
         onNavigationCreated(nav)
         for route in initialPath { open(route, animated: false) }
@@ -172,7 +173,8 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
             guard let navigationController, let page = viewController as? FrontAMNavigationPage<Route>,
                   navigationController.topViewController === page else { return }
             if let destination = navigationController.transitionCoordinator?.viewController(forKey: .to),
-               destination !== page { return }
+               destination !== page,
+               navigationController.viewControllers.contains(where: { $0 === destination }) { return }
             self?.displayedChrome = page.chrome
         }
         for case let page as FrontAMNavigationPage<Route> in navigationController.viewControllers {
