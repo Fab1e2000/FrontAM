@@ -1,6 +1,6 @@
 # LNPopupController baseline and minimal patches
 
-Upstream 4.6.3, commit `fe0d1b8ce3c6464a63f0dc5e82d4c1b641adb8cc`.
+Upstream 4.6.7, commit `96410b2498fabf227ea494bf09963a79c505e892`.
 Source and `LICENSE` copied from upstream; no NeoDizzy project/configuration imported.
 
 Runtime modifications extracted from NeoDizzy current source:

@@ -2238,7 +2238,7 @@ static CGSize LNMakeSizeWithAspectRatioInsideSize(CGSize aspectRatio, CGSize siz
 	CGSize previousSize = _imageView.bounds.size;
 	
 	_imageView.image = _image;
-	_imageView.hidden = _image == nil && _swiftuiImageController == nil;
+	_imageView.hidden = _customBarViewController != nil || (_image == nil && _swiftuiImageController == nil);
 	
 	UIUserInterfaceLayoutDirection layoutDirection = [UIView userInterfaceLayoutDirectionForSemanticContentAttribute:self.semanticContentAttribute];
 	
@@ -2437,6 +2437,12 @@ static CGSize LNMakeSizeWithAspectRatioInsideSize(CGSize aspectRatio, CGSize siz
 	
 	[self _updateViewsAfterCustomBarViewControllerUpdate];
 	[self setBarStyle:_customBarViewController != nil ? LNPopupBarStyleCustom : LNPopupBarStyleDefault];
+	
+	if(_customBarViewController == nil)
+	{
+		[self._barDelegate _popupBar:self updateCustomBarController:nil cleanup:NO];
+	}
+	
 	[self _setNeedsAppearanceUpdate];;
 	
 	[self setNeedsLayout];

@@ -184,6 +184,7 @@ __attribute__((objc_direct_members))
 	BOOL _dismissGestureStarted;
 	CGFloat _dismissStartingOffset;
 	CGFloat _dismissScrollViewStartingContentOffset;
+	BOOL _dismissScrollViewStartingContentOffsetCaptured;
 	LNPopupPresentationState _stateBeforeDismissStarted;
 	
 	BOOL _dismissalOverride;
@@ -1089,12 +1090,13 @@ __attribute__((objc_direct_members))
 				return;
 			}
 			
-			if(_dismissGestureStarted == NO)
+			if(_dismissScrollViewStartingContentOffsetCaptured == NO && possibleScrollView._ln_isAtTop == YES)
 			{
 				_dismissScrollViewStartingContentOffset = possibleScrollView.contentOffset.y;
+				_dismissScrollViewStartingContentOffsetCaptured = YES;
 			}
-			
-			if(_popupBar.frame.origin.y > _cachedOpenPopupFrame.origin.y)
+
+			if(_dismissScrollViewStartingContentOffsetCaptured == YES && _popupBar.frame.origin.y > _cachedOpenPopupFrame.origin.y)
 			{
 				possibleScrollView.contentOffset = CGPointMake(possibleScrollView.contentOffset.x, _dismissScrollViewStartingContentOffset);
 			}
@@ -1177,7 +1179,8 @@ __attribute__((objc_direct_members))
 		if(resolvedStyle == LNPopupInteractionStyleSnap && realTargetCenterY / self.popupBar.superview.bounds.size.height > _containerController.popupSnapPercent)
 		{
 			_dismissGestureStarted = NO;
-			
+			_dismissScrollViewStartingContentOffsetCaptured = NO;
+
 			pgr.enabled = NO;
 			pgr.enabled = YES;
 			
@@ -1283,6 +1286,7 @@ __attribute__((objc_direct_members))
 	}
 	
 	_dismissGestureStarted = NO;
+	_dismissScrollViewStartingContentOffsetCaptured = NO;
 	_neo_sawGestureBegan = NO;
 }
 
@@ -1330,6 +1334,7 @@ __attribute__((objc_direct_members))
 	_popupControllerTargetState = _LNPopupPresentationStateTransitioning;
 	_gesturesIgnored = NO;
 	_dismissGestureStarted = NO;
+	_dismissScrollViewStartingContentOffsetCaptured = NO;
 	self.popupContentView.applyScreenCorners = YES;
 	if(_neo_holdingLayoutForGestureTakeover == NO && _containerController._ln_ignoringLayoutDuringTransition == NO)
 	{
@@ -1643,7 +1648,7 @@ __attribute__((objc_direct_members))
 		return _popupContentView;
 	}
 	
-	_popupContentView = [[LNPopupContentView alloc] initWithFrame:_containerController.view.bounds];
+	_popupContentView = [[LNPopupContentView alloc] initWithContainerController:_containerController];
 	_popupContentView.clipsToBounds = YES;
 	[_popupContentView.popupCloseButton addTarget:self action:@selector(_closePopupContent) forControlEvents:UIControlEventTouchUpInside];
 	
@@ -2579,9 +2584,16 @@ id __LNPopupEmptyBlurFilter(void)
 	{
 		customController.popupController = nil;
 	}
-	else
+	else if(customController != nil)
 	{
 		customController.popupController = self;
+	}
+	else if(_currentPopupItem != nil)
+	{
+		for(NSString* key in __LNPopupItemObservedKeys)
+		{
+			[self _popupItem:_currentPopupItem didChangeToValue:[_currentPopupItem valueForKey:key] forKey:key];
+		}
 	}
 }
 

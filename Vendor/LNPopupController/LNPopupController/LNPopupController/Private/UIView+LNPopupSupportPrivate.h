@@ -7,19 +7,13 @@
 //
 
 #import <UIKit/UIKit.h>
+#import <LNPopupController/LNPopupContentView.h>
 
 @class LNPopupBar;
 @class LNPopupController;
 
 CF_EXTERN_C_BEGIN
 NS_ASSUME_NONNULL_BEGIN
-
-typedef struct {
-	CGSize leftBottom;
-	CGSize rightBottom;
-	CGSize rightTop;
-	CGSize leftTop;
-} LNPopupViewCorners;
 
 extern UIEdgeInsets __LNPopupEnvironmentLayoutInsets(UIView* containerView, BOOL limitToSafeAreas);
 
@@ -62,7 +56,7 @@ NSDirectionalEdgeInsets _LNDirectionalEdgeInsetsFromEdgeInsets(UIView* forView, 
 - (BOOL)_ln_isAncestorOfView:(UIView *)view;
 - (nullable UIView*)_ln_firstSubviewPassingTest:(BOOL(^)(UIView* viewToTest))test includingSelf:(BOOL)includeSelf;
 - (nullable UIView*)_ln_lastSubviewPassingTest:(BOOL(^)(UIView* viewToTest))test includingSelf:(BOOL)includeSelf;
-- (nullable UIView*)_ln_firstDescendantPassingTest:(BOOL(^)(UIView* viewToTest))test includingSelf:(BOOL)includeSelf;
+- (nullable UIView*)_ln_firstAncestorPassingTest:(BOOL(^)(UIView* viewToTest))test includingSelf:(BOOL)includeSelf;
 
 - (void)_ln_removeInteractionsFromSubviewTree;
 

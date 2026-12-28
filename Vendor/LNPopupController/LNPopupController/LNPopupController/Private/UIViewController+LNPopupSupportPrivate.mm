@@ -993,6 +993,26 @@ void __LNViewControllerCopySystemSafeAreaGeometry(UIViewController* source, UIVi
 	}
 }
 
+- (void)_ln_popup_viewDidMoveToWindow
+{
+	if(self._ln_popupController_nocreate == nil || self._ln_popupController_nocreate.popupControllerInternalState == LNPopupPresentationStateBarHidden)
+	{
+		return;
+	}
+	
+	LNPopupContentView* contentView = self._ln_popupController_nocreate.popupContentView;
+	if(contentView.superview == nil || [contentView isDescendantOfView:self.view])
+	{
+		return;
+	}
+	
+	//Collapse support in UISplitViewController
+	if(self.view.window == nil)
+	{
+		[self.view addSubview:contentView];
+	}
+}
+
 - (_LNPopupBarBackgroundView*)_ln_bottomBarExtension_nocreate
 {
 	return objc_getAssociatedObject(self, LNPopupBarExtensionView);
@@ -1594,7 +1614,7 @@ static void* LNTabBarControllerWantsForcedAnimatedPopupBarLayout = &LNTabBarCont
 		}
 		
 		static NSString* className = LNPopupHiddenString("UITabHostedSearchContainer");
-		UIView* container = [possibleSearchBarTextField _ln_firstDescendantPassingTest:^BOOL(UIView * _Nonnull viewToTest) {
+		UIView* container = [possibleSearchBarTextField _ln_firstAncestorPassingTest:^BOOL(UIView * _Nonnull viewToTest) {
 			return [NSStringFromClass(viewToTest.class) containsString:className];
 		} includingSelf:NO];
 		if(container != nil && container.isHidden == NO)
@@ -2080,6 +2100,11 @@ static void* LNTabBarControllerWantsForcedAnimatedPopupBarLayout = &LNTabBarCont
 		[self._ln_popupController_nocreate _popupBarMetricsDidChange:self._ln_popupController_nocreate.popupBar shouldLayout:NO];
 		//During the transition, animate the popup bar and content together with the tab bar transition.
 		[self._ln_popupController_nocreate _setContentToState:self._ln_popupController_nocreate.popupControllerInternalState];
+
+		if(transition != 1)
+		{
+			[self.view layoutIfNeeded];
+		}
 	};
 	
 	void (^completion)(id<UIViewControllerTransitionCoordinatorContext>) = ^ (id<UIViewControllerTransitionCoordinatorContext>  _Nonnull context) {
@@ -2480,7 +2505,7 @@ static BOOL __ln_isPromotingPopupContentViews = NO;
 				static NSString* const columnContainerView = LNPopupHiddenString("ColumnContainerView");
 				
 				//iOS 27 places the "toolbar" as a subview of the split view controller's internal hierarchy instead of the navigation controller's.
-				UIView* newTarget = [target _ln_firstDescendantPassingTest:^BOOL(UIView * _Nonnull viewToTest) {
+				UIView* newTarget = [target _ln_firstAncestorPassingTest:^BOOL(UIView * _Nonnull viewToTest) {
 					return [NSStringFromClass(viewToTest.class) hasSuffix:columnContainerView];
 				} includingSelf:YES];
 				target = newTarget;
@@ -3164,6 +3189,20 @@ static BOOL __ln_isPromotingPopupContentViews = NO;
 		}
 		else
 		{
+			if(@available(iOS 26.0, *))
+			{
+				if(edge == UIRectEdgeBottom)
+				{
+					//During the transition, run an animation block to synchronize updates with the toolbar transition.
+					[UIView animateWithSpringDuration:0.416 bounce:0.25 initialSpringVelocity:0.0 delay:0.0 options:UIViewAnimationOptionAllowUserInteraction | UIViewAnimationOptionAllowAnimatedContent | UIViewAnimationOptionBeginFromCurrentState animations:^{
+						animations();
+						[self.view layoutIfNeeded];
+					} completion:completion];
+					
+					return;
+				}
+			}
+			
 			[UIView animateWithDuration:duration animations:animations completion:completion];
 		}
 	}
@@ -3291,7 +3330,7 @@ static void* wrapperDelegateKey = &wrapperDelegateKey;
 		_LNPopupSplitViewDelegateWrapper* wrapper = (id)orig_delegateGetter(self, @selector(delegate));
 		if(wrapper == nil || [wrapper isKindOfClass:_LNPopupSplitViewDelegateWrapper.class] == NO)
 		{
-			[self setDelegate:nil];
+			[self setDelegate:(id)wrapper];
 		}
 	}
 	

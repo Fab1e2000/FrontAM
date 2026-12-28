@@ -99,7 +99,6 @@ extension PopupItem {
 	///   - image: An optional image of the popup item.
 	///   - progress: An optional progress of the popup item.
 	///   - buttons: Optional bar buttons of the popup item.
-    @_disfavoredOverload
 	init<Trailing: ToolbarContent>(id: Identifier, title: LocalizedStringKey, subtitle: LocalizedStringKey? = nil, tableName: String? = nil, bundle: Bundle? = nil, image: PopupItemImageType? = nil, progress: Float? = nil, @ToolbarContentBuilder buttons: () -> Trailing = { EmptyPopupToolbarContent() }) {
 		let subtitleToUse: String?
 		if let subtitle {
@@ -134,7 +133,6 @@ extension PopupItem {
 	///   - image: An optional image of the popup item.
 	///   - progress: An optional progress of the popup item.
 	///   - buttons: Optional bar buttons of the popup item.
-    @_disfavoredOverload
     init<S, Trailing: ToolbarContent>(id: Identifier, verbatimTitle title: S, verbatimSubtitle subtitle: S? = nil, image: PopupItemImageType? = nil, progress: Float? = nil, @ToolbarContentBuilder buttons: () -> Trailing = { EmptyPopupToolbarContent() }) where S: StringProtocol {
 		self.init(id: id, titleContainer: StringTitleContainer(String(title), subtitle != nil ? String(subtitle!) : nil), image: image, buttonContainer: makeButtonContainer(buttons: buttons()), progress: progress)
 	}
@@ -147,7 +145,6 @@ extension PopupItem {
 	///   - image: An optional image of the popup item.
 	///   - progress: An optional progress of the popup item.
 	///   - buttons: Optional bar buttons of the popup item.
-    @_disfavoredOverload
     init<Trailing: ToolbarContent>(id: Identifier, verbatimTitle title: String, verbatimSubtitle subtitle: String? = nil, image: PopupItemImageType? = nil, progress: Float? = nil, @ToolbarContentBuilder buttons: () -> Trailing = { EmptyPopupToolbarContent() }) {
 		self.init(id: id, titleContainer: StringTitleContainer(title, subtitle), image: image, buttonContainer: makeButtonContainer(buttons: buttons()), progress: progress)
 	}
@@ -162,7 +159,6 @@ extension PopupItem {
 	///   - title: A `ViewBuilder` that you use to declare the views to draw as the popup item's title.
 	///   - subtitle: An optional `ViewBuilder` that you use to declare the views to draw as the popup item's subtitle.
 	///   - buttons: Optional bar buttons of the popup item.
-    @_disfavoredOverload
     init<TitleContent: View, SubtitleContent: View, Trailing: ToolbarContent>(
         id: Identifier, image: PopupItemImageType? = nil, progress: Float? = nil,
         accessibilityLabel: String? = nil, accessibilityHint: String? = nil,

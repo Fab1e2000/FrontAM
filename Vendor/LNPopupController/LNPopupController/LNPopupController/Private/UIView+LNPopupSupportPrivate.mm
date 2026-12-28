@@ -214,7 +214,12 @@ static const void* LNPopupBarBackgroundViewForceAnimatedKey = &LNPopupBarBackgro
 		LNSwizzleMethod(self,
 						NSSelectorFromString(sel),
 						@selector(_ln__dMFW:tW:));
-		
+
+		sel = LNPopupHiddenString("_edgeInsetsForBarLayoutRegionOnEdge:withExtent:");
+		LNSwizzleMethod(self,
+						NSSelectorFromString(sel),
+						@selector(_ln_eIFBLROE:wE:));
+
 		if(@available(iOS 26.0, *))
 		{
 			Class cls = NSClassFromString(LNPopupHiddenString("_UIFlexInteraction"));
@@ -282,6 +287,28 @@ static const void* LNPopupBarBackgroundViewForceAnimatedKey = &LNPopupBarBackgro
 	}
 	
 	[self _ln_notify];
+}
+
+//_edgeInsetsForBarLayoutRegionOnEdge:withExtent:
+- (UIEdgeInsets)_ln_eIFBLROE:(NSUInteger)edge wE:(CGFloat)extent
+{
+	if([self.nextResponder isKindOfClass:UIViewController.class])
+	{
+		UIViewController* popupPresentationContainer = [(UIViewController*)self.nextResponder popupPresentationContainerViewController];
+		UIView* sourceView = popupPresentationContainer.viewIfLoaded;
+		
+		if(popupPresentationContainer.popupOpensOverSplitViewController && popupPresentationContainer.splitViewController != nil)
+		{
+			sourceView = popupPresentationContainer.splitViewController.viewIfLoaded;
+		}
+		
+		if(sourceView != nil && sourceView.window != nil && sourceView.window == self.window && CGSizeEqualToSize(sourceView.bounds.size, self.bounds.size))
+		{
+			return [sourceView _ln_eIFBLROE:edge wE:extent];
+		}
+	}
+
+	return [self _ln_eIFBLROE:edge wE:extent];
 }
 
 LNAlwaysInline
@@ -413,7 +440,7 @@ void _LNNotify(UIView* self, NSMutableArray<LNInWindowBlock>* waiting)
 	return nil;
 }
 
-- (nullable UIView*)_ln_firstDescendantPassingTest:(BOOL(^)(UIView* viewToTest))test includingSelf:(BOOL)includeSelf
+- (nullable UIView*)_ln_firstAncestorPassingTest:(BOOL(^)(UIView* viewToTest))test includingSelf:(BOOL)includeSelf
 {
 	if(test(self) && includeSelf)
 	{

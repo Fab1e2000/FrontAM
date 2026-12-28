@@ -118,6 +118,8 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 		super.viewDidLayoutSubviews()
 		
 		readyForHandling = true
+		
+		setNeedsTargetRecheck()
 	}
 	
 	override var childForStatusBarStyle: UIViewController? {
@@ -129,7 +131,19 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 	override func addChild(_ childController: UIViewController) {
 		super.addChild(childController)
 		
+		setNeedsTargetRecheck()
+	}
+	
+	private var isTargetRecheckPending = false
+	private func setNeedsTargetRecheck() {
+		guard previousTarget != nil, isTargetRecheckPending == false else {
+			return
+		}
+		
+		isTargetRecheckPending = true
 		DispatchQueue.main.async {
+			self.isTargetRecheckPending = false
+			
 			if let previousTarget = self.previousTarget, self.target != previousTarget {
 				self.handlePopupState(self.currentPopupState)
 			}
@@ -141,8 +155,42 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 	}
 	
 	var previousTarget: UIViewController?
+	fileprivate var appropriateChild: UIViewController? {
+		guard isViewLoaded else {
+			return nil
+		}
+		
+		let bounds = view.bounds
+		let tolerance = 1.0 / max(view.traitCollection.displayScale, 1.0)
+		func isClose(_ a: CGFloat, _ b: CGFloat) -> Bool {
+			abs(a - b) <= tolerance
+		}
+		
+		let candidates: [(controller: UIViewController, frame: CGRect)] = children.compactMap { child in
+			guard child.isViewLoaded, let childView = child.view, childView.superview != nil, childView.isHidden == false else {
+				return nil
+			}
+			
+			return (child, childView.convert(childView.bounds, to: view))
+		}
+		
+		if let fillingChild = candidates.first(where: { isClose($0.frame.minX, bounds.minX) && isClose($0.frame.minY, bounds.minY) && isClose($0.frame.maxX, bounds.maxX) && isClose($0.frame.maxY, bounds.maxY) }) {
+			return fillingChild.controller
+		}
+		
+		return candidates.filter {
+			$0.frame.height > 0 && isClose($0.frame.minX, bounds.minX) && isClose($0.frame.maxX, bounds.maxX) && isClose($0.frame.maxY, bounds.maxY)
+		}.max {
+			$0.frame.height < $1.frame.height
+		}?.controller
+	}
+	
 	fileprivate var target: UIViewController {
-		let appropriateChild = children.first { $0.view.frame == self.view.bounds }
+		if viewIfLoaded?.window == nil, let previousTarget {
+			return previousTarget
+		}
+		
+		let appropriateChild = self.appropriateChild
 		
 		let newTarget: UIViewController
 		if appropriateChild == nil && self.splitViewController != nil, let navigationController = self.navigationController {
@@ -219,7 +267,7 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 		let handler : (Bool) -> Void = { animated in
 			let target = self.target
 			
-			if let previousTarget = self.previousTarget, target != previousTarget {
+			if let previousTarget = self.previousTarget, target != previousTarget, previousTarget.popupPresentationDelegate === self {
 				previousTarget.dismissPopupBar(animated: false)
 				previousTarget.popupBar.setValue(nil, forKey: "_barLayoutDelegate")
 			}
@@ -247,6 +295,9 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 				}
 				if let closeButtonPositioning = self.currentPopupState.environment.popupCloseButtonPositioning?.consume(self) {
 					target.popupContentView.popupCloseButtonPositioning = closeButtonPositioning
+				}
+				if let closeButtonLayoutMargins = self.currentPopupState.environment.popupCloseButtonLayoutMargins?.consume(self) {
+					target.popupContentView.closeButtonLayoutMargins = closeButtonLayoutMargins
 				}
 				if let interactionStyle = self.currentPopupState.environment.popupInteractionStyle?.consume(self) {
 					target.popupInteractionStyle = interactionStyle
@@ -335,6 +386,10 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 					target.popupContentView.allowsContentTransition = popupContentAllowsContentTransition
 				}
 				
+				if let popupContentCornerValues = self.currentPopupState.environment.popupContentCornerValues?.consume(self) {
+					target.popupContentView.cornerValues = popupContentCornerValues
+				}
+				
 				if let barImageShadow = self.currentPopupState.environment.popupBarImageShadow?.consume(self) {
 					appearance.imageShadow = barImageShadow
 				}
@@ -404,7 +459,7 @@ internal class LNPopupProxyViewController<Content, PopupContent> : UIHostingCont
 				target.popupBar.setValue(self, forKey: "_barLayoutDelegate")
 				let targetPresentationState: UIViewController.PopupPresentationState = UIViewController.PopupPresentationState(rawValue: target.value(forKeyPath: "ln_popupController.popupControllerTargetState") as! Int)!
 				
-				if targetPresentationState.rawValue >= UIViewController.PopupPresentationState.barPresented.rawValue {
+				if targetPresentationState.rawValue >= UIViewController.PopupPresentationState.barPresented.rawValue && target.popupContent === self.popupViewController {
 					if let isPopupOpen = newSmallState.isPopupOpen {
 						if isPopupOpen {
 							target.openPopup(animated: animated) {
