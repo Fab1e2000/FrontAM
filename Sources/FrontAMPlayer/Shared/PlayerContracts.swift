@@ -146,14 +146,19 @@ public struct PlayerLyricLine: Identifiable, Equatable, Sendable {
 
 public struct PlayerLyrics: Equatable, Sendable {
     public var lines: [PlayerLyricLine] {
-        didSet { activeLineIndices = Self.makeActiveLineIndices(lines) }
+        didSet {
+            activeLineIndices = Self.makeActiveLineIndices(lines)
+            pronunciationLanguage = LyricLanguage.detect(in: lines)
+        }
     }
     private var activeLineIndices: [Int]
+    private(set) var pronunciationLanguage: LyricLanguage?
     public var plainText: String
     public var source: String
     public init(lines: [PlayerLyricLine] = [], plainText: String = "", source: String = "") {
         self.lines = lines; self.plainText = plainText; self.source = source
         activeLineIndices = Self.makeActiveLineIndices(lines)
+        pronunciationLanguage = LyricLanguage.detect(in: lines)
     }
     public var isEmpty: Bool { lines.isEmpty && plainText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     public var isTimed: Bool { !lines.isEmpty }

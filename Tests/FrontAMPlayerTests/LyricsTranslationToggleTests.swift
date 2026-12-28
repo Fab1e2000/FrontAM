@@ -26,7 +26,7 @@ struct LyricsTranslationToggleTests {
         #expect(translated.hasTranslation == true)
     }
 
-    @Test("Options menu keeps pronunciation disabled above translation toggle")
+    @Test("Unsupported lyrics keep pronunciation disabled above translation toggle")
     func menuStructureMatchesReference() throws {
         var toggleCount = 0
 
@@ -53,6 +53,81 @@ struct LyricsTranslationToggleTests {
         #expect(!shownTranslation.attributes.contains(.disabled))
         #expect(shownTranslation.image != nil)
         #expect(toggleCount == 0)
+    }
+
+    @Test("Pronunciation is independent from translation and works without a translation")
+    func pronunciationMenu() throws {
+        for enabled in [false, true] {
+            let options = LyricOptions(language: .japanese, showsPronunciation: enabled, hasTranslation: false)
+            let menu = LyricsOptionsMenuFactory.makeMenu(showsTranslation: false, options: options) {}
+            let action = try #require(menu.children.first as? UIAction)
+            #expect(action.title == (enabled ? playerText("隐藏发音") : playerText("显示发音")))
+            #expect(!action.attributes.contains(.disabled))
+            let translation = try #require(menu.children.last as? UIAction)
+            #expect(translation.attributes.contains(.disabled))
+        }
+    }
+
+    @Test("Readings preserve mixed text, punctuation and timing across dictionary boundaries")
+    func pronunciationTokens() throws {
+        for text in ["青い空が好きです", "안녕하세요 세상!", "今天一起听音乐，OK？", "臺灣的天空"] {
+            let word = PlayerLyricWord(text: text, start: 1, end: 4)
+            let line = PlayerLyricLine(id: 0, time: 1, text: text, words: [word])
+            let language = try #require(PlayerLyrics(lines: [line]).pronunciationLanguage)
+            let tokens = LyricPronunciation.tokens(for: line, language: language)
+            #expect(tokens.contains { !$0.reading.isEmpty })
+            #expect(tokens.map(\.original).joined() == text)
+            #expect(tokens.flatMap(\.words).map(\.text).joined() == text)
+            let end = try #require(tokens.last?.words.last?.end)
+            #expect(abs(end - 4) < 0.0001)
+        }
+        #expect(LyricLanguage.detect("Hello!") == nil)
+    }
+
+    @Test("Reading layout preserves wrapping and delays visibility until rows separate")
+    func readingRows() {
+        let word = ReadingRows.Word(original: CGSize(width: 30, height: 40), reading: CGSize(width: 38, height: 20))
+        let rows = ReadingRows(words: Array(repeating: word, count: 5), width: 100, gap: 2, spacing: 4)
+        #expect(rows.positions.map(\.x) == [0, 38, 0, 38, 0])
+        #expect(rows.positions.map(\.compactY) == [0, 0, 40, 40, 80])
+        #expect(rows.positions.map(\.expandedY) == [0, 0, 66, 66, 132])
+        #expect(rows.compactHeight == 120)
+        #expect(rows.expandedHeight == 194)
+        #expect(rows.positions[2].y(at: 0.5) == 53)
+        #expect(ReadingRows.opacity(at: 0.7) == 0)
+        #expect(ReadingRows.opacity(at: 1) == 1)
+    }
+
+    @Test("Reading changes preserve the host, words and interrupted progress with translation enabled")
+    func readingTogglePreservesHost() throws {
+        let line = PlayerLyricLine(id: 1, time: 0, text: "青い空", translation: "蓝天")
+        let tokens = LyricPronunciation.tokens(for: line, language: .japanese)
+        let cell = NativeLyricCell(style: .default, reuseIdentifier: nil)
+        func configure(_ expanded: Bool, from progress: CGFloat? = nil) {
+            cell.configure(line: line, fontSize: 32, translationFontSize: 20,
+                           showsTranslation: true, foreground: .white, spacing: 12,
+                           focused: true, browsing: false, reducesMotion: false, increasedContrast: false,
+                           preservesMotion: true, tokens: tokens, showsReadings: expanded, initialReadingProgress: progress)
+        }
+        configure(false)
+        let host = try #require(cell.contentHost)
+        configure(true, from: 0)
+        #expect(cell.appearance.rawReadingProgress == 0)
+        #expect(cell.contentHost === host)
+        configure(false, from: 1)
+        #expect(cell.appearance.rawReadingProgress == 1)
+        configure(true, from: 0.85)
+        #expect(cell.appearance.rawReadingProgress == 0.85)
+        configure(false, from: 0.8)
+        #expect(cell.appearance.rawReadingProgress == 0.8)
+        cell.beginReadingTransition(from: 0.8, offset: 20)
+        #expect(cell.appearance.readings == tokens)
+        #expect(cell.appearance.rawReadingProgress == 0.8)
+        #expect(cell.appearance.rawShowsTranslation)
+        cell.finishTranslationFade()
+        #expect(cell.appearance.rawReadingOffset == 0)
+        #expect(cell.appearance.rawReadingProgress == 0)
+        #expect(cell.contentHost === host)
     }
 
     @Test("Auto-hide pauses while lyrics options menu counts as active touch")

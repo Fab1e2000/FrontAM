@@ -5,7 +5,20 @@ enum LyricsTranslationPreference {
     static let storageKey = "frontam.lyrics.showsTranslation"
 }
 
+struct LyricOptions {
+    var language: LyricLanguage?
+    var showsPronunciation = false
+    var hasTranslation = true
+    var toggle: (() -> Void)?
+    var activeLanguage: LyricLanguage? { showsPronunciation ? language : nil }
+}
+
+extension EnvironmentValues {
+    @Entry var lyricOptions = LyricOptions()
+}
+
 struct NowPlayingLyricsOptionsButton: View {
+    @Environment(\.lyricOptions) private var options
     @Environment(\.nowPlayingControlScale) private var controlScale
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
@@ -19,6 +32,7 @@ struct NowPlayingLyricsOptionsButton: View {
     var body: some View {
         let visualSize = Self.visualDiameter * controlScale
         LyricsOptionsMenuControl(
+            options: options,
             showsTranslation: showsTranslation,
             visualDiameter: visualSize,
             hitDiameter: Self.hitDiameter * controlScale,
@@ -38,15 +52,17 @@ enum LyricsOptionsMenuFactory {
     @MainActor
     static func makeMenu(
         showsTranslation: Bool,
+        options: LyricOptions = LyricOptions(),
         displayScale: CGFloat = 3,
         onToggleTranslation: @escaping () -> Void
     ) -> UIMenu {
         let pronunciation = UIAction(
-            title: playerText("显示发音"),
-            image: UIImage(systemName: "ellipsis.bubble"),
+            title: options.activeLanguage == nil ? playerText("显示发音") : playerText("隐藏发音"),
+            image: options.activeLanguage == nil ? UIImage(systemName: "ellipsis.bubble")
+                : slashedSymbolImage(systemName: "ellipsis.bubble", displayScale: displayScale),
             identifier: pronunciationActionID,
-            attributes: [.disabled]
-        ) { _ in }
+            attributes: options.language == nil ? [.disabled] : []
+        ) { _ in options.toggle?() }
 
         let translationTitle = showsTranslation ? playerText("隐藏翻译") : playerText("显示翻译")
         let translationImage = showsTranslation
@@ -55,7 +71,8 @@ enum LyricsOptionsMenuFactory {
         let translation = UIAction(
             title: translationTitle,
             image: translationImage,
-            identifier: translationActionID
+            identifier: translationActionID,
+            attributes: options.hasTranslation ? [] : [.disabled]
         ) { _ in
             onToggleTranslation()
         }
@@ -139,6 +156,14 @@ enum LyricsOptionsMenuFactory {
 }
 
 final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
+    var options = LyricOptions() {
+        didSet {
+            if isMenuCurrentlyVisible && oldValue.activeLanguage != options.activeLanguage {
+                pronunciationChanged = true
+            }
+        }
+    }
+    private var pronunciationChanged = false
     var onToggleTranslation: (() -> Void)?
     var onMenuVisibilityChange: ((Bool) -> Void)?
     var minimumHitDiameter: CGFloat = NowPlayingLyricsOptionsButton.hitDiameter
@@ -217,6 +242,7 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
         let current = deferredShowsTranslation ?? currentShowsTranslation
         return LyricsOptionsMenuFactory.makeMenu(
             showsTranslation: current,
+            options: options,
             displayScale: max(traitCollection.displayScale, 1),
             onToggleTranslation: { [weak self] in
                 guard let self else { return }
@@ -272,12 +298,16 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
     private func commitTranslationState(_ showsTranslation: Bool, animated: Bool) {
         let stateChanged = currentShowsTranslation != showsTranslation
         currentShowsTranslation = showsTranslation
-        accessibilityValue = showsTranslation ? playerText("显示翻译") : playerText("隐藏翻译")
+        let active = showsTranslation || options.activeLanguage != nil
+        accessibilityValue = [
+            options.language == nil ? nil : (options.showsPronunciation ? playerText("显示发音") : playerText("隐藏发音")),
+            options.hasTranslation ? (showsTranslation ? playerText("显示翻译") : playerText("隐藏翻译")) : nil
+        ].compactMap { $0 }.joined(separator: ", ")
 
         let applyAlpha = { [weak self] in
             guard let self else { return }
-            self.inactiveIconView.alpha = showsTranslation ? 0 : 1
-            self.activeCutoutView.alpha = showsTranslation ? 1 : 0
+            self.inactiveIconView.alpha = active ? 0 : 1
+            self.activeCutoutView.alpha = active ? 1 : 0
         }
 
         if animated && stateChanged {
@@ -319,7 +349,8 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
         animator: (any UIContextMenuInteractionAnimating)?
     ) {
         super.contextMenuInteraction(interaction, willEndFor: configuration, animator: animator)
-        let didChangeState = deferredShowsTranslation != nil
+        let didChangeState = deferredShowsTranslation != nil || pronunciationChanged
+        pronunciationChanged = false
         if let nextShowsTranslation = deferredShowsTranslation {
             deferredShowsTranslation = nil
             // Switch the icon layers immediately while the glass is still collapsed/hidden.
@@ -378,6 +409,7 @@ final class LyricsOptionsMenuButton: PlayerBackdropMenuButton {
 private struct LyricsOptionsMenuControl: UIViewRepresentable {
     @Environment(NowPlayingGeometry.self) private var geometry: NowPlayingGeometry?
 
+    let options: LyricOptions
     let showsTranslation: Bool
     let visualDiameter: CGFloat
     let hitDiameter: CGFloat
@@ -388,6 +420,7 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
 
     func makeUIView(context: Context) -> LyricsOptionsMenuButton {
         let button = LyricsOptionsMenuButton(frame: CGRect(x: 0, y: 0, width: visualDiameter, height: visualDiameter))
+        button.options = options
         button.geometry = geometry
         button.onToggleTranslation = onToggleTranslation
         button.onMenuVisibilityChange = onMenuVisibilityChange
@@ -400,7 +433,7 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
         button.accessibilityLabel = playerText("歌词显示选项")
         button.accessibilityIdentifier = "player.lyrics.options"
         button.applyState(
-            showsTranslation: showsTranslation,
+            showsTranslation: options.hasTranslation && showsTranslation,
             visualDiameter: visualDiameter,
             hitDiameter: hitDiameter,
             controlScale: controlScale,
@@ -411,12 +444,13 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
     }
 
     func updateUIView(_ button: LyricsOptionsMenuButton, context: Context) {
-        let stateChanged = button.currentShowsTranslation != showsTranslation
+        let stateChanged = button.currentShowsTranslation != (options.hasTranslation && showsTranslation)
+        button.options = options
         button.geometry = geometry
         button.onToggleTranslation = onToggleTranslation
         button.onMenuVisibilityChange = onMenuVisibilityChange
         button.applyState(
-            showsTranslation: showsTranslation,
+            showsTranslation: options.hasTranslation && showsTranslation,
             visualDiameter: visualDiameter,
             hitDiameter: hitDiameter,
             controlScale: controlScale,
@@ -428,6 +462,7 @@ private struct LyricsOptionsMenuControl: UIViewRepresentable {
     static func dismantleUIView(_ button: LyricsOptionsMenuButton, coordinator: ()) {
         let onVisibilityChange = button.onMenuVisibilityChange
         button.onMenuVisibilityChange = nil
+        button.options = LyricOptions()
         button.onToggleTranslation = nil
         onVisibilityChange?(false)
     }

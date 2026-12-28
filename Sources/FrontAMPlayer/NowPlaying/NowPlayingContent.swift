@@ -29,6 +29,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @State private var page: NowPlayingPage
     @State private var pageChange: NowPlayingPageChange?
     @State private var showsLyricsControls = true
+    @AppStorage("frontam.lyrics.showsPronunciation") private var showsPronunciation = false
     @AppStorage(LyricsTranslationPreference.storageKey) private var showsLyricsTranslation = true
     @State private var isLyricsOptionsMenuPresented = false
     @State private var appleMusicControlsActivityGeneration = 0
@@ -127,6 +128,15 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .environment(\.colorScheme, .dark)
         .environment(\.playerVisualsActive, foregroundVisualsActive)
         .environment(\.nowPlayingTrackSwipeController, trackSwipeController)
+        .environment(\.lyricOptions, LyricOptions(
+            language: lyricsContent.lyrics?.pronunciationLanguage,
+            showsPronunciation: showsPronunciation,
+            hasTranslation: lyricsContent.lyrics?.hasTranslation == true,
+            toggle: {
+                showsPronunciation.toggle()
+                registerAppleMusicControlsActivity()
+            }
+        ))
         .environment(geometryState)
         .environment(progressInteraction)
         .task(id: artworkPreparationKey) {
@@ -1101,12 +1111,12 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .accessibilityHidden(!isShown)
     }
 
-    private var currentLyricsHasTranslation: Bool {
-        lyricsContent.lyrics?.hasTranslation == true
+    private var hasLyricsOptions: Bool {
+        lyricsContent.lyrics?.hasTranslation == true || lyricsContent.lyrics?.pronunciationLanguage != nil
     }
 
     private var showsLyricsOptionsButton: Bool {
-        page == .lyrics && currentLyricsHasTranslation
+        page == .lyrics && hasLyricsOptions
     }
 
     private func showsSingAlongButton(for song: PlayerTrack) -> Bool {
@@ -1307,7 +1317,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         }
         .overlay(alignment: .topLeading) {
             if phoneLandscape || !wide {
-                if (wide || !textSize.isAccessibilitySize) && currentLyricsHasTranslation {
+                if (wide || !textSize.isAccessibilitySize) && hasLyricsOptions {
                     lyricsOptionsOverlay(layout: layout, rows: wide ? rows : nil)
                         .frame(width: stageLayout.lyricsOptionsFrame.width, height: stageLayout.lyricsOptionsFrame.height, alignment: .top)
                         .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)

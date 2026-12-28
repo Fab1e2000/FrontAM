@@ -222,6 +222,13 @@ struct TimedLineExitTransition: Equatable {
     var browsing = false { didSet { rawBrowsing = browsing } }
     var reducesMotion = false { didSet { rawReducesMotion = reducesMotion } }
     var increasedContrast = false { didSet { rawIncreasedContrast = increasedContrast } }
+    @ObservationIgnored private(set) var rawReadingProgress: CGFloat = 0
+    var readingProgress: CGFloat = 0 { didSet { rawReadingProgress = readingProgress } }
+    @ObservationIgnored private(set) var rawReadingOffset: CGFloat = 0
+    var readingOffset: CGFloat = 0 { didSet { rawReadingOffset = readingOffset } }
+    var readings: [LyricPronunciation] = []
+    @ObservationIgnored private(set) var rawShowsReadings = false
+    var showsReadings = false { didSet { rawShowsReadings = showsReadings } }
     var showsTranslation = false { didSet { rawShowsTranslation = showsTranslation } }
     var isFadingOutTranslation = false { didSet { rawIsFadingOutTranslation = isFadingOutTranslation } }
     var translationOpacityMultiplier: Double = 1 { didSet { rawTranslationOpacityMultiplier = translationOpacityMultiplier } }
@@ -328,16 +335,24 @@ private struct TimedLyricsLineText: View {
             let uptime = activeExit != nil ? ProcessInfo.processInfo.systemUptime : 0
             let renderTime = activeExit?.sweepTime(at: uptime) ?? currentTime
             let exitProgress = activeExit?.progress(at: uptime) ?? 0
-            original.textRenderer(TimedLyricsRenderer(
-                words: line.words,
-                time: renderTime,
-                fontSize: fontSize,
-                reducesMotion: appearance.reducesMotion,
-                increasedContrast: appearance.increasedContrast,
-                inactiveOpacity: (activeExit != nil || !focused) ? inactiveOpacity : nil,
-                exitProgress: exitProgress,
-                isExiting: activeExit != nil
-            ))
+            let renderer = { (words: [PlayerLyricWord], size: CGFloat) in
+                TimedLyricsRenderer(
+                    words: words, time: renderTime, fontSize: size,
+                    reducesMotion: appearance.reducesMotion,
+                    increasedContrast: appearance.increasedContrast,
+                    inactiveOpacity: (activeExit != nil || !focused) ? inactiveOpacity : nil,
+                    exitProgress: exitProgress, isExiting: activeExit != nil
+                )
+            }
+            if appearance.readings.isEmpty {
+                original.textRenderer(renderer(line.words, fontSize))
+            } else {
+                PronouncedLyricsText(tokens: appearance.readings, fontSize: fontSize,
+                                     expanded: appearance.showsReadings, progress: appearance.readingProgress) {
+                    text, words, size in
+                    text.textRenderer(renderer(words, size))
+                }
+            }
         }
         .foregroundStyle(foreground)
         .transaction { $0.animation = nil }
@@ -415,6 +430,13 @@ struct LocalLyricsRow: View {
                                 inactiveOpacity: opacity,
                                 appearance: appearance
                             )
+                        } else if !appearance.readings.isEmpty {
+                            PronouncedLyricsText(
+                                tokens: appearance.readings, fontSize: fontSize,
+                                expanded: appearance.showsReadings, progress: appearance.readingProgress
+                            ) {
+                                text, _, _ in text
+                            }
                         } else {
                             Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
                         }
@@ -424,6 +446,7 @@ struct LocalLyricsRow: View {
                             .font(.system(size: translationFontSize, weight: .medium))
                             .opacity(translationOpacity * appearance.translationOpacityMultiplier)
                             .padding(.top, line.hasOriginalText ? translationTopSpacing : 0)
+                            .offset(y: appearance.readingOffset)
                             .accessibilityIdentifier("lyric.translation")
                     } else if showsFadingTranslationOverlay {
                         Color.clear
@@ -529,7 +552,12 @@ final class NativeLyricCell: UITableViewCell {
                    interludeInterval: LyricsInterludeInterval? = nil,
                    progressInteraction: NowPlayingProgressInteraction? = nil,
                    initialBlurRadius: Double = 0,
-                   preservesMotion: Bool = false) {
+                   preservesMotion: Bool = false, tokens: [LyricPronunciation] = [],
+                   showsReadings: Bool = false, initialReadingProgress: CGFloat? = nil) {
+        appearance.readings = tokens
+        appearance.showsReadings = showsReadings
+        appearance.readingProgress = initialReadingProgress ?? (showsReadings ? 1 : 0)
+        appearance.readingOffset = 0
         if !preservesMotion {
             appearance.animated = false
             appearance.exitTransition = nil
@@ -634,7 +662,17 @@ final class NativeLyricCell: UITableViewCell {
         hasFadingOutTranslationOverflow ? 96 : 0
     }
 
+    func beginReadingTransition(from progress: CGFloat, offset: CGFloat) {
+        appearance.readingProgress = progress
+        appearance.readingOffset = offset
+        hasFadingOutTranslationOverflow = !appearance.rawShowsReadings
+        needsFadeTargetDiscovery = true
+    }
+
     func finishTranslationFade() {
+        if appearance.rawReadingOffset != 0 { appearance.readingOffset = 0 }
+        let target: CGFloat = appearance.rawShowsReadings ? 1 : 0
+        if appearance.rawReadingProgress != target { appearance.readingProgress = target }
         hasFadingOutTranslationOverflow = false
         if appearance.rawIsFadingOutTranslation {
             appearance.isFadingOutTranslation = false
@@ -647,6 +685,10 @@ final class NativeLyricCell: UITableViewCell {
 
     override func prepareForReuse() {
         onPrepareForReuse?()
+        appearance.readings = []
+        appearance.showsReadings = false
+        appearance.readingProgress = 0
+        appearance.readingOffset = 0
         isMoving = false
         hasFadingOutTranslationOverflow = false
         hostedRowKey = nil
