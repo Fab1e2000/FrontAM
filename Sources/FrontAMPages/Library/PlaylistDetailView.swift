@@ -93,7 +93,6 @@ public struct PlaylistDetailView: View {
     @State private var pendingAddition: FrontAMPendingPlaylistAddition?
     @State private var loadedOnlinePlaylistID: String?
     @State private var pendingPlayback: PlaylistTrackSelection?
-    @State private var isSavingFavorite = false
 
     private static let coverSize: CGFloat = 266
     private static let coverTopInset: CGFloat = 14
@@ -960,19 +959,18 @@ public struct PlaylistDetailView: View {
     }
 
     @ViewBuilder private func externalMenu(_ playlist: LibraryPlaylistItem, actions: ExternalPlaylistActions) -> some View {
-        collectionDownloadMenuAction()
-        if let toggleFavorite = actions.toggleFavorite {
-            Button(playlist.isFavorite ? pageText("撤销喜爱") : pageText("喜爱"), systemImage: playlist.isFavorite ? "star.slash.fill" : "star.fill") {
-                toggleFavorite()
-            }
+        if library.canCollectPreview(playlist), let collect = actions.collect {
+            Button(pageText("加入资料库"), systemImage: "plus", action: collect)
+        } else {
+            collectionDownloadMenuAction()
         }
-        if let togglePin = actions.togglePin {
+        if playlist.isSubscribed, let togglePin = actions.togglePin {
             Button(playlist.isPinned ? pageText("取消置顶播放列表") : pageText("置顶播放列表"), systemImage: playlist.isPinned ? "pin.slash" : "pin") {
                 togglePin()
             }
         }
         Button(pageText("添加到播放列表"), systemImage: "text.badge.plus", action: actions.addSongs).disabled(tracks.isEmpty)
-        if let moveToFolder = actions.moveToFolder {
+        if playlist.isSubscribed, let moveToFolder = actions.moveToFolder {
             Button(pageText("移到文件夹"), systemImage: "folder", action: moveToFolder)
         }
         DetailSortMenu(sort: $sort)
@@ -987,10 +985,6 @@ public struct PlaylistDetailView: View {
     @ViewBuilder private func libraryMenu(_ playlist: LibraryPlaylistItem) -> some View {
         ControlGroup {
             collectionDownloadMenuAction()
-            Button(playlist.isFavorite ? pageText("撤销") : pageText("喜爱"), systemImage: playlist.isFavorite ? "star.slash.fill" : "star.fill") {
-                togglePlaylistFavorite(previous: playlist.isFavorite)
-            }
-            .disabled(isSavingFavorite)
             Button(pageText("共享"), systemImage: "square.and.arrow.up.fill") {}.disabled(true)
         }
         Section {
@@ -1053,21 +1047,6 @@ public struct PlaylistDetailView: View {
         self.recentlyPlayedSongs = recentlyPlayedSongs
     }
 
-    private func togglePlaylistFavorite(previous: Bool) {
-        guard !isSavingFavorite else { return }
-        isSavingFavorite = true
-        Task {
-            defer { isSavingFavorite = false }
-            await Self.performFavoriteToggle(
-                playlistID: playlistID,
-                previous: previous,
-                in: library,
-                onSuccess: { LibraryHaptics.success() },
-                notify: collectionActions.notify
-            )
-        }
-    }
-
     @MainActor
     static func removeSongFromEditablePlaylist(
         _ song: LibrarySongItem,
@@ -1087,26 +1066,6 @@ public struct PlaylistDetailView: View {
                 guard let index = ids.firstIndex(of: song.id), ids.lastIndex(of: song.id) == index else { return }
                 _ = library.removeSong(at: index, from: playlistID, expectedSongIDs: ids)
             }
-        }
-    }
-
-    @MainActor
-    static func performFavoriteToggle(
-        playlistID: String,
-        previous: Bool,
-        in library: any FrontAMPlaylistSource,
-        onSuccess: () -> Void = { LibraryHaptics.success() },
-        notify: (LibraryToast) -> Void
-    ) async {
-        do {
-            let updated = try await library.toggleFavoriteSaving(playlistID)
-            guard updated != previous, library.playlist(playlistID)?.isFavorite == updated else { return }
-            onSuccess()
-            notify(previous ? .unfavorited : .favorited)
-        } catch is CancellationError {
-        } catch {
-            let message = error.localizedDescription
-            if !message.isEmpty { notify(.error(message)) }
         }
     }
 }

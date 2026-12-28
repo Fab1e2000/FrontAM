@@ -61,7 +61,6 @@ public struct LibraryArtistDetailView: View {
                         HStack(spacing: 12) {
                             ArtworkView(artwork: album.artwork, cornerRadius: DesignTokens.Radius.songRowCover)
                                 .frame(width: rowCover)
-                                .modifier(ArtistFavoriteGutter(isFavorite: album.isFavorite))
                             VStack(alignment: .leading, spacing: 1) {
                                 Text(album.title).lineLimit(textSize.isAccessibilitySize ? nil : 1)
                                 if let year = album.year { Text(yearLabel(year)).foregroundStyle(.secondary) }
@@ -120,7 +119,7 @@ public struct LibraryArtistDetailView: View {
             .font(.title.bold())
             .multilineTextAlignment(.center)
             if artist.songs.contains(where: { $0.unavailabilityReason == nil })
-                || artist.albums.contains(where: { $0.sourceOwnerID != nil && $0.isFavorite }) {
+                || artist.albums.contains(where: { $0.sourceOwnerID != nil && $0.isInLibrary }) {
                 PlayShuffleButtons(play: { startPlayback(false) }, shuffle: { startPlayback(true) })
             }
         }

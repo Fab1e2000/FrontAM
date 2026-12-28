@@ -68,56 +68,6 @@ final class PlaylistDetailRegressionTests: XCTestCase {
                        "Account-editable removal must not mutate local playlist storage directly")
     }
 
-    @MainActor func testFavoriteToggleSuppressesSuccessFeedbackOnUnchangedOrFailedSave() async {
-        let playlist = LibraryPlaylistItem(id: "local-fav", title: "Favorites Target", artwork: .playlist)
-        let source = EditableTestPlaylistSource(playlist: playlist, tracks: [])
-        var haptics = 0
-        var toasts: [LibraryToast] = []
-
-        // 1. Successful save triggers haptic + favorited toast.
-        await PlaylistDetailView.performFavoriteToggle(
-            playlistID: playlist.id,
-            previous: false,
-            in: source,
-            onSuccess: { haptics += 1 },
-            notify: { toasts.append($0) }
-        )
-        XCTAssertEqual(source.playlist(playlist.id)?.isFavorite, true)
-        XCTAssertEqual(haptics, 1)
-        XCTAssertEqual(toasts.map(\.title), [LibraryToast.favorited.title])
-
-        // 2. Rejected mutation (unchanged state) must not emit false haptic or toast.
-        source.rejectFavoriteChanges = true
-        await PlaylistDetailView.performFavoriteToggle(
-            playlistID: playlist.id,
-            previous: true,
-            in: source,
-            onSuccess: { haptics += 1 },
-            notify: { toasts.append($0) }
-        )
-        XCTAssertEqual(source.playlist(playlist.id)?.isFavorite, true)
-        XCTAssertEqual(haptics, 1)
-        XCTAssertEqual(toasts.map(\.title), [LibraryToast.favorited.title])
-
-        // 3. Async persistence failure rolls back state and emits error toast without success haptic.
-        source.rejectFavoriteChanges = false
-        source.favoriteSaveError = NSError(
-            domain: "PlaylistTest",
-            code: 1,
-            userInfo: [NSLocalizedDescriptionKey: "磁盘写入失败"]
-        )
-        await PlaylistDetailView.performFavoriteToggle(
-            playlistID: playlist.id,
-            previous: true,
-            in: source,
-            onSuccess: { haptics += 1 },
-            notify: { toasts.append($0) }
-        )
-        XCTAssertEqual(source.playlist(playlist.id)?.isFavorite, true)
-        XCTAssertEqual(haptics, 1)
-        XCTAssertEqual(toasts.map(\.title), [LibraryToast.favorited.title, "磁盘写入失败"])
-    }
-
     @MainActor func testLibraryComponentsUseInjectedArtworkProviderInsteadOfSharedSingleton() {
         let injected = StubArtworkProvider()
         let resolvedURL = URL(fileURLWithPath: "/injected/cover.jpg")
@@ -247,8 +197,6 @@ final class PlaylistDetailRegressionTests: XCTestCase {
     var currentPlaylist: LibraryPlaylistItem
     var tracks: [LibrarySongItem]
     let accountWriter: (any AccountPlaylistWriting)?
-    var rejectFavoriteChanges = false
-    var favoriteSaveError: Error?
 
     init(playlist: LibraryPlaylistItem, tracks: [LibrarySongItem], writer: (any AccountPlaylistWriting)? = nil) {
         self.currentPlaylist = playlist
@@ -284,20 +232,6 @@ final class PlaylistDetailRegressionTests: XCTestCase {
         tracks.removeAll { $0.id == songID }
     }
     func savePlaylist(_ id: String, title: String, description: String, showsOnProfile: Bool, artwork: Artwork, songs: [LibrarySongItem]) {}
-    func toggleFavorite(_ id: String) {
-        guard id == currentPlaylist.id, !rejectFavoriteChanges else { return }
-        currentPlaylist.isFavorite.toggle()
-    }
-    func toggleFavoriteSaving(_ id: String) async throws -> Bool {
-        guard id == currentPlaylist.id else { return false }
-        let before = currentPlaylist.isFavorite
-        toggleFavorite(id)
-        if let favoriteSaveError {
-            currentPlaylist.isFavorite = before
-            throw favoriteSaveError
-        }
-        return currentPlaylist.isFavorite
-    }
     func togglePin(_ id: String) {
         guard id == currentPlaylist.id else { return }
         currentPlaylist.isPinned.toggle()

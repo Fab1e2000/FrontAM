@@ -85,10 +85,12 @@ public struct LibraryMenuContents: View {
 
     public var body: some View {
         ForEach(Array(sections.enumerated()), id: \.offset) { index, items in
-            if index == 0 && firstSectionIsRow && items.count > 1 {
-                ControlGroup { ForEach(items) { button($0) } }
-            } else {
-                Section { ForEach(items) { button($0) } }
+            if !items.isEmpty {
+                if index == 0 && firstSectionIsRow && items.count > 1 {
+                    ControlGroup { ForEach(items) { button($0) } }
+                } else {
+                    Section { ForEach(items) { button($0) } }
+                }
             }
         }
     }
@@ -147,6 +149,8 @@ public struct CollectionMenuActions {
     public var playNext: (LibraryRoute) -> Void = { _ in }
     public var playLater: (LibraryRoute) -> Void = { _ in }
     public var toggleFavorite: (LibraryRoute) -> Void = { _ in }
+    public var addToLibrary: (LibraryRoute) -> Void = { _ in }
+    public var canAddToLibrary: (LibraryRoute) -> Bool = { _ in false }
     public var usesHostDeletionConfirmation: (LibraryRoute) -> Bool = { _ in false }
     public var usesManagedCollectionActions: (String) -> Bool = { _ in false }
     public var togglePin: (LibraryRoute) -> Void = { _ in }
@@ -188,15 +192,15 @@ public struct CollectionMenuActions {
         }
     }
 
-    private func toggleFavoriteAndNotify(_ item: LibraryShelfItem, _ route: LibraryRoute) {
-        let hasImmediateFeedback = switch route {
-        case .album(let id), .downloadedAlbum(let id), .artist(let id): !usesManagedCollectionActions(id)
-        case .libraryArtist, .downloadedArtist: false
-        default: !usesManagedCollectionActions(item.id)
+    private func addToLibraryItem(_ route: LibraryRoute) -> LibraryMenuItem {
+        LibraryMenuItem(title: pageText("加入资料库"), systemImage: "plus") { addToLibrary(route) }
+    }
+
+    public func deletionMessage(for route: LibraryRoute) -> String {
+        if case .album(let id) = route, usesManagedCollectionActions(id) {
+            return pageText("确定要从资料库删除这张专辑吗？")
         }
-        if hasImmediateFeedback { LibraryHaptics.success() }
-        toggleFavorite(route)
-        if hasImmediateFeedback { notify(item.isFavorite ? .unfavorited : .favorited) }
+        return route.deletionMessage
     }
 
     private func moveItem(playlistID: String) -> LibraryMenuItem {
@@ -238,7 +242,6 @@ public struct CollectionMenuActions {
             return groups
         }
         var sections: LibraryMenuSections = [
-            [favoriteItem(isFavorite: item.isFavorite, filled: false) { toggleFavoriteAndNotify(item, route) }],
             [pinItem(item, route: route),
              LibraryMenuItem(title: pageText("添加到播放列表"), systemImage: "text.badge.plus") { addToPlaylist(route) }],
         ]
@@ -315,21 +318,24 @@ public struct CollectionMenuActions {
         }
         var quick: [LibraryMenuItem]
         if case .downloadedPlaylist = route {
-            quick = [favoriteItem(isFavorite: item.isFavorite) { toggleFavoriteAndNotify(item, route) }]
+            quick = []
         } else if isPlaylist {
-            quick = [downloadItem(route), favoriteItem(isFavorite: item.isFavorite) { toggleFavoriteAndNotify(item, route) },
-                     LibraryMenuItem(title: pageText("共享"), systemImage: "square.and.arrow.up.fill", isDisabled: true)]
-        } else if isDownloaded(route) {
-            quick = [favoriteItem(isFavorite: item.isFavorite, filled: false) { toggleFavoriteAndNotify(item, route) }]
-        } else {
             quick = [downloadItem(route),
-                     favoriteItem(isFavorite: item.isFavorite) { toggleFavoriteAndNotify(item, route) }]
+                     LibraryMenuItem(title: pageText("共享"), systemImage: "square.and.arrow.up.fill", isDisabled: true)]
+        } else if canAddToLibrary(route) {
+            quick = [addToLibraryItem(route)]
+        } else if isDownloaded(route) {
+            quick = []
+        } else {
+            quick = [downloadItem(route)]
         }
+        var organization: [LibraryMenuItem] = []
+        if item.isInLibrary { organization.append(pinItem(item, route: route)) }
+        organization.append(LibraryMenuItem(title: pageText("添加到播放列表"), systemImage: "text.badge.plus") { addToPlaylist(route) })
         var sections: LibraryMenuSections = [
             quick,
             playItems(route),
-            [pinItem(item, route: route),
-             LibraryMenuItem(title: pageText("添加到播放列表"), systemImage: "text.badge.plus") { addToPlaylist(route) }],
+            organization,
         ]
         if case .playlist(let id) = route {
             let coverItems = coverCustomizationItems(for: route)
@@ -354,6 +360,8 @@ public struct CollectionMenuActions {
                 playNext: @escaping (LibraryRoute) -> Void = { _ in },
                 playLater: @escaping (LibraryRoute) -> Void = { _ in },
                 toggleFavorite: @escaping (LibraryRoute) -> Void = { _ in },
+                addToLibrary: @escaping (LibraryRoute) -> Void = { _ in },
+                canAddToLibrary: @escaping (LibraryRoute) -> Bool = { _ in false },
                 usesHostDeletionConfirmation: @escaping (LibraryRoute) -> Bool = { _ in false },
                 usesManagedCollectionActions: @escaping (String) -> Bool = { _ in false },
                 togglePin: @escaping (LibraryRoute) -> Void = { _ in },
@@ -382,6 +390,8 @@ public struct CollectionMenuActions {
         self.playNext = playNext
         self.playLater = playLater
         self.toggleFavorite = toggleFavorite
+        self.addToLibrary = addToLibrary
+        self.canAddToLibrary = canAddToLibrary
         self.usesHostDeletionConfirmation = usesHostDeletionConfirmation
         self.usesManagedCollectionActions = usesManagedCollectionActions
         self.togglePin = togglePin
@@ -466,7 +476,7 @@ public struct CollectionCardLink<Label: View>: View {
                                    }, tap: tap,
                                    drag: drag, drop: drop)
                 .padding(-8)
-                .nativeAlert(message: route.deletionMessage, isPresented: $isConfirmingDeletion,
+                .nativeAlert(message: actions.deletionMessage(for: route), isPresented: $isConfirmingDeletion,
                              colorScheme: colorScheme, actions: [
                     NativeAlertAction(pageText("从资料库删除"), style: .destructive) {
                         withAnimation(reducesMotion ? nil : .default) { actions.delete(route) }

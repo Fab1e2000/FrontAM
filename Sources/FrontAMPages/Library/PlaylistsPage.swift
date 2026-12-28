@@ -8,7 +8,6 @@ public struct LibraryPlaylistItem: Identifiable, Equatable {
     @ArtworkResource public var artwork: Artwork
     public var description = ""
     public var showsOnProfile = true
-    public var isFavorite = false
     public var isPinned = false
     public var isSystem = false
     public var addedOrder = 0
@@ -29,8 +28,8 @@ public struct LibraryPlaylistItem: Identifiable, Equatable {
     public var isReadOnly: Bool { sourceOwnerID != nil || isReadOnlyContent || isDownloadedSnapshot }
 
     public var shelfItem: LibraryShelfItem {
-        LibraryShelfItem(id: id, title: title, subtitle: subtitle, artwork: artwork, route: .playlist(id), isFavorite: isFavorite,
-                         isPinned: isPinned, addedOrder: addedOrder, sourceOwnerID: sourceOwnerID)
+        LibraryShelfItem(id: id, title: title, subtitle: subtitle, artwork: artwork, route: .playlist(id),
+                         isInLibrary: true, isPinned: isPinned, addedOrder: addedOrder, sourceOwnerID: sourceOwnerID)
     }
 
     public init(id: String,
@@ -38,7 +37,6 @@ public struct LibraryPlaylistItem: Identifiable, Equatable {
                 artwork: Artwork,
                 description: String = "",
                 showsOnProfile: Bool = true,
-                isFavorite: Bool = false,
                 isPinned: Bool = false,
                 isSystem: Bool = false,
                 addedOrder: Int = 0,
@@ -57,7 +55,6 @@ public struct LibraryPlaylistItem: Identifiable, Equatable {
         self.artwork = artwork
         self.description = description
         self.showsOnProfile = showsOnProfile
-        self.isFavorite = isFavorite
         self.isPinned = isPinned
         self.isSystem = isSystem
         self.addedOrder = addedOrder
@@ -179,7 +176,6 @@ public struct PlaylistsListView: View {
     private let downloadedItems: [LibraryPlaylistItem]?
     private var isDownloadedScope: Bool { downloadedItems != nil }
     @State private var query = ""
-    @State private var filter = LibraryFilter.all
     @State private var sort = PlaylistSort.type
     @State private var layout: LibraryLayout = UIDevice.current.userInterfaceIdiom == .pad ? .grid : .list
     @State private var projection = AsyncListProjection<ProjectionInput, [PlaylistEntry]> { old, new in
@@ -206,13 +202,12 @@ public struct PlaylistsListView: View {
         let placement: [String: String]
         let folderID: String?
         let query: String
-        let filter: LibraryFilter
         let sort: PlaylistSort
 
         var playlistEntries: [PlaylistSortEntry] {
             playlists.enumerated().map { index, item in
                 PlaylistSortEntry(
-                    index: index, id: item.id, title: item.title, isFavorite: item.isFavorite, isSystem: item.isSystem,
+                    index: index, id: item.id, title: item.title, isSystem: item.isSystem,
                     addedOrder: item.addedOrder, lastPlayedOrder: item.lastPlayedOrder, updatedOrder: item.updatedOrder,
                     addedAt: item.addedAt, lastPlayedAt: item.lastPlayedAt, updatedAt: item.updatedAt,
                     folderID: placement[item.id]
@@ -240,7 +235,7 @@ public struct PlaylistsListView: View {
 
         func calculate() -> [PlaylistEntry] {
             finish(PlaylistsListView.computeProjectedEntries(playlists: playlistEntries, folders: folderEntries,
-                                                             folderID: folderID, query: query, filter: filter, sort: sort))
+                                                             folderID: folderID, query: query, sort: sort))
         }
     }
 
@@ -248,7 +243,6 @@ public struct PlaylistsListView: View {
         let index: Int
         let id: String
         let title: String
-        let isFavorite: Bool
         let isSystem: Bool
         let addedOrder: Int
         let lastPlayedOrder: Int
@@ -307,31 +301,27 @@ public struct PlaylistsListView: View {
                                                             folders: [FolderSortEntry],
                                                             folderID: String?,
                                                             query: String,
-                                                            filter: LibraryFilter,
                                                             sort: PlaylistSort) -> [ProjectedEntry] {
         var wrapped: [EntrySortWrapper] = []
-        if filter != .favorites {
-            var playlistsByFolder: [String: [Int]] = [:]
-            for item in playlists {
-                if Task.isCancelled { return [] }
-                if let folder = item.folderID {
-                    playlistsByFolder[folder, default: []].append(item.index)
-                }
+        var playlistsByFolder: [String: [Int]] = [:]
+        for item in playlists {
+            if Task.isCancelled { return [] }
+            if let folder = item.folderID {
+                playlistsByFolder[folder, default: []].append(item.index)
             }
-            for folder in folders where folder.parentID == folderID {
-                if Task.isCancelled { return [] }
-                wrapped.append(EntrySortWrapper(
-                    entry: .folder(index: folder.index, playlistIndices: playlistsByFolder[folder.id, default: []]),
-                    title: folder.name,
-                    typeRank: 1,
-                    date: nil,
-                    order: folder.addedOrder
-                ))
-            }
+        }
+        for folder in folders where folder.parentID == folderID {
+            if Task.isCancelled { return [] }
+            wrapped.append(EntrySortWrapper(
+                entry: .folder(index: folder.index, playlistIndices: playlistsByFolder[folder.id, default: []]),
+                title: folder.name,
+                typeRank: 1,
+                date: nil,
+                order: folder.addedOrder
+            ))
         }
         for item in playlists where item.folderID == folderID {
             if Task.isCancelled { return [] }
-            if filter == .favorites, !item.isFavorite { continue }
             wrapped.append(EntrySortWrapper(
                 entry: .playlist(index: item.index),
                 title: item.title,
@@ -362,7 +352,7 @@ public struct PlaylistsListView: View {
     private var currentInput: ProjectionInput {
         ProjectionInput(playlists: downloadedItems ?? library.playlists, folders: isDownloadedScope ? [] : library.folders,
                         placement: isDownloadedScope ? [:] : library.placement,
-                        folderID: folderID, query: query, filter: filter, sort: sort)
+                        folderID: folderID, query: query, sort: sort)
     }
 
     public var body: some View {
@@ -384,7 +374,7 @@ public struct PlaylistsListView: View {
             }
             .overlay {
                 if resolved {
-                    if entries.isEmpty, folderID != nil, query.isEmpty, filter == .all {
+                    if entries.isEmpty, folderID != nil, query.isEmpty {
                         VStack(spacing: 11) {
                             Image(systemName: "music.note.list")
                                 .font(.system(size: 50))
@@ -395,7 +385,7 @@ public struct PlaylistsListView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, DesignTokens.Spacing.pageMargin)
                     } else if entries.isEmpty {
-                        LibraryListEmptyState(noun: pageText("播放列表"), symbol: "music.note.list", query: $query, filter: $filter)
+                        LibraryListEmptyState(noun: pageText("播放列表"), symbol: "music.note.list", query: $query, filter: .constant(.all))
                     }
                 }
             }
@@ -411,10 +401,10 @@ public struct PlaylistsListView: View {
                     fastPath: Self.fastPath,
                     prepareBackground: {
                         let playlists = input.playlistEntries, folders = input.folderEntries
-                        let folderID = input.folderID, query = input.query, filter = input.filter, sort = input.sort
+                        let folderID = input.folderID, query = input.query, sort = input.sort
                         return {
                             Self.computeProjectedEntries(playlists: playlists, folders: folders,
-                                                         folderID: folderID, query: query, filter: filter, sort: sort)
+                                                         folderID: folderID, query: query, sort: sort)
                         }
                     },
                     finish: input.finish
@@ -433,11 +423,8 @@ public struct PlaylistsListView: View {
                         }
                     }
                     .matchedTransitionSource(id: "newPlaylist", in: playlistCreationTransition)
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    LibraryFilterMenu(filter: $filter, allTitle: pageText("所有播放列表"), allImage: "music.note.list")
-                }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {
                     let folderActions = folderID.flatMap(library.folder).map(folderSections) ?? []
                     LibrarySortMenu(layout: $layout, sort: $sort, options: PlaylistSort.options,
@@ -656,7 +643,6 @@ public struct PlaylistListRow: View {
                 }
             }
                 .frame(width: 64, height: 64)
-                .overlay(alignment: .leading) { FavoriteMark(isFavorite: item.isFavorite, color: .yellow) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title).font(.callout)
                 if let subtitle = item.subtitle {

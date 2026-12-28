@@ -127,7 +127,6 @@ private struct MoveToFolderList: View {
         HStack(spacing: 12) {
             ArtworkView(artwork: artwork(entry), cornerRadius: 6)
                 .frame(width: 48)
-                .overlay(alignment: .leading) { FavoriteMark(isFavorite: entry.shelfItem.isFavorite, color: .yellow) }
             Text(entry.title).font(.body).lineLimit(1)
         }
         .frame(minHeight: 48)

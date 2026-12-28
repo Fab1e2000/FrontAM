@@ -78,7 +78,7 @@ public struct PickerAlbumsListView: View {
                             artwork: album.artwork,
                             title: album.title,
                             subtitle: album.subtitle,
-                            isFavorite: album.isFavorite
+                            isFavorite: false
                         )
                     }
                     .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
@@ -205,7 +205,7 @@ public struct PickerPlaylistsListView: View {
                                 artwork: artwork,
                                 title: playlist.title,
                                 subtitle: nil,
-                                isFavorite: playlist.isFavorite
+                                isFavorite: false
                             )
                         }
                         .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
@@ -264,7 +264,7 @@ public struct PickerRecentlyAddedListView: View {
                                 artwork: item.artwork,
                                 title: item.title,
                                 subtitle: nil,
-                                isFavorite: item.isFavorite
+                                isFavorite: false
                             )
                         }
                         .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
@@ -274,7 +274,7 @@ public struct PickerRecentlyAddedListView: View {
                                 artwork: item.artwork,
                                 title: item.title,
                                 subtitle: item.subtitle,
-                                isFavorite: item.isFavorite
+                                isFavorite: false
                             )
                         }
                         .listRowInsets(EdgeInsets(top: 4, leading: 20, bottom: 4, trailing: 20))
@@ -619,7 +619,7 @@ public struct PickerAlbumDetailView: View {
                     artwork: album.artwork,
                     title: album.title,
                     artist: album.subtitle,
-                    isFavorite: album.isFavorite,
+                    isFavorite: false,
                     songCount: tracks.count,
                     isAllSelected: allSelected,
                     isAllDisabled: tracks.isEmpty || allAlreadyAdded
@@ -745,7 +745,7 @@ public struct PickerPlaylistDetailView: View {
                     artwork: artwork,
                     title: playlist.title,
                     artist: nil,
-                    isFavorite: playlist.isFavorite,
+                    isFavorite: false,
                     songCount: tracks.count,
                     isAllSelected: allSelected && !hasUnloadedTracks,
                     isAllDisabled: loadingAllTracks != nil || (!hasUnloadedTracks && (tracks.isEmpty || allAlreadyAdded))

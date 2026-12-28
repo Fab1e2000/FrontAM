@@ -69,4 +69,39 @@ final class CollectionMenuTests: XCTestCase {
         customToolbar.first { $0.systemImage == "arrow.uturn.backward" }?.perform()
         XCTAssertEqual(resetCount, 2)
     }
+
+    @MainActor func testAlbumsAndPlaylistsUseLibraryMembershipInsteadOfFavorites() {
+        let route = FrontAMRoute.album("catalog:album:42")
+        let uncollected = FrontAMShelfItem(id: "catalog:album:42", title: "Online Album", artwork: .missing, route: route, isInLibrary: false)
+        var addedRoutes: [FrontAMRoute] = []
+        var deletedRoutes: [FrontAMRoute] = []
+        let uncollectedActions = CollectionMenuActions(
+            addToLibrary: { addedRoutes.append($0) },
+            canAddToLibrary: { $0 == route },
+            usesManagedCollectionActions: { $0.hasPrefix("catalog:") },
+            canDelete: { _ in false }
+        )
+
+        let uncollectedMenu = uncollectedActions.sections(for: uncollected, route: route).flatMap { $0 }
+        XCTAssertFalse(uncollectedMenu.contains { ["star", "star.fill", "star.slash", "star.slash.fill"].contains($0.systemImage) })
+        XCTAssertFalse(uncollectedMenu.contains { $0.systemImage == "pin" })
+        XCTAssertFalse(uncollectedMenu.contains { $0.systemImage == "trash" })
+        uncollectedMenu.first { $0.systemImage == "plus" }?.perform()
+        XCTAssertEqual(addedRoutes, [route])
+
+        let collected = FrontAMShelfItem(id: "catalog:album:42", title: "Online Album", artwork: .missing, route: route, isInLibrary: true)
+        let collectedActions = CollectionMenuActions(
+            canAddToLibrary: { _ in false },
+            usesManagedCollectionActions: { $0.hasPrefix("catalog:") },
+            canDelete: { $0 == route },
+            requestDelete: { deletedRoutes.append($0) }
+        )
+        let collectedMenu = collectedActions.sections(for: collected, route: route).flatMap { $0 }
+        XCTAssertFalse(collectedMenu.contains { ["star", "star.fill", "star.slash", "star.slash.fill"].contains($0.systemImage) })
+        XCTAssertFalse(collectedMenu.contains { $0.systemImage == "plus" })
+        XCTAssertTrue(collectedMenu.contains { $0.systemImage == "pin" })
+        collectedMenu.first { $0.systemImage == "trash" }?.perform()
+        XCTAssertEqual(deletedRoutes, [route])
+        XCTAssertNotEqual(collectedActions.deletionMessage(for: route), collectedActions.deletionMessage(for: .album("local-album")))
+    }
 }

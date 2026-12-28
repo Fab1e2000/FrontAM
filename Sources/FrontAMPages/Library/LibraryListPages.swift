@@ -397,7 +397,6 @@ public struct AlbumsGridView: View {
     public let albums: [LibraryShelfItem]
     public let playAll: ([String], Bool) -> Void
     @State private var query = ""
-    @State private var filter = LibraryFilter.all
     @State private var sort = AlbumSort.artist
     @State private var layout = LibraryLayout.grid
     @State private var deletingAlbumRoute: LibraryRoute?
@@ -413,20 +412,19 @@ public struct AlbumsGridView: View {
     private struct ProjectionInput: Equatable {
         let albums: [LibraryShelfItem]
         let query: String
-        let filter: LibraryFilter
         let sort: AlbumSort
 
         var entries: [AlbumSortEntry] {
             albums.enumerated().map { index, album in
                 AlbumSortEntry(index: index, title: album.title, subtitle: album.subtitle ?? "",
-                               addedOrder: album.addedOrder, year: album.year ?? 0, isFavorite: album.isFavorite)
+                               addedOrder: album.addedOrder, year: album.year ?? 0)
             }
         }
 
         func finish(_ indices: [Int]) -> [LibraryShelfItem] { indices.map { albums[$0] } }
 
         func calculate() -> [LibraryShelfItem] {
-            finish(AlbumsGridView.computeAlbumIndices(entries: entries, query: query, filter: filter, sort: sort))
+            finish(AlbumsGridView.computeAlbumIndices(entries: entries, query: query, sort: sort))
         }
     }
 
@@ -436,7 +434,6 @@ public struct AlbumsGridView: View {
         let subtitle: String
         let addedOrder: Int
         let year: Int
-        let isFavorite: Bool
     }
 
     private static func fastPath(_ input: ProjectionInput) -> [LibraryShelfItem]? {
@@ -444,34 +441,32 @@ public struct AlbumsGridView: View {
     }
 
     nonisolated private static func computeAlbumIndices(entries: [AlbumSortEntry], query: String,
-                                                        filter: LibraryFilter, sort: AlbumSort) -> [Int] {
+                                                        sort: AlbumSort) -> [Int] {
         let matching = query.isEmpty ? entries : entries.filter {
             $0.title.localizedStandardContains(query) || $0.subtitle.localizedStandardContains(query)
         }
         if Task.isCancelled { return [] }
-        let filtered = filter == .favorites ? matching.filter(\.isFavorite) : matching
-        if Task.isCancelled { return [] }
         let ordered: [AlbumSortEntry]
         switch sort {
         case .name:
-            ordered = filtered.sorted(byName: \.title)
+            ordered = matching.sorted(byName: \.title)
         case .addedDate:
-            ordered = filtered.sorted { $0.addedOrder > $1.addedOrder }
+            ordered = matching.sorted { $0.addedOrder > $1.addedOrder }
         case .artist:
-            ordered = filtered.sorted(byName: { [$0.subtitle, $0.title].joined(separator: "\u{1}") })
+            ordered = matching.sorted(byName: { [$0.subtitle, $0.title].joined(separator: "\u{1}") })
         case .year:
-            ordered = filtered.sorted { ($0.year, $1.title) > ($1.year, $0.title) }
+            ordered = matching.sorted { ($0.year, $1.title) > ($1.year, $0.title) }
         }
         return ordered.map(\.index)
     }
 
     public var body: some View {
-        let input = ProjectionInput(albums: albums, query: query, filter: filter, sort: sort)
+        let input = ProjectionInput(albums: albums, query: query, sort: sort)
         let shown = projection.currentValue(for: input, fastPath: Self.fastPath, placeholder: { _ in [] })
         content(shown)
         .overlay {
             if shown.isEmpty, projection.isResolved(for: input, fastPath: Self.fastPath) {
-                LibraryListEmptyState(noun: pageText("专辑"), symbol: "square.stack", query: $query, filter: $filter)
+                LibraryListEmptyState(noun: pageText("专辑"), symbol: "square.stack", query: $query, filter: .constant(.all))
             }
         }
         .libraryNavigationTitle(pageText("专辑"))
@@ -484,21 +479,20 @@ public struct AlbumsGridView: View {
                 fastPath: Self.fastPath,
                 prepareBackground: {
                     let entries = input.entries
-                    let query = input.query, filter = input.filter, sort = input.sort
+                    let query = input.query, sort = input.sort
                     return {
-                        Self.computeAlbumIndices(entries: entries, query: query, filter: filter, sort: sort)
+                        Self.computeAlbumIndices(entries: entries, query: query, sort: sort)
                     }
                 },
                 finish: input.finish
             )
         }
         .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                LibraryFilterMenu(filter: $filter, allTitle: pageText("所有专辑"), allImage: "square.stack")
+            ToolbarItem(placement: .topBarTrailing) {
                 LibrarySortMenu(layout: $layout, sort: $sort, options: AlbumSort.options)
             }
         }
-        .nativeAlert(message: deletingAlbumRoute?.deletionMessage, isPresented: Binding(
+        .nativeAlert(message: deletingAlbumRoute.map { collectionActions.deletionMessage(for: $0) }, isPresented: Binding(
             get: { deletingAlbumRoute != nil },
             set: { if !$0 { deletingAlbumRoute = nil } }
         ), colorScheme: colorScheme, actions: [

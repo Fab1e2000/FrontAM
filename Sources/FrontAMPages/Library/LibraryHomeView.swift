@@ -10,6 +10,7 @@ public struct LibraryShelfItem: Identifiable, Equatable {
     @ArtworkResource public var artwork: Artwork
     public var route: LibraryRoute?
     public var isFavorite = false
+    public var isInLibrary = true
     public var isPinned = false
     public var addedOrder = 0
     public var songID: String? = nil
@@ -26,6 +27,7 @@ public struct LibraryShelfItem: Identifiable, Equatable {
                 artwork: Artwork,
                 route: LibraryRoute? = nil,
                 isFavorite: Bool = false,
+                isInLibrary: Bool = true,
                 isPinned: Bool = false,
                 addedOrder: Int = 0,
                 songID: String? = nil,
@@ -41,6 +43,7 @@ public struct LibraryShelfItem: Identifiable, Equatable {
         self.artwork = artwork
         self.route = route
         self.isFavorite = isFavorite
+        self.isInLibrary = isInLibrary
         self.isPinned = isPinned
         self.addedOrder = addedOrder
         self.songID = songID

@@ -58,6 +58,7 @@
 "完成" = "Done";
 "将%@加入喜爱后，会显示在这里。" = "%@ you favorite will appear here.";
 "将%@加入资料库" = "Add %@ to Library";
+"加入资料库" = "Add to Library";
 "将“%@”移到" = "Move “%@” To";
 "已下载" = "Downloaded";
 "已下载专辑" = "Downloaded Albums";
@@ -188,6 +189,7 @@
 "登录" = "Sign In";
 "登录，发现为你推荐的音乐" = "Sign in to discover music picked for you.";
 "相似歌曲" = "Similar Songs";
+"确定要从资料库删除这张专辑吗？" = "Delete this album from your library?";
 "确定要从资料库删除这张专辑吗？这也会将歌曲从你喜爱的项目和制作的所有播放列表移除。" = "Delete this album from your library? Its songs will also be removed from Favorites and playlists you created.";
 "确定要删除此播放列表吗？这会将播放列表从资料库删除。" = "Delete this playlist from your library?";
 "确定要删除此文件夹吗？这会删除其中的本地播放列表，%@播放列表将移回最外层。" = "Delete this folder and its local playlists? %@ playlists will move to the top level.";

@@ -675,7 +675,6 @@ final class PlaylistTrackObservationTests: XCTestCase {
     func displayArtwork(of playlist: LibraryPlaylistItem) -> Artwork { playlist.artwork }
     func removeSong(_ songID: String, from id: String) {}
     func savePlaylist(_ id: String, title: String, description: String, showsOnProfile: Bool, artwork: Artwork, songs: [LibrarySongItem]) {}
-    func toggleFavorite(_ id: String) {}
     func togglePin(_ id: String) {}
     func folder(_ id: String) -> PlaylistFolder? { nil }
     func folders(in parentID: String?) -> [PlaylistFolder] { [] }

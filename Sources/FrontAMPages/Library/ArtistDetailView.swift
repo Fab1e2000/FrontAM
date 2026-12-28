@@ -140,7 +140,7 @@ public struct ArtistDetailView: View {
                                 }
                             }.frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        if latest.isFavorite, let route = latest.route {
+                        if latest.isInLibrary, let route = latest.route {
                             CollectionDownloadButton(route: route, songs: [], compact: true)
                         } else if let collectRelease {
                             Button {

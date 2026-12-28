@@ -53,7 +53,7 @@ public struct CollectionDetail {
     @ArtworkResource public var artwork: Artwork
     public let tint: Color
     public var albumBackdrop: AlbumArtworkBackdrop? = nil
-    public var isFavorite = false
+    public var isInLibrary = true
     public var isPinned = false
     public let songs: [LibrarySongItem]
     public var route: LibraryRoute?
@@ -71,7 +71,7 @@ public struct CollectionDetail {
                 artwork: Artwork,
                 tint: Color,
                 albumBackdrop: AlbumArtworkBackdrop? = nil,
-                isFavorite: Bool = false,
+                isInLibrary: Bool = true,
                 isPinned: Bool = false,
                 songs: [LibrarySongItem],
                 route: LibraryRoute? = nil,
@@ -84,7 +84,7 @@ public struct CollectionDetail {
         self.artwork = artwork
         self.tint = tint
         self.albumBackdrop = albumBackdrop
-        self.isFavorite = isFavorite
+        self.isInLibrary = isInLibrary
         self.isPinned = isPinned
         self.songs = songs
         self.route = route
@@ -308,11 +308,13 @@ private struct CollectionDetailContent: View {
         }
         .toolbar { if !awaitingDetail && !detail.isOfflineArtistAlbum { detailToolbar } }
         .libraryRootAccountButton()
-        .nativeAlert(message: detail.route?.deletionMessage, isPresented: $isConfirmingAlbumDeletion,
+        .nativeAlert(message: detail.route.map { collectionActions.deletionMessage(for: $0) }, isPresented: $isConfirmingAlbumDeletion,
                      colorScheme: albumBackdrop?.colorScheme, actions: [
             NativeAlertAction(pageText("从资料库删除"), style: .destructive) {
                 guard let route = detail.route else { return }
-                closeDetail()
+                if case .album(let id) = route, !collectionActions.usesManagedCollectionActions(id) {
+                    closeDetail()
+                }
                 withAnimation(reducesMotion ? nil : .default) { collectionActions.delete(route) }
             },
             NativeAlertAction(pageText("取消"), style: .cancel),
@@ -324,14 +326,14 @@ private struct CollectionDetailContent: View {
             Menu {
                 if let route = detail.route {
                     let item = LibraryShelfItem(id: detail.title, title: detail.title, artwork: detail.artwork, route: route,
-                        isFavorite: detail.isFavorite, isPinned: detail.isPinned)
+                        isInLibrary: detail.isInLibrary, isPinned: detail.isPinned)
                     let sections = toolbarActions.toolbarSections(for: item, route: route)
-                    if detail.kind == .playlist, sections.count >= 2 {
-                        LibraryMenuContents(sections: Array(sections.prefix(2)), firstSectionIsRow: false)
+                    if detail.kind == .playlist, !sections.isEmpty {
+                        LibraryMenuContents(sections: Array(sections.prefix(1)), firstSectionIsRow: false)
                         Section {
                             DetailSortMenu(sort: $sort)
                         }
-                        LibraryMenuContents(sections: Array(sections.dropFirst(2)), firstSectionIsRow: false)
+                        LibraryMenuContents(sections: Array(sections.dropFirst(1)), firstSectionIsRow: false)
                     } else {
                         LibraryMenuContents(sections: sections, firstSectionIsRow: detail.kind == .album)
                     }
@@ -529,20 +531,11 @@ private struct CollectionDetailContent: View {
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(detail.title).font(.title.weight(.bold))
-                    if detail.isFavorite && !isFavoritesCollection {
-                        Image(systemName: "star.fill")
-                            .font(.subheadline)
-                            .baselineOffset(2)
-                            .foregroundStyle(palette.iconColor)
-                            .accessibilityLabel(pageText("已喜爱"))
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.top, 20)
+                Text(detail.title)
+                    .font(.title.weight(.bold))
+                    .multilineTextAlignment(.leading)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.top, 20)
                 if let subtitle = detail.subtitle {
                     headerSubtitle(subtitle)
                         .padding(.top, 4)
@@ -604,19 +597,10 @@ private struct CollectionDetailContent: View {
                     }
             }
             VStack(spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Text(detail.title).font(.title2.weight(.bold))
-                    if detail.isFavorite && !isFavoritesCollection {
-                        Image(systemName: "star.fill")
-                            .font(.footnote)
-                            .baselineOffset(2)
-                            .foregroundStyle(palette.iconColor)
-                            .accessibilityLabel(pageText("已喜爱"))
-                    }
-                }
-                .multilineTextAlignment(.center)
-                .accessibilityElement(children: .combine)
-                .accessibilityAddTraits(.isHeader)
+                Text(detail.title)
+                    .font(.title2.weight(.bold))
+                    .multilineTextAlignment(.center)
+                    .accessibilityAddTraits(.isHeader)
                 if let subtitle = detail.subtitle {
                     headerSubtitle(subtitle)
                         .padding(.top, 4)
@@ -754,7 +738,7 @@ private struct CollectionActions: View {
                 case .album:
                     if detail.isOfflineArtistAlbum {
                         EmptyView()
-                    } else if case .album(let id) = detail.route, actions.usesManagedCollectionActions(id), !detail.isFavorite {
+                    } else if case .album(let id) = detail.route, actions.usesManagedCollectionActions(id), !detail.isInLibrary {
                         albumCollectionButton
                     } else {
                         if let route = detail.route { CollectionDownloadButton(route: route, songs: detail.songs).foregroundStyle(.primary) }
@@ -769,10 +753,10 @@ private struct CollectionActions: View {
 
     private var albumCollectionButton: some View {
         Button {
-            guard !detail.isFavorite, let route = detail.route else { return }
-            actions.toggleFavorite(route)
+            guard !detail.isInLibrary, let route = detail.route else { return }
+            actions.addToLibrary(route)
         } label: {
-            Image(systemName: detail.isFavorite ? "arrow.down" : "plus")
+            Image(systemName: detail.isInLibrary ? "arrow.down" : "plus")
                 .contentTransition(.symbolEffect(.replace))
         }
         .buttonStyle(CollectionCircleButtonStyle().preparingFeedback { LibraryHaptics.prepareSuccess() })

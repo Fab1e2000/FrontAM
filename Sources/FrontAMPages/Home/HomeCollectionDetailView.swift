@@ -2,18 +2,15 @@ import FrontAMCore
 import SwiftUI
 
 public struct ExternalPlaylistActions {
-    public var toggleFavorite: (() -> Void)? = nil
     public var togglePin: (() -> Void)? = nil
     public var addSongs: () -> Void
     public var moveToFolder: (() -> Void)? = nil
     public var collect: (() -> Void)? = nil
 
-    public init(toggleFavorite: (() -> Void)? = nil,
-                togglePin: (() -> Void)? = nil,
+    public init(togglePin: (() -> Void)? = nil,
                 addSongs: @escaping () -> Void,
                 moveToFolder: (() -> Void)? = nil,
                 collect: (() -> Void)? = nil) {
-        self.toggleFavorite = toggleFavorite
         self.togglePin = togglePin
         self.addSongs = addSongs
         self.moveToFolder = moveToFolder
