@@ -726,9 +726,19 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         return estimatedHeight + readingHeight + (renderedShowsTranslation ? estimatedTranslationExtraHeight(for: line) : 0)
     }
 
+    func tableView(_ tableView: UITableView, willDisplay cell: UITableViewCell,
+                   forRowAt indexPath: IndexPath) {
+        guard let cell = cell as? NativeLyricCell, let input else { return }
+        if cell.appearance.rawIsPageActive != input.isActive {
+            cell.appearance.isPageActive = input.isActive
+        }
+    }
+
     func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell,
                    forRowAt indexPath: IndexPath) {
         guard let cell = cell as? NativeLyricCell else { return }
+        cell.appearance.isPageActive = false
+        cell.appearance.exitTransition = nil
         cancelAnimations(for: cell)
         cell.finishTranslationFade()
         if renderedLines.indices.contains(indexPath.row) {

@@ -101,6 +101,24 @@ struct LyricsTranslationToggleTests {
         }
     }
 
+    @Test("Japanese katakana sokuon strips raw ICU ~tsu placeholder and doubles following consonant")
+    func japaneseKatakanaSokuonRemovesRawTsuPlaceholder() {
+        let cases: [(String, [String])] = [
+            ("グッと", ["gut", "to"]),
+            ("パッと", ["pat", "to"]),
+            ("ピタッと", ["pitat", "to"]),
+            ("アッ！", ["a"])
+        ]
+        for (text, expected) in cases {
+            let line = PlayerLyricLine(id: 0, time: 0, text: text)
+            let tokens = LyricPronunciation.tokens(for: line, language: .japanese)
+            #expect(tokens.map(\.original).joined() == text)
+            let readings = tokens.map(\.reading).filter { !$0.isEmpty }
+            #expect(!readings.contains(where: { $0.contains("~tsu") }))
+            #expect(readings == expected)
+        }
+    }
+
     @Test("A grouped Japanese reading keeps the sung suffix timing, including a rest")
     func japaneseReadingTiming() throws {
         let words = [

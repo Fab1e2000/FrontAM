@@ -511,4 +511,92 @@ final class TimedLyricsRendererTests: XCTestCase {
         }
         XCTAssertFalse(table.visibleRows.isEmpty)
     }
+
+    @MainActor func testDidEndDisplayingAndStopDeactivateOffscreenCells() throws {
+        let lines: [PlayerLyricLine] = (0..<12).map { index in
+            let t = Double(index) * 4.0
+            return PlayerLyricLine(id: index, time: t, text: "青い空を見上げて")
+                .addingWordTimings([("青い", t, t + 0.8), ("空を", t + 0.8, t + 1.6), ("見上げて", t + 1.6, t + 2.6)])
+        }
+        let lyrics = PlayerLyrics(lines: lines)
+        let anchor = PlayerTimelineAnchor(
+            baseElapsed: 1.0,
+            hostTimestamp: ProcessInfo.processInfo.systemUptime,
+            rate: 1,
+            duration: 120
+        )
+
+        struct Harness: View {
+            let lyrics: PlayerLyrics
+            let anchor: PlayerTimelineAnchor
+            @State private var hidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: 0,
+                    bottomOverlayHeight: 180,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $hidden,
+                    onSeek: { _ in },
+                    topOverlayHeight: 80,
+                    isPlaying: true,
+                    timelineAnchor: anchor
+                )
+            }
+        }
+
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        let host = UIHostingController(rootView: Harness(lyrics: lyrics, anchor: anchor))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func findTable(in root: UIView) -> NativeLyricsScrollView? {
+            if let table = root as? NativeLyricsScrollView { return table }
+            for sub in root.subviews {
+                if let found = findTable(in: sub) { return found }
+            }
+            return nil
+        }
+
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let table = try XCTUnwrap(findTable(in: host.view))
+        let visibleCell = try XCTUnwrap(table.displayedCell(forRow: 0))
+        XCTAssertTrue(visibleCell.appearance.isPageActive)
+
+        visibleCell.appearance.exitTransition = TimedLineExitTransition(
+            startedAt: ProcessInfo.processInfo.systemUptime,
+            duration: 0.3,
+            fromTime: 1.0,
+            toTime: 2.6
+        )
+        table.tableView(table, didEndDisplaying: visibleCell, forRowAt: IndexPath(row: 0, section: 0))
+        XCTAssertFalse(visibleCell.appearance.isPageActive)
+        XCTAssertNil(visibleCell.appearance.exitTransition)
+
+        table.tableView(table, willDisplay: visibleCell, forRowAt: IndexPath(row: 0, section: 0))
+        XCTAssertTrue(visibleCell.appearance.isPageActive)
+
+        // Simulate an off-screen reusable cell kept inside UITableView.subviews (not in visibleRows).
+        let offscreenCell = NativeLyricCell(style: .default, reuseIdentifier: NativeLyricCell.reuseIdentifier)
+        offscreenCell.isHidden = true
+        offscreenCell.appearance.isPageActive = true
+        offscreenCell.appearance.focused = true
+        offscreenCell.appearance.exitTransition = TimedLineExitTransition(
+            startedAt: ProcessInfo.processInfo.systemUptime,
+            duration: 0.3,
+            fromTime: 1.0,
+            toTime: 2.6
+        )
+        table.addSubview(offscreenCell)
+        XCTAssertFalse(table.visibleRows.contains(where: { $0 === offscreenCell }))
+
+        table.stop()
+        XCTAssertFalse(visibleCell.appearance.isPageActive)
+        XCTAssertFalse(offscreenCell.appearance.isPageActive)
+        XCTAssertNil(offscreenCell.appearance.exitTransition)
+    }
 }

@@ -285,19 +285,47 @@ private struct SingAlongGlyph: View {
 
 /// 进度条下方替代音质标识的“唱歌”字样，调节时提亮。
 struct NowPlayingSingAlongBadge: View {
+    static let illuminationDuration: TimeInterval = 5.0
+
     let isAdjusting: Bool
     let activationDate: Date?
-    @State private var animating = false
+    @State private var finishedActivationDate: Date?
     @Environment(\.nowPlayingControlScale) private var controlScale
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @Environment(\.playerVisualsActive) private var visualsActive
     @ScaledMetric(relativeTo: .caption2) private var fontSize = 12
     @ScaledMetric(relativeTo: .caption2) private var lineHeight = 18
 
+    static func remainingIlluminationDuration(
+        from activationDate: Date?,
+        reducesMotion: Bool,
+        now: Date = Date()
+    ) -> TimeInterval? {
+        guard !reducesMotion, let activationDate else { return nil }
+        let remaining = illuminationDuration - now.timeIntervalSince(activationDate)
+        return remaining > 0 ? remaining : nil
+    }
+
+    static func shouldIlluminate(
+        activationDate: Date?,
+        reducesMotion: Bool,
+        finishedActivationDate: Date?,
+        now: Date = Date()
+    ) -> Bool {
+        guard let activationDate, finishedActivationDate != activationDate else { return false }
+        return remainingIlluminationDuration(from: activationDate, reducesMotion: reducesMotion, now: now) != nil
+    }
+
     var body: some View {
         let start = reducesMotion ? nil : activationDate
+        let illuminating = Self.shouldIlluminate(
+            activationDate: activationDate,
+            reducesMotion: reducesMotion,
+            finishedActivationDate: finishedActivationDate
+        )
         Group {
-            if let start, animating {
-                TimelineView(.animation) { context in
+            if let start, illuminating {
+                TimelineView(.animation(paused: !visualsActive)) { context in
                     illuminatedLabel(elapsed: context.date.timeIntervalSince(start))
                 }
             } else {
@@ -305,12 +333,16 @@ struct NowPlayingSingAlongBadge: View {
             }
         }
             .task(id: start) {
-                guard let start else { animating = false; return }
-                let remaining = 5.0 + start.timeIntervalSinceNow
-                guard remaining > 0 else { animating = false; return }
-                animating = true
+                guard let start else { return }
+                guard let remaining = Self.remainingIlluminationDuration(
+                    from: start,
+                    reducesMotion: reducesMotion
+                ) else {
+                    finishedActivationDate = start
+                    return
+                }
                 try? await Task.sleep(for: .seconds(remaining))
-                if !Task.isCancelled { animating = false }
+                if !Task.isCancelled { finishedActivationDate = start }
             }
             .frame(minWidth: 64, minHeight: max(36, lineHeight * controlScale))
             .animation(reducesMotion ? nil : .easeInOut(duration: 0.2), value: isAdjusting)

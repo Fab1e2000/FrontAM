@@ -83,7 +83,7 @@ struct LyricPronunciation: Equatable, Sendable {
         let parts = spans.enumerated().map { index, span in
             let original = source.substring(with: span.range)
             var reading = span.reading
-            if locale == .japanese, original.hasSuffix("っ"), reading.hasSuffix("~tsu") {
+            if locale == .japanese, original.hasSuffix("っ") || original.hasSuffix("ッ"), reading.hasSuffix("~tsu") {
                 // The tokenizer may put the small tsu on the stem, before the consonant it doubles.
                 reading.removeLast(4)
                 if index + 1 < spans.count {

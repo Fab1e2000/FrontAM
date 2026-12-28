@@ -21,6 +21,7 @@ struct NowPlayingBottomControls: View {
     let onPageTap: (NowPlayingPage) -> Void
     let hasLyrics: Bool
     let singAlong: PlayerSingAlong?
+    let onSingAlongPressingChange: (Bool) -> Void
     let onSingAlongInteraction: () -> Void
     let showsLyricsOptions: Bool
     let showsTranslation: Bool
@@ -38,6 +39,7 @@ struct NowPlayingBottomControls: View {
         hasLyrics: Bool,
         showsLyricsOptions: Bool = false,
         singAlong: PlayerSingAlong?,
+        onSingAlongPressingChange: @escaping (Bool) -> Void = { _ in },
         onSingAlongInteraction: @escaping () -> Void,
         showsTranslation: Bool = true,
         onToggleTranslation: @escaping () -> Void = {},
@@ -54,6 +56,7 @@ struct NowPlayingBottomControls: View {
         self.onPageTap = onPageTap
         self.hasLyrics = hasLyrics
         self.singAlong = singAlong
+        self.onSingAlongPressingChange = onSingAlongPressingChange
         self.onSingAlongInteraction = onSingAlongInteraction
         self.showsLyricsOptions = showsLyricsOptions
         self.showsTranslation = showsTranslation
@@ -105,8 +108,13 @@ struct NowPlayingBottomControls: View {
                         }
                         Spacer()
                         if let singAlong {
-                            NowPlayingSingAlongButton(model: singAlong, track: song, onInteraction: onSingAlongInteraction)
-                                .padding(3)
+                            NowPlayingSingAlongButton(
+                                model: singAlong,
+                                track: song,
+                                onPressingChange: onSingAlongPressingChange,
+                                onInteraction: onSingAlongInteraction
+                            )
+                            .padding(3)
                         }
                     }
                 }
@@ -185,7 +193,7 @@ struct NowPlayingBottomControls: View {
                 value: hidden
             )
             .transformEnvironment(\.playerVisualsActive) {
-                if layer == .progress && isInterfaceHidden { $0 = false }
+                if layer == .progress && (isInterfaceHidden || hidden) { $0 = false }
             }
             .animation(
                 NowPlayingInterfaceTransition.controlAnimation(

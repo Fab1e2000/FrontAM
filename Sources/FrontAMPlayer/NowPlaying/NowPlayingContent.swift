@@ -35,6 +35,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @State private var appleMusicControlsActivityGeneration = 0
     @State private var lyricsControlTouchCount = 0
     @State private var touchesControls = false
+    @State private var isPressingSingAlong = false
     @State private var queueHeaderOffset = QueueHeaderOffset()
     @State private var geometryState: NowPlayingGeometry
     @State private var artworkPageFrame = CGRect.zero
@@ -163,6 +164,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             showsLyricsControls = true
             isLyricsOptionsMenuPresented = false
             lyricsControlTouchCount = 0
+            isPressingSingAlong = false
             trackSwipeController.cancelMotion()
         }
         .onChange(of: pageRequest) { _, request in
@@ -347,7 +349,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 controlsVisible: showsLyricsControls,
                 active: visualsActive,
                 voiceOver: accessibilityVoiceOverEnabled,
-                touching: lyricsControlTouchCount > 0 || touchesControls || isLyricsOptionsMenuPresented,
+                touching: lyricsControlTouchCount > 0 || touchesControls || isPressingSingAlong || isLyricsOptionsMenuPresented,
                 transitioning: pageChange != nil,
                 generation: appleMusicControlsActivityGeneration,
                 onAutoHide: { setAppleMusicLyricsControlsVisible(false) }
@@ -990,6 +992,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             singAlong: PhoneSingAlongPlacement(wide: wide, accessibilitySize: textSize.isAccessibilitySize) == .stacked
                 && showsSingAlongButton(for: song)
                 ? playerActions?.singAlong : nil,
+            onSingAlongPressingChange: { isPressingSingAlong = $0 },
             onSingAlongInteraction: { registerAppleMusicControlsActivity() },
             showsTranslation: showsLyricsTranslation,
             onToggleTranslation: toggleLyricsTranslation,
@@ -1067,7 +1070,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         let hidesControls = hidesLyricsControls || (page == .queue && queueHeaderOffset.isReordering)
         let isShown = page == .lyrics && !hidesControls
         return GeometryReader { proxy in
-            NowPlayingSingAlongButton(model: model, track: song, onPressingChange: { touchesControls = $0 }) {
+            NowPlayingSingAlongButton(model: model, track: song, onPressingChange: { isPressingSingAlong = $0 }) {
                 registerAppleMusicControlsActivity()
             }
             .transformEnvironment(\.playerVisualsActive) {
@@ -1126,7 +1129,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private func singAlongButton(for song: PlayerTrack, model: PlayerSingAlong) -> some View {
-        NowPlayingSingAlongButton(model: model, track: song, onPressingChange: { touchesControls = $0 }) {
+        NowPlayingSingAlongButton(model: model, track: song, onPressingChange: { isPressingSingAlong = $0 }) {
             registerAppleMusicControlsActivity()
         }
     }
@@ -1596,6 +1599,17 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 enum LyricsControlsIdle {
     static let duration: Duration = .seconds(4)
 
+    static func isTouchActive(
+        touchCount: Int = 0,
+        touchesControls: Bool = false,
+        pressingSingAlong: Bool = false,
+        menuPresented: Bool = false,
+        scrubbing: Bool = false,
+        adjustingSingAlong: Bool = false
+    ) -> Bool {
+        touchCount > 0 || touchesControls || pressingSingAlong || menuPresented || scrubbing || adjustingSingAlong
+    }
+
     static func shouldScheduleHide(onLyricsPage: Bool, controlsVisible: Bool, voiceOver: Bool,
                                     playerActive: Bool, touching: Bool, transitioning: Bool,
                                     isPlaying: Bool = true) -> Bool {
@@ -1616,6 +1630,7 @@ private struct LyricsControlsIdleKey: Equatable {
 
 private struct LyricsControlsAutoHideObserver: View {
     @Environment(PlayerState.self) private var player
+    @Environment(PlayerActions.self) private var actions: PlayerActions?
     @Environment(NowPlayingProgressInteraction.self) private var progressInteraction: NowPlayingProgressInteraction?
     let onLyricsPage: Bool
     let controlsVisible: Bool
@@ -1626,8 +1641,12 @@ private struct LyricsControlsAutoHideObserver: View {
     let generation: Int
     let onAutoHide: () -> Void
 
-    private var isScrubbing: Bool {
-        progressInteraction?.isPressed == true || progressInteraction?.scrubbingProgress != nil
+    private var effectiveTouching: Bool {
+        LyricsControlsIdle.isTouchActive(
+            touchesControls: touching,
+            scrubbing: progressInteraction?.isPressed == true || progressInteraction?.scrubbingProgress != nil,
+            adjustingSingAlong: actions?.singAlong.isAdjusting == true
+        )
     }
 
     private var idleKey: LyricsControlsIdleKey {
@@ -1637,7 +1656,7 @@ private struct LyricsControlsAutoHideObserver: View {
             active: active,
             isPlaying: player.isPlaying,
             voiceOver: voiceOver,
-            touching: touching || isScrubbing,
+            touching: effectiveTouching,
             transitioning: transitioning,
             generation: generation
         )
@@ -1653,7 +1672,7 @@ private struct LyricsControlsAutoHideObserver: View {
                     controlsVisible: controlsVisible,
                     voiceOver: voiceOver,
                     playerActive: active,
-                    touching: touching || isScrubbing,
+                    touching: effectiveTouching,
                     transitioning: transitioning,
                     isPlaying: player.isPlaying
                 ) else { return }

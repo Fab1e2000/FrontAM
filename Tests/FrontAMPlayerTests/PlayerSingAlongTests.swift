@@ -1,3 +1,5 @@
+import SwiftUI
+import UIKit
 import XCTest
 @testable import FrontAMPlayer
 
@@ -98,5 +100,259 @@ final class PlayerSingAlongTests: XCTestCase {
         model.notifyAvailabilityChanged()
         XCTAssertFalse(model.canPresent(for: track))
         XCTAssertFalse(model.isActive(for: track))
+    }
+
+    func testSingAlongBadgeIlluminatesSynchronouslyOnFirstFrameAndRespectsReduceMotion() {
+        let start = Date(timeIntervalSinceReferenceDate: 1_000)
+
+        // Frame 0 (now == start) must illuminate immediately without waiting for an async .task hop.
+        XCTAssertTrue(
+            NowPlayingSingAlongBadge.shouldIlluminate(
+                activationDate: start,
+                reducesMotion: false,
+                finishedActivationDate: nil,
+                now: start
+            )
+        )
+        XCTAssertEqual(
+            NowPlayingSingAlongBadge.remainingIlluminationDuration(
+                from: start,
+                reducesMotion: false,
+                now: start
+            ) ?? -1,
+            NowPlayingSingAlongBadge.illuminationDuration,
+            accuracy: 0.001
+        )
+
+        // Mid-window continues illuminating with remaining duration.
+        let mid = start.addingTimeInterval(2.25)
+        XCTAssertTrue(
+            NowPlayingSingAlongBadge.shouldIlluminate(
+                activationDate: start,
+                reducesMotion: false,
+                finishedActivationDate: nil,
+                now: mid
+            )
+        )
+        XCTAssertEqual(
+            NowPlayingSingAlongBadge.remainingIlluminationDuration(
+                from: start,
+                reducesMotion: false,
+                now: mid
+            ) ?? -1,
+            2.75,
+            accuracy: 0.001
+        )
+
+        // Marking this activation finished stops illumination, while a newer activation starts immediately.
+        XCTAssertFalse(
+            NowPlayingSingAlongBadge.shouldIlluminate(
+                activationDate: start,
+                reducesMotion: false,
+                finishedActivationDate: start,
+                now: mid
+            )
+        )
+        let restarted = start.addingTimeInterval(3.0)
+        XCTAssertTrue(
+            NowPlayingSingAlongBadge.shouldIlluminate(
+                activationDate: restarted,
+                reducesMotion: false,
+                finishedActivationDate: start,
+                now: restarted
+            )
+        )
+
+        // Past the 5s window, Reduce Motion, or nil activationDate all suppress illumination.
+        let expired = start.addingTimeInterval(NowPlayingSingAlongBadge.illuminationDuration)
+        XCTAssertFalse(
+            NowPlayingSingAlongBadge.shouldIlluminate(
+                activationDate: start,
+                reducesMotion: false,
+                finishedActivationDate: nil,
+                now: expired
+            )
+        )
+        XCTAssertNil(
+            NowPlayingSingAlongBadge.remainingIlluminationDuration(
+                from: start,
+                reducesMotion: false,
+                now: expired
+            )
+        )
+        XCTAssertFalse(
+            NowPlayingSingAlongBadge.shouldIlluminate(
+                activationDate: start,
+                reducesMotion: true,
+                finishedActivationDate: nil,
+                now: start
+            )
+        )
+        XCTAssertNil(
+            NowPlayingSingAlongBadge.remainingIlluminationDuration(
+                from: start,
+                reducesMotion: true,
+                now: start
+            )
+        )
+        XCTAssertFalse(
+            NowPlayingSingAlongBadge.shouldIlluminate(
+                activationDate: nil,
+                reducesMotion: false,
+                finishedActivationDate: nil,
+                now: start
+            )
+        )
+    }
+
+    func testStackedAccessibilitySingAlongPreventsAutoHideDuringPressAndAdjustment() throws {
+        // Even if LyricsControlsTouchObserver resets touchesControls to false when TouchView begins,
+        // pressingSingAlong or adjustingSingAlong must keep auto-hide suppressed.
+        let pressingTouches = LyricsControlsIdle.isTouchActive(
+            touchesControls: false,
+            pressingSingAlong: true,
+            adjustingSingAlong: false
+        )
+        XCTAssertTrue(pressingTouches)
+        XCTAssertFalse(
+            LyricsControlsIdle.shouldScheduleHide(
+                onLyricsPage: true,
+                controlsVisible: true,
+                voiceOver: false,
+                playerActive: true,
+                touching: pressingTouches,
+                transitioning: false,
+                isPlaying: true
+            )
+        )
+
+        let adjustingTouches = LyricsControlsIdle.isTouchActive(
+            touchesControls: false,
+            pressingSingAlong: false,
+            adjustingSingAlong: true
+        )
+        XCTAssertTrue(adjustingTouches)
+        XCTAssertFalse(
+            LyricsControlsIdle.shouldScheduleHide(
+                onLyricsPage: true,
+                controlsVisible: true,
+                voiceOver: false,
+                playerActive: true,
+                touching: adjustingTouches,
+                transitioning: false,
+                isPlaying: true
+            )
+        )
+
+        let idleTouches = LyricsControlsIdle.isTouchActive(
+            touchesControls: false,
+            pressingSingAlong: false,
+            adjustingSingAlong: false
+        )
+        XCTAssertFalse(idleTouches)
+        XCTAssertTrue(
+            LyricsControlsIdle.shouldScheduleHide(
+                onLyricsPage: true,
+                controlsVisible: true,
+                voiceOver: false,
+                playerActive: true,
+                touching: idleTouches,
+                transitioning: false,
+                isPlaying: true
+            )
+        )
+
+        // Mount NowPlayingBottomControls in stacked accessibility mode and verify the sing-along
+        // touch surface and pressing callback are wired cleanly.
+        final class StubSource: PlayerPlaybackSource {
+            let track: PlayerTrack
+            init(track: PlayerTrack) { self.track = track }
+            var tracks: [PlayerTrack] { [track] }
+            var currentTrack: PlayerTrack? { track }
+            var currentQueueIndex: Int { 0 }
+            var isPlaying = true
+            var isLoading: Bool { false }
+            var issue: String? { nil }
+            var duration: Double { 180 }
+            var progress: Double { 30 }
+            var isCrossfadeEnabled: Bool { false }
+            var isShuffled: Bool { false }
+            var repeatMode: PlayerRepeatMode { .off }
+            var canPlayNext: Bool { false }
+            var canPlayPrevious: Bool { false }
+            var canAutomaticallyContinue: Bool { false }
+            var isAutomaticContinuationEnabled: Bool { false }
+            var automaticContinuationDescription: String { "" }
+            var automaticContinuationStartID: UUID? { nil }
+            var autoplaySubtitle: String { "" }
+            var previousInOrder: PlayerAdjacentTrack? { nil }
+            var nextInOrder: PlayerAdjacentTrack? { nil }
+            var upcoming: [PlayerAdjacentTrack] { [] }
+            var upcomingQueueVersion: PlayerQueueVersion { PlayerQueueVersion(revision: 1, index: 0, repeatMode: .off) }
+            var upcomingQueueEntries: [PlayerQueueEntry] { [] }
+            func togglePlayback() {}
+            func seek(to value: Double) {}
+            func next() {}
+            func previous() {}
+            func skip(toQueueIndex index: Int) {}
+            func playFromQueue(at index: Int) {}
+            func enqueue(_ track: PlayerTrack, next: Bool) {}
+            func toggleShuffle() {}
+            func cycleRepeatMode() {}
+            func toggleCrossfade() {}
+            func toggleAutomaticContinuation() {}
+            func moveUpcomingQueueItems(fromOffsets source: IndexSet, toOffset destination: Int) {}
+            func removeFromQueue(at index: Int) {}
+        }
+
+        let state = PlayerState(source: StubSource(track: track))
+        let actions = PlayerActions(
+            isFavorite: { _ in false },
+            toggleFavorite: { _ in },
+            addToPlaylist: { _ in },
+            openAlbum: { _ in },
+            openArtist: { _ in }
+        )
+        actions.singAlong.isAvailable = { _ in true }
+        actions.singAlong.syncState(isEnabled: true, vocalLevel: 0.4)
+
+        var pressingEvents: [Bool] = []
+        let controls = NowPlayingBottomControls(
+            song: track,
+            page: .lyrics,
+            onPageTap: { _ in },
+            hasLyrics: true,
+            showsLyricsOptions: false,
+            singAlong: actions.singAlong,
+            onSingAlongPressingChange: { pressingEvents.append($0) },
+            onSingAlongInteraction: {},
+            onImportLyrics: nil,
+            isInterfaceHidden: false
+        )
+        .environment(state)
+        .environment(actions)
+        .environment(\.dynamicTypeSize, .accessibility3)
+
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        let host = UIHostingController(rootView: controls)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        host.view.layoutIfNeeded()
+
+        func findView(id: String, in root: UIView) -> UIView? {
+            if root.accessibilityIdentifier == id { return root }
+            for sub in root.subviews {
+                if let found = findView(id: id, in: sub) { return found }
+            }
+            return nil
+        }
+
+        let touchView = try XCTUnwrap(findView(id: "player.lyrics.singAlong", in: host.view))
+        XCTAssertTrue(touchView.gestureRecognizers?.contains(where: { $0 is UILongPressGestureRecognizer }) == true)
+        XCTAssertTrue(pressingEvents.isEmpty)
     }
 }

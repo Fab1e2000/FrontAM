@@ -430,8 +430,9 @@ extension NativeLyricsScrollView {
     }
 
     func stop() {
-        for cell in visibleRows {
+        for cell in subviews.compactMap({ $0 as? NativeLyricCell }) {
             cell.appearance.isPageActive = false
+            cell.appearance.exitTransition = nil
         }
         pendingAnimatedFocusCells.removeAllObjects()
         scrollMotion = nil
