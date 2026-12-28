@@ -218,6 +218,10 @@ extension NativeLyricsScrollView {
             for cell in self.pendingAnimatedFocusCells.allObjects {
                 guard self.indexPath(for: cell)?.row == expectedIndex else { continue }
                 self.pendingAnimatedFocusCells.remove(cell)
+                if cell.appearance.rawTimelineAnchor != input.timelineAnchor {
+                    cell.appearance.timelineAnchor = input.timelineAnchor
+                }
+                cell.appearance.progressInteraction = input.progressInteraction
                 cell.appearance.animated = animated
                 if !cell.appearance.rawFocused {
                     cell.appearance.focused = true
@@ -255,9 +259,10 @@ extension NativeLyricsScrollView {
 
     func followScrollTarget(to index: Int?, animated: Bool) {
         guard let anchorIndex = layoutAnchorIndex(for: index), input != nil else { return }
-        if !animators.isEmpty {
+        if !animators.isEmpty || isRunningTranslationSpring || translationOpacityMotion != nil {
             freezeRows()
             cancelAllAnimations()
+            stopDisplayLinkIfIdle()
         }
         let anchorID = renderedLines[anchorIndex].id
         focusedIndex = index
@@ -321,6 +326,10 @@ extension NativeLyricsScrollView {
         if focusedIndex == row, let cell = displayedCell(forRow: row), !cell.appearance.rawFocused,
            isRowVisibleInViewport(row) {
             pendingAnimatedFocusCells.remove(cell)
+            if cell.appearance.rawTimelineAnchor != input.timelineAnchor {
+                cell.appearance.timelineAnchor = input.timelineAnchor
+            }
+            cell.appearance.progressInteraction = input.progressInteraction
             cell.appearance.animated = !input.reducesMotion
             cell.appearance.focused = true
         }
@@ -348,6 +357,10 @@ extension NativeLyricsScrollView {
                 if pendingAnimatedFocusCells.contains(cell) {
                     schedulePendingFocusPromotion(expectedIndex: row)
                 } else {
+                    if cell.appearance.rawTimelineAnchor != input.timelineAnchor {
+                        cell.appearance.timelineAnchor = input.timelineAnchor
+                    }
+                    cell.appearance.progressInteraction = input.progressInteraction
                     cell.appearance.animated = !input.reducesMotion
                     cell.appearance.focused = true
                 }
@@ -461,10 +474,6 @@ extension NativeLyricsScrollView {
                appearanceAnimated: Bool = false,
                endsBrowsing: Bool = false) {
         guard let anchorIndex = layoutAnchorIndex(for: index), input != nil else { return }
-        if isRunningTranslationSpring || translationOpacityMotion != nil {
-            cancelAllAnimations()
-            stopDisplayLinkIfIdle()
-        }
         let inFlightByRow = captureInFlightRowSnapshots()
         let oldOffset = contentOffset.y
         var stationaryOldScreenTops: [Int: CGFloat] = [:]
@@ -473,6 +482,10 @@ extension NativeLyricsScrollView {
                   !isCollapsedInterludeRow(row),
                   inFlightByRow[row] == nil else { continue }
             stationaryOldScreenTops[row] = modelTop(of: cell) + cell.transform.ty - oldOffset
+        }
+        if isRunningTranslationSpring || translationOpacityMotion != nil {
+            cancelAllAnimations()
+            stopDisplayLinkIfIdle()
         }
         freezeRows()
         let anchorID = renderedLines[anchorIndex].id
@@ -745,6 +758,29 @@ extension NativeLyricsScrollView {
         }
     }
 
+    func unstartedDelayedRowTranslationY(
+        for cell: NativeLyricCell,
+        now: CFTimeInterval = CACurrentMediaTime()
+    ) -> CGFloat? {
+        guard !animators.isEmpty else { return nil }
+        guard let animation = animators.values.first(where: { $0.cell === cell }),
+              animation.delay > 0,
+              abs(animation.startTy) >= 0.5 else {
+            return nil
+        }
+        let activeStart = animation.startTime + animation.delay
+        if now < activeStart {
+            return animation.startTy
+        }
+        if now < activeStart + 0.030 {
+            let presentedTy = cell.layer.presentation()?.affineTransform().ty ?? 0
+            if abs(presentedTy) < 0.05 {
+                return animation.startTy
+            }
+        }
+        return nil
+    }
+
     func cancelAnimations(for cell: NativeLyricCell?) {
         guard let cell else { return }
         let key = ObjectIdentifier(cell)
@@ -757,9 +793,14 @@ extension NativeLyricsScrollView {
             cell.layer.removeAnimation(forKey: animKey)
         }
         pendingStartTransforms.removeValue(forKey: key)
+        translationOpacityMotion?.cells.remove(cell)
+        translationOpacityMotion?.readingDisplacements.removeValue(forKey: key)
+        translationOpacityMotion?.readingOffsets.removeValue(forKey: key)
+        translationOpacityMotion?.startOpacities.removeValue(forKey: key)
         cell.isMoving = false
         cell.transform = .identity
-        if animators.isEmpty {
+        let hasReadingDisplacements = !(translationOpacityMotion?.readingDisplacements.isEmpty ?? true)
+        if animators.isEmpty && !hasReadingDisplacements {
             isRunningTranslationSpring = false
             stopDisplayLinkIfIdle()
         }

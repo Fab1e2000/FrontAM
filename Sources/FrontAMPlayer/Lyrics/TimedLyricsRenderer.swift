@@ -14,12 +14,18 @@ nonisolated struct TimedLyricsRenderer: TextRenderer, Equatable {
     /// Progress of the line-exit catch-up and settle transition (`0` active, `1` settled inactive).
     var exitProgress: Double = 0
     var isExiting = false
+    var allowsEmphasis = true
 
     // Outside the sweep, lift and glow window, a token has the same pixels at every tick.
     // Keep the renderer identity stable, without quantizing media time during an animation.
     func forToken(hidden: Bool) -> Self {
+        if hidden {
+            return Self(words: words, time: 0, fontSize: fontSize, reducesMotion: reducesMotion,
+                        increasedContrast: increasedContrast, inactiveOpacity: nil,
+                        exitProgress: 0, isExiting: false, allowsEmphasis: allowsEmphasis)
+        }
         var sample: TimeInterval = 0
-        if !hidden, inactiveOpacity == nil || isExiting, let first = words.first {
+        if inactiveOpacity == nil || isExiting, let first = words.first {
             var start = first.start
             var end = first.end
             for word in words.dropFirst() {
@@ -32,7 +38,7 @@ nonisolated struct TimedLyricsRenderer: TextRenderer, Equatable {
         }
         return Self(words: words, time: sample, fontSize: fontSize, reducesMotion: reducesMotion,
                     increasedContrast: increasedContrast, inactiveOpacity: inactiveOpacity,
-                    exitProgress: exitProgress, isExiting: isExiting)
+                    exitProgress: exitProgress, isExiting: isExiting, allowsEmphasis: allowsEmphasis)
     }
 
     private static let liftDelayLimit = 0.23
@@ -166,11 +172,15 @@ nonisolated struct TimedLyricsRenderer: TextRenderer, Equatable {
         // Use the same advances as the sweep, including across wrapped lines.
         // Native ligatures stay together. Non-Latin syllables retain their timing.
         let stagger = words.map { $0.text.contains { $0.isASCII && $0.isLetter } }
-        let strengths = reducesMotion ? Array(repeating: 0.0, count: words.count) : words.map(Self.emphasisStrength(for:))
+        let strengths = (reducesMotion || !allowsEmphasis)
+            ? Array(repeating: 0.0, count: words.count)
+            : words.map(Self.emphasisStrength(for:))
         let baseGlowRadius = CGFloat(AppleMusicLyricsMotionProfile.iOS26_6.glowRadius) * (fontSize / 34)
 
         for (line, glyphs) in zip(layout, rows) {
             let bounds = line.typographicBounds.rect
+            let lineAdvance = glyphs.reduce(CGFloat.zero) { $0 + $1.slice.typographicBounds.width }
+            let lineMaxX = max(bounds.maxX, bounds.minX + lineAdvance)
             let x = bounds.minX + edge
             var maxLineEmphasis = 0.0
             var transforms: [(glyph: Text.Layout.RunSlice, liftY: CGFloat, scale: CGFloat, emphasis: Double)] = []
@@ -222,18 +232,26 @@ nonisolated struct TimedLyricsRenderer: TextRenderer, Equatable {
                 }
             }
 
-            context.drawLayer { layer in
+            if x - feather / 2 >= lineMaxX - 1e-4, maxLineEmphasis <= 0.01 {
                 for item in transforms {
-                    var copy = layer
+                    var copy = context
+                    copy.opacity *= activeLitOpacity
                     Self.drawTransformed(item.glyph, liftY: item.liftY, scale: item.scale, in: &copy)
                 }
-                layer.blendMode = .destinationIn
-                layer.fill(Path(bounds.insetBy(dx: -fontSize, dy: -fontSize)), with: .linearGradient(
-                    Gradient(colors: [.white.opacity(activeLitOpacity), .white.opacity(activeUnlitOpacity)]),
-                    startPoint: CGPoint(x: x - feather / 2, y: 0),
-                    endPoint: CGPoint(x: x + feather / 2, y: 0)))
+            } else {
+                context.drawLayer { layer in
+                    for item in transforms {
+                        var copy = layer
+                        Self.drawTransformed(item.glyph, liftY: item.liftY, scale: item.scale, in: &copy)
+                    }
+                    layer.blendMode = .destinationIn
+                    layer.fill(Path(bounds.insetBy(dx: -fontSize, dy: -fontSize)), with: .linearGradient(
+                        Gradient(colors: [.white.opacity(activeLitOpacity), .white.opacity(activeUnlitOpacity)]),
+                        startPoint: CGPoint(x: x - feather / 2, y: 0),
+                        endPoint: CGPoint(x: x + feather / 2, y: 0)))
+                }
             }
-            edge -= glyphs.reduce(0) { $0 + $1.slice.typographicBounds.width }
+            edge -= lineAdvance
         }
     }
 

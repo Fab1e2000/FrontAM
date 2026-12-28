@@ -42,16 +42,38 @@ enum NowPlayingProgressFeedbackSpec {
 
 @MainActor @Observable
 final class NowPlayingProgressInteraction {
+    static let defaultCommitSeekTimeout: Duration = .milliseconds(1500)
+
     var isPressed = false
     var scrubbingProgress: TimeInterval?
     var committedSeekProgress: TimeInterval?
     var committedSeekDeadline: ContinuousClock.Instant?
+    @ObservationIgnored private(set) var preSeekLiveProgress: TimeInterval?
+    @ObservationIgnored private var committedSeekCaughtUp = false
     @ObservationIgnored private var committedSeekClearTask: Task<Void, Never>?
+
+    static func hasLiveCaughtUp(
+        live: TimeInterval,
+        to committed: TimeInterval,
+        preSeekLive: TimeInterval?
+    ) -> Bool {
+        guard let preSeekLive else {
+            return abs(live - committed) <= 1.0
+        }
+        let jump = abs(committed - preSeekLive)
+        let tolerance = min(1.0, max(0.08, jump * 0.45))
+        return abs(live - committed) <= tolerance
+    }
 
     func displayProgress(live: TimeInterval) -> TimeInterval {
         if let scrubbingProgress { return scrubbingProgress }
         if let committed = committedSeekProgress, let deadline = committedSeekDeadline {
-            if abs(live - committed) <= 1.0 || ContinuousClock.now >= deadline {
+            if ContinuousClock.now >= deadline {
+                return live
+            }
+            if committedSeekCaughtUp
+                || Self.hasLiveCaughtUp(live: live, to: committed, preSeekLive: preSeekLiveProgress) {
+                committedSeekCaughtUp = true
                 return live
             }
             return committed
@@ -61,16 +83,28 @@ final class NowPlayingProgressInteraction {
 
     var isAwaitingCommittedSeek: Bool {
         guard let deadline = committedSeekDeadline, committedSeekProgress != nil else { return false }
-        return ContinuousClock.now < deadline
+        return !committedSeekCaughtUp && ContinuousClock.now < deadline
     }
 
     func isAwaitingCommittedSeek(live: TimeInterval) -> Bool {
         guard let committed = committedSeekProgress, let deadline = committedSeekDeadline else { return false }
-        return abs(live - committed) > 1.0 && ContinuousClock.now < deadline
+        if ContinuousClock.now >= deadline { return false }
+        if committedSeekCaughtUp
+            || Self.hasLiveCaughtUp(live: live, to: committed, preSeekLive: preSeekLiveProgress) {
+            committedSeekCaughtUp = true
+            return false
+        }
+        return true
     }
 
-    func commitSeek(to value: TimeInterval, timeout: Duration = .milliseconds(600)) {
+    func commitSeek(
+        to value: TimeInterval,
+        preSeekLive: TimeInterval? = nil,
+        timeout: Duration = NowPlayingProgressInteraction.defaultCommitSeekTimeout
+    ) {
         committedSeekClearTask?.cancel()
+        preSeekLiveProgress = preSeekLive
+        committedSeekCaughtUp = false
         committedSeekProgress = value
         committedSeekDeadline = ContinuousClock.now.advanced(by: timeout)
         committedSeekClearTask = Task { @MainActor [weak self] in
@@ -83,6 +117,8 @@ final class NowPlayingProgressInteraction {
     func clearCommittedSeek() {
         committedSeekClearTask?.cancel()
         committedSeekClearTask = nil
+        preSeekLiveProgress = nil
+        committedSeekCaughtUp = false
         committedSeekProgress = nil
         committedSeekDeadline = nil
     }
@@ -373,6 +409,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
         private let scrub = NowPlayingProgressScrub()
         private var hasDraggedValue = false
         private var pendingSeekTarget: Double?
+        private var pendingSeekPreLive: Double?
         private var pendingSeekDeadline: ContinuousClock.Instant?
         var isEditing: Bool { scrub.isEditing }
 
@@ -385,6 +422,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
         func resetForTrackChange(slider: NowPlayingScrubbingSlider) {
             hasDraggedValue = false
             pendingSeekTarget = nil
+            pendingSeekPreLive = nil
             pendingSeekDeadline = nil
             scrub.setEditing(false)
             interaction.resetForTrackChange()
@@ -395,8 +433,13 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
             guard let target = pendingSeekTarget, let deadline = pendingSeekDeadline else {
                 return liveProgress
             }
-            if abs(liveProgress - target) <= 1.0 || ContinuousClock.now >= deadline {
+            if NowPlayingProgressInteraction.hasLiveCaughtUp(
+                live: liveProgress,
+                to: target,
+                preSeekLive: pendingSeekPreLive
+            ) || ContinuousClock.now >= deadline {
                 pendingSeekTarget = nil
+                pendingSeekPreLive = nil
                 pendingSeekDeadline = nil
                 return liveProgress
             }
@@ -437,6 +480,7 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
                 scrub.setEditing(true)
                 hasDraggedValue = true
                 pendingSeekTarget = nil
+                pendingSeekPreLive = nil
                 pendingSeekDeadline = nil
                 interaction.clearCommittedSeek()
                 interaction.scrubbingProgress = value
@@ -460,11 +504,13 @@ private struct NowPlayingProgressSlider: UIViewRepresentable {
         }
 
         private func commitSeek(_ value: Double) {
-            let timeout: Duration = .milliseconds(600)
+            let timeout = NowPlayingProgressInteraction.defaultCommitSeekTimeout
+            let preSeekLive = player.presentedProgressTimeline.elapsed()
             let deadline = ContinuousClock.now.advanced(by: timeout)
             pendingSeekTarget = value
+            pendingSeekPreLive = preSeekLive
             pendingSeekDeadline = deadline
-            interaction.commitSeek(to: value, timeout: timeout)
+            interaction.commitSeek(to: value, preSeekLive: preSeekLive, timeout: timeout)
             scrub.propose(value) { player.seekPresentedProgress(to: $0) }
         }
     }

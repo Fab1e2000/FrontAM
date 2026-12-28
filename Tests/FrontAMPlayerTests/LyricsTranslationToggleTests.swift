@@ -833,4 +833,313 @@ struct LyricsTranslationToggleTests {
             #expect(abs(translationBottom - prevBottomBefore) <= 1.5)
         }
     }
+
+    @Test("Hiding pronunciation extrapolates newly exposed top and bottom rows without overlap")
+    func hidingPronunciationExtrapolatesNewlyExposedRowsWithoutOverlap() throws {
+        struct Harness: View {
+            let lyrics: PlayerLyrics
+            let pronunciation: LyricLanguage?
+            let activeID: Int
+            @State private var isHidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: 180,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $isHidden,
+                    onSeek: { _ in },
+                    topOverlayHeight: 80,
+                    showsTranslation: true
+                )
+                .environment(\.lyricOptions, LyricOptions(
+                    language: .japanese,
+                    showsPronunciation: pronunciation != nil,
+                    hasTranslation: true
+                ))
+            }
+        }
+
+        let lyrics = PlayerLyrics(lines: (0..<22).map { index in
+            PlayerLyricLine(
+                id: index,
+                time: Double(index) * 4,
+                text: "忘れた物を取りに帰るように青い空を見上げて",
+                translation: "第 \(index) 行：就像取回遗忘的东西一样仰望蓝天"
+            )
+        })
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 874)) as! UIWindow
+        let host = UIHostingController(rootView: Harness(lyrics: lyrics, pronunciation: .japanese, activeID: 10))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func pump(_ seconds: TimeInterval = 0.06) {
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            host.view.layoutIfNeeded()
+        }
+        func findTable(in root: UIView) -> NativeLyricsScrollView? {
+            if let table = root as? NativeLyricsScrollView { return table }
+            for sub in root.subviews {
+                if let found = findTable(in: sub) { return found }
+            }
+            return nil
+        }
+
+        pump(0.1)
+        let table = try #require(findTable(in: host.view))
+        let anchorBefore = try #require(table.displayedCell(forRow: 10))
+        let anchorScreenYBefore = table.modelTop(of: anchorBefore) + anchorBefore.transform.ty - table.contentOffset.y
+
+        var preHideScreenY: [Int: CGFloat] = [:]
+        for cell in table.visibleRows {
+            if let row = table.indexPath(for: cell)?.row {
+                preHideScreenY[row] = table.modelTop(of: cell) + cell.transform.ty - table.contentOffset.y
+            }
+        }
+
+        // Toggle pronunciation OFF (.japanese -> nil).
+        host.rootView = Harness(lyrics: lyrics, pronunciation: nil, activeID: 10)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+
+        let anchorAfter = try #require(table.displayedCell(forRow: 10))
+        let anchorScreenYAfter = table.modelTop(of: anchorAfter) + anchorAfter.transform.ty - table.contentOffset.y
+        #expect(abs(anchorScreenYAfter - anchorScreenYBefore) <= 1.5)
+
+        let sortedAfterHide: [(row: Int, visualY: CGFloat, height: CGFloat)] = table.visibleRows
+            .compactMap { cell in
+                guard let row = table.indexPath(for: cell)?.row else { return nil }
+                let visualY = table.modelTop(of: cell) + cell.transform.ty - table.contentOffset.y
+                return (row, visualY, cell.bounds.height)
+            }
+            .sorted { $0.row < $1.row }
+
+        for entry in sortedAfterHide {
+            if let oldY = preHideScreenY[entry.row] {
+                #expect(abs(entry.visualY - oldY) <= 2.0)
+            }
+        }
+        for pair in zip(sortedAfterHide, sortedAfterHide.dropFirst()) {
+            #expect(
+                pair.1.visualY >= pair.0.visualY + pair.0.height - 2.0,
+                "Row \(pair.1.row) (\(pair.1.visualY)) must not overlap row \(pair.0.row) (\(pair.0.visualY) + \(pair.0.height))"
+            )
+        }
+
+        if let motion = table.translationOpacityMotion {
+            table.stepTranslationOpacityMotion(now: motion.startTime + 1.25)
+            #expect(table.translationOpacityMotion == nil, "Overdamped reading spring should settle cleanly without lingering")
+        }
+        for cell in table.visibleRows {
+            #expect(cell.transform == .identity)
+        }
+    }
+
+    @Test("Advancing active line mid-pronunciation-spring preserves row screen-Y continuity")
+    func lineAdvanceMidPronunciationSpringPreservesScreenContinuity() throws {
+        struct Harness: View {
+            let lyrics: PlayerLyrics
+            let pronunciation: LyricLanguage?
+            let activeID: Int
+            @State private var isHidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: 160,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $isHidden,
+                    onSeek: { _ in },
+                    topOverlayHeight: 80,
+                    showsTranslation: true
+                )
+                .environment(\.lyricOptions, LyricOptions(
+                    language: .japanese,
+                    showsPronunciation: pronunciation != nil,
+                    hasTranslation: true
+                ))
+            }
+        }
+
+        let lyrics = PlayerLyrics(lines: (0..<14).map {
+            PlayerLyricLine(id: $0, time: Double($0) * 4, text: "忘れた物を取りに帰るように", translation: "就像取回遗忘的东西一样")
+        })
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 874)) as! UIWindow
+        let host = UIHostingController(rootView: Harness(lyrics: lyrics, pronunciation: nil, activeID: 5))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func pump(_ seconds: TimeInterval = 0.06) {
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            host.view.layoutIfNeeded()
+        }
+        func findTable(in root: UIView) -> NativeLyricsScrollView? {
+            if let table = root as? NativeLyricsScrollView { return table }
+            for sub in root.subviews {
+                if let found = findTable(in: sub) { return found }
+            }
+            return nil
+        }
+
+        pump(0.1)
+        let table = try #require(findTable(in: host.view))
+
+        // Start pronunciation show spring at activeID = 5.
+        host.rootView = Harness(lyrics: lyrics, pronunciation: .japanese, activeID: 5)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        let motion = try #require(table.translationOpacityMotion)
+        table.stepTranslationOpacityMotion(now: motion.startTime + 0.08)
+
+        let row4Mid = try #require(table.displayedCell(forRow: 4))
+        let row6Mid = try #require(table.displayedCell(forRow: 6))
+        #expect(abs(row4Mid.transform.ty) > 5)
+        #expect(abs(row6Mid.transform.ty) > 5)
+
+        var midSpringScreenY: [Int: CGFloat] = [:]
+        for row in [4, 5, 6] {
+            let cell = try #require(table.displayedCell(forRow: row))
+            midSpringScreenY[row] = table.modelTop(of: cell) + cell.transform.ty - table.contentOffset.y
+        }
+
+        // Automatically advance activeID 5 -> 6 mid-pronunciation-spring.
+        host.rootView = Harness(lyrics: lyrics, pronunciation: .japanese, activeID: 6)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+
+        #expect(table.translationOpacityMotion == nil)
+        for (row, expectedScreenY) in midSpringScreenY {
+            let cell = try #require(table.displayedCell(forRow: row))
+            let startTy = table.pendingStartTransforms[ObjectIdentifier(cell)]?.ty ?? cell.transform.ty
+            let handoffScreenY = table.modelTop(of: cell) + startTy - table.contentOffset.y
+            #expect(
+                abs(handoffScreenY - expectedScreenY) <= 1.5,
+                "Row \(row) must start line-change handoff at \(expectedScreenY) instead of snapping to \(handoffScreenY)"
+            )
+        }
+
+        pump(0.55)
+        let settledRow6 = try #require(table.displayedCell(forRow: 6))
+        let expectedFocusY = table.focusTop(forActiveID: 6, rowHeight: table.textHeight(of: settledRow6))
+            + NativeLyricsScrollView.viewportOverscan
+        let actualRow6Y = table.modelTop(of: settledRow6) + settledRow6.transform.ty - table.contentOffset.y
+        #expect(settledRow6.appearance.focused == true)
+        #expect(settledRow6.transform == .identity)
+        #expect(abs(actualRow6Y - expectedFocusY) <= 1.5)
+    }
+
+    @Test("Seeking an upper already-sung row synchronously commits target progress before onSeek")
+    func seekingUpperSungRowCommitsTargetProgressBeforeOnSeek() throws {
+        let progressInteraction = NowPlayingProgressInteraction()
+        let anchor = PlayerTimelineAnchor(
+            baseElapsed: 18.6,
+            hostTimestamp: ProcessInfo.processInfo.systemUptime,
+            rate: 1,
+            duration: 90
+        )
+        let lines = (0..<10).map { index -> PlayerLyricLine in
+            let start = Double(index) * 3.0
+            let text = "Timed lyric line \(index)"
+            return PlayerLyricLine(
+                id: index,
+                time: start,
+                text: text,
+                words: [PlayerLyricWord(text: text, start: start, end: start + 2.0)]
+            )
+        }
+        let lyrics = PlayerLyrics(lines: lines)
+
+        var soughtTargets: [Double] = []
+        var committedAtOnSeek: TimeInterval?
+        var displayedAtOnSeek: TimeInterval?
+        var awaitingAtOnSeek = false
+
+        struct Harness: View {
+            let lyrics: PlayerLyrics
+            let activeID: Int
+            let anchor: PlayerTimelineAnchor
+            let progressInteraction: NowPlayingProgressInteraction
+            let onSeek: (Double) -> Void
+            @State private var isHidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: 200,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $isHidden,
+                    onSeek: onSeek,
+                    topOverlayHeight: 80,
+                    timelineAnchor: anchor,
+                    progressInteraction: progressInteraction
+                )
+            }
+        }
+
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        let host = UIHostingController(
+            rootView: Harness(
+                lyrics: lyrics,
+                activeID: 6,
+                anchor: anchor,
+                progressInteraction: progressInteraction,
+                onSeek: { target in
+                    soughtTargets.append(target)
+                    committedAtOnSeek = progressInteraction.committedSeekProgress
+                    displayedAtOnSeek = progressInteraction.displayProgress(live: 18.6)
+                    awaitingAtOnSeek = progressInteraction.isAwaitingCommittedSeek(live: 18.6)
+                }
+            )
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.06))
+        host.view.layoutIfNeeded()
+
+        func findTable(in root: UIView) -> NativeLyricsScrollView? {
+            if let table = root as? NativeLyricsScrollView { return table }
+            for sub in root.subviews {
+                if let found = findTable(in: sub) { return found }
+            }
+            return nil
+        }
+
+        let table = try #require(findTable(in: host.view))
+        table.performSeek(row: 2)
+
+        #expect(soughtTargets == [6.0])
+        #expect(committedAtOnSeek == 6.0)
+        #expect(displayedAtOnSeek == 6.0)
+        #expect(awaitingAtOnSeek == true)
+
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let row2 = try #require(table.displayedCell(forRow: 2))
+        #expect(row2.appearance.focused == true)
+        #expect(row2.appearance.progressInteraction === progressInteraction)
+        #expect(row2.appearance.timelineAnchor == anchor)
+
+        // Sub-1.0s micro-seek must also stay pinned to committed target instead of flashing stale preSeekLive.
+        progressInteraction.commitSeek(to: 18.0, preSeekLive: 18.6)
+        #expect(progressInteraction.isAwaitingCommittedSeek(live: 18.6) == true)
+        #expect(progressInteraction.displayProgress(live: 18.6) == 18.0)
+        #expect(progressInteraction.isAwaitingCommittedSeek(live: 18.05) == false)
+        #expect(progressInteraction.displayProgress(live: 18.05) == 18.05)
+        // Once latched as caught up, advancing back past 18.6 must follow live rather than snapping back to 18.0.
+        #expect(progressInteraction.displayProgress(live: 18.65) == 18.65)
+    }
 }

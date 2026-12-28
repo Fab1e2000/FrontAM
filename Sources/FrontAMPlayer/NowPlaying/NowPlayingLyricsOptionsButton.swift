@@ -80,7 +80,14 @@ enum LyricsOptionsMenuFactory {
         return UIMenu(options: .displayInline, children: [pronunciation, translation])
     }
 
-    static func slashedSymbolImage(systemName: String, displayScale: CGFloat = 3) -> UIImage? {
+    @MainActor private static var slashedSymbolCache: [String: UIImage] = [:]
+
+    @MainActor static func slashedSymbolImage(systemName: String, displayScale: CGFloat = 3) -> UIImage? {
+        let scale = max(displayScale, 1)
+        let cacheKey = "\(systemName)@\(scale)"
+        if let cached = slashedSymbolCache[cacheKey] {
+            return cached
+        }
         let config = UIImage.SymbolConfiguration(pointSize: 17, weight: .regular)
         guard let base = UIImage(systemName: systemName, withConfiguration: config)?
             .withRenderingMode(.alwaysTemplate) else {
@@ -89,7 +96,7 @@ enum LyricsOptionsMenuFactory {
         let padding: CGFloat = 2
         let size = CGSize(width: base.size.width + padding * 2, height: base.size.height + padding * 2)
         let format = UIGraphicsImageRendererFormat()
-        format.scale = max(displayScale, 1)
+        format.scale = scale
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let image = renderer.image { context in
@@ -118,7 +125,9 @@ enum LyricsOptionsMenuFactory {
             cg.strokePath()
             cg.restoreGState()
         }
-        return image.withRenderingMode(.alwaysTemplate)
+        let result = image.withRenderingMode(.alwaysTemplate)
+        slashedSymbolCache[cacheKey] = result
+        return result
     }
 
     /// Renders a luminous translucent white circle with the symbol knocked out (`destinationOut`),

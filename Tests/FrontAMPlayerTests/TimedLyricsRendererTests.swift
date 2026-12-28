@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 import XCTest
 @testable import FrontAMPlayer
 
@@ -229,5 +230,285 @@ final class TimedLyricsRendererTests: XCTestCase {
         let litEnd = try exitPeak(at: 3.0, exit: 1.0)
         XCTAssertGreaterThan(litStart, litMid)
         XCTAssertGreaterThan(litMid, litEnd)
+    }
+
+    func testHiddenTokenIgnoresExitTransitionChanges() {
+        let words = [PlayerLyricWord(text: "matte", start: 1.0, end: 2.2)]
+        let activeHidden = TimedLyricsRenderer(
+            words: words, time: 1.5, fontSize: 20,
+            reducesMotion: false, increasedContrast: false,
+            inactiveOpacity: nil, exitProgress: 0, isExiting: false, allowsEmphasis: false
+        ).forToken(hidden: true)
+        let exitingEarlyHidden = TimedLyricsRenderer(
+            words: words, time: 2.3, fontSize: 20,
+            reducesMotion: false, increasedContrast: false,
+            inactiveOpacity: 0.34, exitProgress: 0.15, isExiting: true, allowsEmphasis: false
+        ).forToken(hidden: true)
+        let exitingLateHidden = TimedLyricsRenderer(
+            words: words, time: 2.5, fontSize: 20,
+            reducesMotion: false, increasedContrast: false,
+            inactiveOpacity: 0.34, exitProgress: 0.85, isExiting: true, allowsEmphasis: false
+        ).forToken(hidden: true)
+
+        XCTAssertEqual(activeHidden, exitingEarlyHidden)
+        XCTAssertEqual(exitingEarlyHidden, exitingLateHidden)
+        XCTAssertEqual(exitingLateHidden.exitProgress, 0)
+        XCTAssertFalse(exitingLateHidden.isExiting)
+    }
+
+    @MainActor func testDisablingEmphasisSuppressesSustainedGlow() throws {
+        let words = [PlayerLyricWord(text: "田", start: 1.0, end: 3.0)]
+        func renderPixels(allowsEmphasis: Bool) throws -> [UInt8] {
+            let view = Text(verbatim: "田").font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.white)
+                .textRenderer(TimedLyricsRenderer(
+                    words: words, time: 2.0, fontSize: 34,
+                    reducesMotion: false, increasedContrast: false,
+                    allowsEmphasis: allowsEmphasis
+                ))
+                .frame(width: 80, height: 48, alignment: .leading).background(.black)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 3
+            let image = try XCTUnwrap(renderer.cgImage)
+            var buffer = [UInt8](repeating: 0, count: 240 * 144)
+            try buffer.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 240, height: 144,
+                    bitsPerComponent: 8, bytesPerRow: 240, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: 240, height: 144))
+            }
+            return buffer
+        }
+
+        let withEmphasis = try renderPixels(allowsEmphasis: true)
+        let withoutEmphasis = try renderPixels(allowsEmphasis: false)
+        // At identical timing (start=1, end=3, t=2), lift and sweep match exactly;
+        // disabling emphasis must eliminate the blurred outer glow halo around the glyph.
+        let glowSampleCount: ([UInt8]) -> Int = { img in img.filter { $0 >= 6 && $0 <= 120 }.count }
+        let outerHaloCount = zip(withEmphasis, withoutEmphasis).filter { withGlow, plain in
+            plain == 0 && withGlow >= 6
+        }.count
+        let reverseOuterHaloCount = zip(withEmphasis, withoutEmphasis).filter { withGlow, plain in
+            withGlow == 0 && plain >= 6
+        }.count
+
+        XCTAssertGreaterThan(glowSampleCount(withEmphasis), glowSampleCount(withoutEmphasis) + 40)
+        XCTAssertGreaterThan(outerHaloCount, 40)
+        XCTAssertEqual(reverseOuterHaloCount, 0)
+    }
+
+    @MainActor func testPostSweepDirectDrawPreservesLitBrightnessAndLift() throws {
+        let line = PlayerLyricLine(id: 0, time: 1, text: "田")
+            .addingWordTimings([("田", 1.0, 1.4)])
+        func topRow(_ img: [UInt8]) throws -> Int {
+            try XCTUnwrap((0..<144).first { y in img[(y * 240)..<((y + 1) * 240)].contains { $0 > 60 } })
+        }
+
+        let before = try pixels(for: line, at: 0.9)
+        let justFinishedSweep = try pixels(for: line, at: 1.41)
+        let midTailLift = try pixels(for: line, at: 1.85)
+        let settled = try pixels(for: line, at: 2.80)
+
+        XCTAssertGreaterThan(justFinishedSweep.max() ?? 0, 245)
+        XCTAssertGreaterThan(midTailLift.max() ?? 0, 245)
+        let topBefore = try topRow(before)
+        let topMidTail = try topRow(midTailLift)
+        let topSettled = try topRow(settled)
+        XCTAssertLessThan(topMidTail, topBefore)
+        XCTAssertLessThanOrEqual(topSettled, topMidTail)
+        XCTAssertEqual(topBefore - topSettled, 6, accuracy: 1)
+    }
+
+    @MainActor func testTimedPronouncedCellReuseAndSizingAcrossShrinkingTokenCounts() throws {
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        let table = NativeLyricsScrollView(frame: window.bounds, style: .plain)
+        window.addSubview(table)
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        let longLine = PlayerLyricLine(id: 1, time: 0, text: "忘れた物を取りに帰るように青い空を見上げて")
+            .addingWordTimings([
+                ("忘れた", 0.0, 0.5), ("物を", 0.5, 0.9), ("取りに", 0.9, 1.3),
+                ("帰るように", 1.3, 1.9), ("青い", 1.9, 2.3), ("空を", 2.3, 2.7), ("見上げて", 2.7, 3.3)
+            ])
+        let shortLine = PlayerLyricLine(id: 2, time: 4, text: "空")
+            .addingWordTimings([("空", 4.0, 4.6)])
+        let mediumLine = PlayerLyricLine(id: 3, time: 6, text: "青い空の下")
+            .addingWordTimings([("青い", 6.0, 6.4), ("空の", 6.4, 6.8), ("下", 6.8, 7.2)])
+        let englishLine = PlayerLyricLine(id: 4, time: 8, text: "Hello world")
+            .addingWordTimings([("Hello ", 8.0, 8.4), ("world", 8.4, 8.9)])
+        let collidingIDLine = PlayerLyricLine(id: 2, time: 4, text: "海")
+            .addingWordTimings([("海", 4.0, 4.8)])
+
+        let longTokens = LyricPronunciation.tokens(for: longLine, language: .japanese)
+        let shortTokens = LyricPronunciation.tokens(for: shortLine, language: .japanese)
+        let mediumTokens = LyricPronunciation.tokens(for: mediumLine, language: .japanese)
+        let collidingTokens = LyricPronunciation.tokens(for: collidingIDLine, language: .japanese)
+        XCTAssertGreaterThan(longTokens.count, shortTokens.count + 4)
+
+        let cell = NativeLyricCell(style: .default, reuseIdentifier: NativeLyricCell.reuseIdentifier)
+        cell.frame = CGRect(x: 0, y: 0, width: 402, height: 120)
+        table.addSubview(cell)
+
+        let now = ProcessInfo.processInfo.systemUptime
+        let anchor = PlayerTimelineAnchor(baseElapsed: 1.4, hostTimestamp: now, rate: 1, duration: 120)
+
+        func measureHeight() -> CGFloat {
+            let fitted = cell.systemLayoutSizeFitting(
+                CGSize(width: 402, height: UIView.layoutFittingCompressedSize.height),
+                withHorizontalFittingPriority: .required,
+                verticalFittingPriority: .fittingSizeLevel
+            )
+            cell.layoutIfNeeded()
+            return fitted.height
+        }
+
+        for showsReadings in [false, true] {
+            cell.configure(
+                line: longLine, fontSize: 32, translationFontSize: 20,
+                showsTranslation: false, foreground: .white, spacing: 12,
+                focused: true, browsing: false, reducesMotion: false, increasedContrast: false,
+                timelineAnchor: anchor, tokens: longTokens, showsReadings: showsReadings
+            )
+            XCTAssertGreaterThan(measureHeight(), 20)
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+
+            // Mutate SyncKey on the same token count without flushing deferred .onChange,
+            // leaving mounted TimedTokenView slots with syncedKey != expectedKey right before reuse.
+            cell.appearance.focused = false
+            cell.appearance.browsing = true
+            cell.appearance.exitTransition = TimedLineExitTransition(
+                startedAt: ProcessInfo.processInfo.systemUptime,
+                duration: 0.25,
+                fromTime: 1.4,
+                toTime: 3.3
+            )
+            XCTAssertGreaterThan(measureHeight(), 20)
+
+            // Immediate UITableView reuse + _heightForCell sizing into a 1-token row.
+            cell.prepareForReuse()
+            XCTAssertFalse(cell.appearance.isPageActive)
+            cell.configure(
+                line: shortLine, fontSize: 32, translationFontSize: 20,
+                showsTranslation: false, foreground: .white, spacing: 12,
+                focused: false, browsing: true, reducesMotion: false, increasedContrast: false,
+                timelineAnchor: anchor, tokens: shortTokens, showsReadings: showsReadings
+            )
+            XCTAssertGreaterThan(measureHeight(), 20)
+
+            // Reuse into 0-token English timed row, then grow back to medium & long rows,
+            // and verify colliding line IDs with different text/tokens also size cleanly.
+            for (line, tokens, preserves) in [
+                (englishLine, [LyricPronunciation](), false),
+                (mediumLine, mediumTokens, false),
+                (longLine, longTokens, true),
+                (shortLine, shortTokens, false),
+                (collidingIDLine, collidingTokens, false)
+            ] {
+                if !preserves { cell.prepareForReuse() }
+                cell.configure(
+                    line: line, fontSize: 32, translationFontSize: 20,
+                    showsTranslation: false, foreground: .white, spacing: 12,
+                    focused: true, browsing: false, reducesMotion: false, increasedContrast: false,
+                    timelineAnchor: anchor, preservesMotion: preserves,
+                    tokens: tokens, showsReadings: !showsReadings
+                )
+                XCTAssertGreaterThan(measureHeight(), 20)
+            }
+        }
+    }
+
+    @MainActor func testScrollingVariedLengthTimedPronouncedTableRecyclesCellsSafely() throws {
+        let lines: [PlayerLyricLine] = (0..<32).map { index in
+            let t = Double(index) * 4.0
+            switch index % 3 {
+            case 0:
+                return PlayerLyricLine(id: index, time: t, text: "忘れた物を取りに帰るように青い空を見上げて")
+                    .addingWordTimings([
+                        ("忘れた", t, t + 0.5), ("物を", t + 0.5, t + 0.9),
+                        ("取りに", t + 0.9, t + 1.3), ("帰るように", t + 1.3, t + 1.9),
+                        ("青い", t + 1.9, t + 2.3), ("空を", t + 2.3, t + 2.7), ("見上げて", t + 2.7, t + 3.4)
+                    ])
+            case 1:
+                return PlayerLyricLine(id: index, time: t, text: "空")
+                    .addingWordTimings([("空", t, t + 0.6)])
+            default:
+                return PlayerLyricLine(id: index, time: t, text: "Hello world")
+                    .addingWordTimings([("Hello ", t, t + 0.5), ("world", t + 0.5, t + 1.1)])
+            }
+        }
+        let lyrics = PlayerLyrics(lines: lines)
+        let anchor = PlayerTimelineAnchor(
+            baseElapsed: 2.0,
+            hostTimestamp: ProcessInfo.processInfo.systemUptime,
+            rate: 1,
+            duration: 200
+        )
+
+        struct Harness: View {
+            let lyrics: PlayerLyrics
+            let activeID: Int
+            let showsPronunciation: Bool
+            let anchor: PlayerTimelineAnchor
+            @State private var hidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: 180,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $hidden,
+                    onSeek: { _ in },
+                    topOverlayHeight: 80,
+                    isPlaying: true,
+                    timelineAnchor: anchor
+                )
+                .environment(\.lyricOptions, LyricOptions(
+                    language: .japanese,
+                    showsPronunciation: showsPronunciation,
+                    hasTranslation: false
+                ))
+            }
+        }
+
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        let host = UIHostingController(
+            rootView: Harness(lyrics: lyrics, activeID: 0, showsPronunciation: false, anchor: anchor)
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func findTable(in root: UIView) -> NativeLyricsScrollView? {
+            if let table = root as? NativeLyricsScrollView { return table }
+            for sub in root.subviews {
+                if let found = findTable(in: sub) { return found }
+            }
+            return nil
+        }
+
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let table = try XCTUnwrap(findTable(in: host.view))
+
+        for (active, pron) in [(1, false), (2, true), (3, true), (4, false)] {
+            host.rootView = Harness(lyrics: lyrics, activeID: active, showsPronunciation: pron, anchor: anchor)
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+        }
+
+        table.scrollViewWillBeginDragging(table)
+        let maxY = max(table.contentSize.height - table.bounds.height, 400)
+        for fraction in stride(from: 0.0, through: 1.0, by: 0.12) {
+            table.contentOffset.y = maxY * CGFloat(fraction)
+            table.layoutIfNeeded()
+        }
+        for fraction in stride(from: 1.0, through: 0.0, by: -0.15) {
+            table.contentOffset.y = maxY * CGFloat(fraction)
+            table.layoutIfNeeded()
+        }
+        XCTAssertFalse(table.visibleRows.isEmpty)
     }
 }

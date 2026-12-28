@@ -84,7 +84,7 @@ extension NativeLyricsScrollView {
     func handleDisplayLinkTick(_ link: CADisplayLink) {
         let now = CACurrentMediaTime()
         if (!pendingStartTransforms.isEmpty || fadePendingStartHeight != nil),
-           now - pendingTransformsTimestamp > 0.002 {
+           now - pendingTransformsTimestamp > 0.080 {
             pendingStartTransforms.removeAll()
             fadePendingStartHeight = nil
             cancelPendingTransformCommitObserver()
@@ -116,6 +116,9 @@ extension NativeLyricsScrollView {
         if presentation && cell.isMoving {
             if let pending = pendingStartTransforms[ObjectIdentifier(cell)] {
                 return cell.center.y - cell.bounds.height / 2 + pending.ty
+            }
+            if let delayedTy = unstartedDelayedRowTranslationY(for: cell) {
+                return cell.center.y - cell.bounds.height / 2 + delayedTy
             }
             if let layerMinY = cell.layer.presentation()?.frame.minY {
                 return layerMinY
@@ -157,7 +160,12 @@ extension NativeLyricsScrollView {
             let extraOverflow = cell.fadingTranslationOverflowHeight
             let intersectsFade = viewportTop + height + extraOverflow >= fade.topStart - bleed
                 && viewportTop <= fade.bottomEnd + bleed
-            if cell.isContentHidden == intersectsFade { cell.setContentHidden(!intersectsFade) }
+            if cell.isContentHidden == intersectsFade {
+                cell.setContentHidden(!intersectsFade)
+                if intersectsFade {
+                    syncReadingMotion(for: cell)
+                }
+            }
             if intersectsFade {
                 if !cell.appearance.rawFocused, !isInterludeRow(row) {
                     let radius = if let blurAnchor = layoutAnchorIndex(for: focusedIndex) {
@@ -176,6 +184,7 @@ extension NativeLyricsScrollView {
                     .init(height: height, top: viewportTop), for: id
                 )
                 let pendingTy = pendingStartTransforms[ObjectIdentifier(cell)]?.ty
+                    ?? (presentation && cell.isMoving ? unstartedDelayedRowTranslationY(for: cell) : nil)
                 cell.applyEdgeFade(
                     tableFade, viewportTop: viewportTop + Self.viewportOverscan,
                     in: self, presentation: presentation, pendingOffsetY: pendingTy
@@ -189,6 +198,8 @@ extension NativeLyricsScrollView {
     func correctSettledFocusIfNeeded() {
         guard let input, input.isActive, !browsing, !input.isScrubbing, scrollMotion == nil,
               animators.isEmpty,
+              !isRunningTranslationSpring,
+              translationOpacityMotion == nil,
               !holdsTranslationAnchor,
               let index = layoutAnchorIndex(for: focusedIndex) else { return }
         let id = renderedLines[index].id
@@ -222,7 +233,7 @@ extension NativeLyricsScrollView {
     }
 
     func settleFocusAfterAnimationIfNeeded() {
-        guard animators.isEmpty else { return }
+        guard animators.isEmpty, !isRunningTranslationSpring, translationOpacityMotion == nil else { return }
         setNeedsLayout()
         layoutIfNeeded()
         correctSettledFocusIfNeeded()
@@ -235,7 +246,12 @@ extension NativeLyricsScrollView {
         endUserInteractionIfNeeded()
         needsFocus = false
         input.isInterfaceHidden = false
-        input.onSeek(renderedLines[index].time)
+        let targetTime = renderedLines[index].time
+        input.progressInteraction?.commitSeek(
+            to: targetTime,
+            preSeekLive: input.timelineAnchor.elapsed()
+        )
+        input.onSeek(targetTime)
         let animates = wasActive && !input.reducesMotion && lastVisualSize != .zero
         if bounds.width > 0, bounds.height > 0 {
             let tappedID = renderedLines[index].id

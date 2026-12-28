@@ -216,21 +216,65 @@ struct TimedLineExitTransition: Equatable {
     @ObservationIgnored private(set) var rawTimelineAnchor: PlayerTimelineAnchor = .zero
     @ObservationIgnored private(set) var rawInterludeInterval: LyricsInterludeInterval?
 
-    var focused = false { didSet { rawFocused = focused } }
+    var focused = false {
+        didSet {
+            rawFocused = focused
+            notifyLayerStructureIfNeeded()
+        }
+    }
     var exitTransition: TimedLineExitTransition?
-    var distanceBlurRadius: Double = 0 { didSet { rawDistanceBlurRadius = distanceBlurRadius } }
-    var browsing = false { didSet { rawBrowsing = browsing } }
-    var reducesMotion = false { didSet { rawReducesMotion = reducesMotion } }
-    var increasedContrast = false { didSet { rawIncreasedContrast = increasedContrast } }
+    var distanceBlurRadius: Double = 0 {
+        didSet {
+            rawDistanceBlurRadius = distanceBlurRadius
+            notifyLayerStructureIfNeeded()
+        }
+    }
+    var browsing = false {
+        didSet {
+            rawBrowsing = browsing
+            notifyLayerStructureIfNeeded()
+        }
+    }
+    var reducesMotion = false {
+        didSet {
+            rawReducesMotion = reducesMotion
+            notifyLayerStructureIfNeeded()
+        }
+    }
+    var increasedContrast = false {
+        didSet {
+            rawIncreasedContrast = increasedContrast
+            notifyLayerStructureIfNeeded()
+        }
+    }
     @ObservationIgnored private(set) var rawReadingProgress: CGFloat = 0
-    var readingProgress: CGFloat = 0 { didSet { rawReadingProgress = readingProgress } }
+    var readingsVisuallyHidden = true
+    var readingProgress: CGFloat = 0 {
+        didSet {
+            rawReadingProgress = readingProgress
+            let hidden = ReadingRows.opacity(at: readingProgress) == 0
+            if readingsVisuallyHidden != hidden {
+                readingsVisuallyHidden = hidden
+            }
+        }
+    }
     @ObservationIgnored private(set) var rawReadingOffset: CGFloat = 0
     var readingOffset: CGFloat = 0 { didSet { rawReadingOffset = readingOffset } }
     var readings: [LyricPronunciation] = []
     @ObservationIgnored private(set) var rawShowsReadings = false
     var showsReadings = false { didSet { rawShowsReadings = showsReadings } }
-    var showsTranslation = false { didSet { rawShowsTranslation = showsTranslation } }
-    var isFadingOutTranslation = false { didSet { rawIsFadingOutTranslation = isFadingOutTranslation } }
+    var showsTranslation = false {
+        didSet {
+            rawShowsTranslation = showsTranslation
+            notifyLayerStructureIfNeeded()
+        }
+    }
+    var isFadingOutTranslation = false {
+        didSet {
+            rawIsFadingOutTranslation = isFadingOutTranslation
+            notifyLayerStructureIfNeeded()
+        }
+    }
     var translationOpacityMultiplier: Double = 1 { didSet { rawTranslationOpacityMultiplier = translationOpacityMultiplier } }
     var isPageActive = true { didSet { rawIsPageActive = isPageActive } }
     var timelineAnchor: PlayerTimelineAnchor = .zero { didSet { rawTimelineAnchor = timelineAnchor } }
@@ -239,6 +283,33 @@ struct TimedLineExitTransition: Equatable {
     @ObservationIgnored var progressInteraction: NowPlayingProgressInteraction?
     @ObservationIgnored var onTap: (() -> Void)?
     @ObservationIgnored var onPressStateChange: ((Bool) -> Void)?
+    @ObservationIgnored var onLayerStructureChange: (() -> Void)?
+
+    @ObservationIgnored private var lastLayerStructureSignature = LayerStructureSignature()
+
+    private struct LayerStructureSignature: Equatable {
+        var hasBlur = false
+        var showsTranslation = false
+        var isFadingOutTranslation = false
+    }
+
+    func handlePressStateChange(_ isPressed: Bool) {
+        onPressStateChange?(isPressed)
+        onLayerStructureChange?()
+    }
+
+    private func notifyLayerStructureIfNeeded() {
+        let effectiveBlur = (!rawFocused && !rawBrowsing && !rawReducesMotion && !rawIncreasedContrast && rawInterludeInterval == nil)
+            ? rawDistanceBlurRadius : 0
+        let next = LayerStructureSignature(
+            hasBlur: effectiveBlur > 0.001,
+            showsTranslation: rawShowsTranslation,
+            isFadingOutTranslation: rawIsFadingOutTranslation
+        )
+        guard next != lastLayerStructureSignature else { return }
+        lastLayerStructureSignature = next
+        onLayerStructureChange?()
+    }
 }
 
 private struct LyricsInterludeDots: View {
@@ -316,24 +387,39 @@ private struct LyricsInterludeDots: View {
 @MainActor @Observable
 private final class TimedTokenSlot {
     var renderer: TimedLyricsRenderer
+    @ObservationIgnored var syncedKey: TimedTokenClock.SyncKey?
 
-    init(_ renderer: TimedLyricsRenderer) {
+    init(_ renderer: TimedLyricsRenderer, syncedKey: TimedTokenClock.SyncKey?) {
         self.renderer = renderer
+        self.syncedKey = syncedKey
     }
 }
 
 private struct TimedTokenView: View {
     let text: Text
+    let words: [PlayerLyricWord]
+    let fontSize: CGFloat
+    let isReading: Bool
     let slot: TimedTokenSlot
+    let expectedKey: TimedTokenClock.SyncKey
+    let resolveCurrent: () -> TimedLyricsRenderer
 
     var body: some View {
-        text.textRenderer(slot.renderer)
+        let tracked = slot.renderer
+        let matchesSlot = slot.syncedKey == expectedKey
+            && tracked.words == words
+            && tracked.fontSize == fontSize
+            && tracked.allowsEmphasis == !isReading
+        let active = matchesSlot ? tracked : resolveCurrent()
+        text.textRenderer(active)
     }
 }
 
 @MainActor
 private final class TimedTokenClock {
     struct SyncKey: Equatable {
+        let lineID: Int
+        let lineText: String
         let focused: Bool
         let isPageActive: Bool
         let anchor: PlayerTimelineAnchor
@@ -363,8 +449,11 @@ private final class TimedTokenClock {
         }
     }
 
+    private static let autoPauseTail: TimeInterval = 1.35
+
     private var slots: [TimedTokenSlot] = []
     private var targets: [Target] = []
+    private var lineMaxEnd: TimeInterval?
     private var config: SyncKey?
     private weak var interaction: NowPlayingProgressInteraction?
     nonisolated(unsafe) private var displayLink: CADisplayLink?
@@ -377,41 +466,107 @@ private final class TimedTokenClock {
         self.config = config
         self.interaction = interaction
         let readingSize = config.fontSize * 0.62
-        if targets.count != tokens.count * 2 || slots.count != tokens.count * 2 {
-            var nextTargets: [Target] = []
-            var nextSlots: [TimedTokenSlot] = []
-            nextTargets.reserveCapacity(tokens.count * 2)
-            nextSlots.reserveCapacity(tokens.count * 2)
-            let frame = currentFrame(for: config, interaction: interaction)
-            for token in tokens {
-                let originalTarget = Target(words: token.words, fontSize: config.fontSize, isReading: false)
-                nextTargets.append(originalTarget)
-                nextSlots.append(TimedTokenSlot(renderer(for: originalTarget, config: config, frame: frame)))
-
-                let readingTarget = Target(words: token.readingWords, fontSize: readingSize, isReading: true)
-                nextTargets.append(readingTarget)
-                nextSlots.append(TimedTokenSlot(renderer(for: readingTarget, config: config, frame: frame)))
+        let requiredCount = tokens.count * 2
+        var maxEnd: TimeInterval?
+        targets.removeAll(keepingCapacity: true)
+        if targets.capacity < requiredCount {
+            targets.reserveCapacity(requiredCount)
+        }
+        for token in tokens {
+            for word in token.words {
+                maxEnd = max(maxEnd ?? word.end, word.end)
             }
-            targets = nextTargets
-            slots = nextSlots
-        } else {
-            for (index, token) in tokens.enumerated() {
-                targets[2 * index] = Target(words: token.words, fontSize: config.fontSize, isReading: false)
-                targets[2 * index + 1] = Target(words: token.readingWords, fontSize: readingSize, isReading: true)
+            for word in token.readingWords {
+                maxEnd = max(maxEnd ?? word.end, word.end)
+            }
+            targets.append(Target(words: token.words, fontSize: config.fontSize, isReading: false))
+            targets.append(Target(words: token.readingWords, fontSize: readingSize, isReading: true))
+        }
+        lineMaxEnd = maxEnd
+
+        if slots.count < requiredCount {
+            slots.reserveCapacity(requiredCount)
+            let frame = currentFrame(for: config, interaction: interaction)
+            for index in slots.count..<requiredCount {
+                let target = targets[index]
+                slots.append(TimedTokenSlot(
+                    Self.buildRenderer(
+                        words: target.words,
+                        fontSize: target.fontSize,
+                        isReading: target.isReading,
+                        config: config,
+                        frame: frame
+                    ),
+                    syncedKey: config
+                ))
             }
         }
     }
 
-    func slot(at index: Int) -> TimedTokenSlot {
-        slots[index]
+    func slot(
+        at index: Int,
+        makeInitial: () -> TimedLyricsRenderer,
+        syncedKey: SyncKey
+    ) -> TimedTokenSlot {
+        guard index >= 0 else {
+            return TimedTokenSlot(makeInitial(), syncedKey: syncedKey)
+        }
+        if index >= slots.count {
+            slots.reserveCapacity(index + 1)
+            while slots.count < index {
+                let placeholder = TimedLyricsRenderer(
+                    words: [],
+                    time: 0,
+                    fontSize: syncedKey.fontSize,
+                    reducesMotion: syncedKey.reducesMotion,
+                    increasedContrast: syncedKey.increasedContrast
+                )
+                slots.append(TimedTokenSlot(placeholder, syncedKey: nil))
+            }
+            slots.append(TimedTokenSlot(makeInitial(), syncedKey: syncedKey))
+        }
+        return slots[index]
+    }
+
+    func makeRenderer(
+        words: [PlayerLyricWord],
+        fontSize: CGFloat,
+        isReading: Bool,
+        config: SyncKey
+    ) -> TimedLyricsRenderer {
+        let frame = currentFrame(for: config, interaction: interaction)
+        return Self.buildRenderer(
+            words: words,
+            fontSize: fontSize,
+            isReading: isReading,
+            config: config,
+            frame: frame
+        )
+    }
+
+    private func hasSettledPastLineEnd(
+        frame: (time: TimeInterval, exitProgress: Double, isExiting: Bool),
+        config: SyncKey
+    ) -> Bool {
+        guard !frame.isExiting, let lineMaxEnd else { return false }
+        guard interaction?.isAwaitingCommittedSeek(live: config.anchor.elapsed()) != true else { return false }
+        return frame.time > lineMaxEnd + Self.autoPauseTail
     }
 
     func setRunning(_ running: Bool) {
         if running {
+            if let config {
+                let frame = currentFrame(for: config, interaction: interaction)
+                if hasSettledPastLineEnd(frame: frame, config: config) {
+                    stop()
+                    return
+                }
+            }
             guard displayLink == nil else { return }
             let proxy = DisplayLinkProxy()
             proxy.owner = self
             let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.step))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             link.add(to: .main, forMode: .common)
             displayLink = link
         } else {
@@ -425,19 +580,32 @@ private final class TimedTokenClock {
     }
 
     func syncNow() {
-        tick()
+        tick(forceHiddenSync: true)
     }
 
-    func tick() {
+    func tick(forceHiddenSync: Bool = false) {
         guard let config else { return }
         let frame = currentFrame(for: config, interaction: interaction)
-        for index in slots.indices {
+        let activeCount = min(targets.count, slots.count)
+        for index in 0..<activeCount {
             let target = targets[index]
-            if target.isReading && target.words.isEmpty { continue }
-            let next = renderer(for: target, config: config, frame: frame)
+            slots[index].syncedKey = config
+            if target.isReading && (target.words.isEmpty || (!forceHiddenSync && config.readingsHidden)) {
+                continue
+            }
+            let next = Self.buildRenderer(
+                words: target.words,
+                fontSize: target.fontSize,
+                isReading: target.isReading,
+                config: config,
+                frame: frame
+            )
             if slots[index].renderer != next {
                 slots[index].renderer = next
             }
+        }
+        if hasSettledPastLineEnd(frame: frame, config: config) {
+            stop()
         }
     }
 
@@ -454,21 +622,137 @@ private final class TimedTokenClock {
         return (currentTime, 0, false)
     }
 
-    private func renderer(
-        for target: Target,
+    private static func buildRenderer(
+        words: [PlayerLyricWord],
+        fontSize: CGFloat,
+        isReading: Bool,
         config: SyncKey,
         frame: (time: TimeInterval, exitProgress: Double, isExiting: Bool)
     ) -> TimedLyricsRenderer {
         TimedLyricsRenderer(
-            words: target.words,
+            words: words,
             time: frame.time,
-            fontSize: target.fontSize,
+            fontSize: fontSize,
             reducesMotion: config.reducesMotion,
             increasedContrast: config.increasedContrast,
             inactiveOpacity: (frame.isExiting || !config.focused) ? config.inactiveOpacity : nil,
             exitProgress: frame.exitProgress,
-            isExiting: frame.isExiting
-        ).forToken(hidden: target.isReading && config.readingsHidden)
+            isExiting: frame.isExiting,
+            allowsEmphasis: !isReading
+        ).forToken(hidden: isReading && config.readingsHidden)
+    }
+}
+
+private struct LiveTimedPronouncedLyricsText: View {
+    let readings: [LyricPronunciation]
+    let fontSize: CGFloat
+    let appearance: LyricsRowAppearance
+    let syncKey: TimedTokenClock.SyncKey
+    let tokenClock: TimedTokenClock
+
+    var body: some View {
+        PronouncedLyricsText(
+            tokens: readings,
+            fontSize: fontSize,
+            expanded: appearance.showsReadings,
+            progress: appearance.readingProgress
+        ) { slotIndex, text, words, tokenFontSize, _ in
+            let isReading = !slotIndex.isMultiple(of: 2)
+            let resolveCurrent = {
+                tokenClock.makeRenderer(
+                    words: words,
+                    fontSize: tokenFontSize,
+                    isReading: isReading,
+                    config: syncKey
+                )
+            }
+            return TimedTokenView(
+                text: text,
+                words: words,
+                fontSize: tokenFontSize,
+                isReading: isReading,
+                slot: tokenClock.slot(
+                    at: slotIndex,
+                    makeInitial: resolveCurrent,
+                    syncedKey: syncKey
+                ),
+                expectedKey: syncKey,
+                resolveCurrent: resolveCurrent
+            )
+        }
+    }
+}
+
+private struct UntimedPronouncedLyricsText: View {
+    let appearance: LyricsRowAppearance
+    let fontSize: CGFloat
+
+    var body: some View {
+        PronouncedLyricsText(
+            tokens: appearance.readings,
+            fontSize: fontSize,
+            expanded: appearance.showsReadings,
+            progress: appearance.readingProgress
+        ) { _, text, _, _, _ in
+            text
+        }
+    }
+}
+
+private struct LyricsTranslationText: View {
+    let text: String
+    let fontSize: CGFloat
+    let baseOpacity: Double
+    let topPadding: CGFloat
+    let appearance: LyricsRowAppearance
+
+    var body: some View {
+        Text(text)
+            .font(.system(size: fontSize, weight: .medium))
+            .opacity(baseOpacity * appearance.translationOpacityMultiplier)
+            .padding(.top, topPadding)
+            .offset(y: appearance.readingOffset)
+            .accessibilityIdentifier("lyric.translation")
+    }
+}
+
+private struct LyricsFadingTranslationOverlay: View {
+    let text: String
+    let fontSize: CGFloat
+    let baseOpacity: Double
+    let topPadding: CGFloat
+    let appearance: LyricsRowAppearance
+
+    var body: some View {
+        Color.clear
+            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: 0)
+            .overlay(alignment: .topLeading) {
+                Text(text)
+                    .font(.system(size: fontSize, weight: .medium))
+                    .multilineTextAlignment(.leading)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .opacity(baseOpacity * appearance.translationOpacityMultiplier)
+                    .padding(.top, topPadding)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+    }
+}
+
+private struct StationaryTimedOpacityModifier: ViewModifier {
+    let isStationaryUnfocused: Bool
+    let stationaryOpacity: Double
+    let animation: Animation?
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(isStationaryUnfocused ? stationaryOpacity : 1)
+            .animation(isStationaryUnfocused ? animation : nil, value: stationaryOpacity)
+            .transaction(value: isStationaryUnfocused) { transaction in
+                transaction.animation = nil
+                transaction.disablesAnimations = true
+            }
     }
 }
 
@@ -494,6 +778,7 @@ private struct TimedLyricsLineText: View {
 
         Group {
             if readings.isEmpty {
+                let _ = tokenClock.stop()
                 TimelineView(.animation(paused: paused)) { _ in
                     let live = anchor.elapsed()
                     let currentTime = interaction?.displayProgress(live: live) ?? live
@@ -509,8 +794,10 @@ private struct TimedLyricsLineText: View {
                     ))
                 }
             } else {
-                let progress = appearance.readingProgress
+                let readingsHidden = appearance.readingsVisuallyHidden
                 let syncKey = TimedTokenClock.SyncKey(
+                    lineID: line.id,
+                    lineText: line.text,
                     focused: focused,
                     isPageActive: appearance.isPageActive,
                     anchor: anchor,
@@ -521,18 +808,17 @@ private struct TimedLyricsLineText: View {
                     reducesMotion: appearance.reducesMotion,
                     increasedContrast: appearance.increasedContrast,
                     fontSize: fontSize,
-                    readingsHidden: progress == 0,
+                    readingsHidden: readingsHidden,
                     tokenCount: readings.count
                 )
                 let _ = tokenClock.prepare(tokens: readings, config: syncKey, interaction: interaction)
-                PronouncedLyricsText(
-                    tokens: readings,
+                LiveTimedPronouncedLyricsText(
+                    readings: readings,
                     fontSize: fontSize,
-                    expanded: appearance.showsReadings,
-                    progress: progress
-                ) { slotIndex, text, _, _, _ in
-                    TimedTokenView(text: text, slot: tokenClock.slot(at: slotIndex))
-                }
+                    appearance: appearance,
+                    syncKey: syncKey,
+                    tokenClock: tokenClock
+                )
                 .onAppear {
                     tokenClock.syncNow()
                     tokenClock.setRunning(!paused)
@@ -572,9 +858,12 @@ struct LocalLyricsRow: View {
         let isInterlude = !line.hasText
         let radius = isInterlude || appearance.browsing || appearance.reducesMotion || appearance.increasedContrast
             ? 0 : appearance.distanceBlurRadius
-        let opacity = isInterlude ? 1 : (appearance.focused ? 1 : (appearance.browsing ? NowPlayingVisualHierarchy.lyricBrowsingOpacity
-            : (appearance.increasedContrast ? motion.increasedContrastDeselectedTextOpacity
-                : NowPlayingVisualHierarchy.lyricInactiveBlurredOpacity)))
+        let nonFocusedOpacity = appearance.browsing
+            ? NowPlayingVisualHierarchy.lyricBrowsingOpacity
+            : (appearance.increasedContrast
+                ? motion.increasedContrastDeselectedTextOpacity
+                : NowPlayingVisualHierarchy.lyricInactiveBlurredOpacity)
+        let opacity = isInterlude ? 1 : (appearance.focused ? 1 : nonFocusedOpacity)
         let animation: Animation? = appearance.animated && !appearance.reducesMotion ? .timingCurve(
             motion.focusBlurTransitionControlPoint1X, motion.focusBlurTransitionControlPoint1Y,
             motion.focusBlurTransitionControlPoint2X, motion.focusBlurTransitionControlPoint2Y,
@@ -608,52 +897,51 @@ struct LocalLyricsRow: View {
                 scaleAnchor: .center,
                 onTap: onTap,
                 onLongPress: {},
-                onPressStateChange: { appearance.onPressStateChange?($0) }
+                onPressStateChange: { appearance.handlePressStateChange($0) }
             ) { progress in
                 VStack(alignment: .leading, spacing: 0) {
                     if line.hasOriginalText {
                         if !line.words.isEmpty {
+                            let isStationaryUnfocused = !appearance.focused && appearance.exitTransition == nil
                             // Keep the same text layer across focus changes. Cross-fading
                             // an unmasked Text would briefly light the unsung tail.
                             TimedLyricsLineText(
                                 line: line,
                                 fontSize: fontSize,
                                 foreground: foreground,
-                                inactiveOpacity: opacity,
+                                inactiveOpacity: isStationaryUnfocused ? 1 : nonFocusedOpacity,
                                 appearance: appearance
                             )
+                            .modifier(StationaryTimedOpacityModifier(
+                                isStationaryUnfocused: isStationaryUnfocused,
+                                stationaryOpacity: nonFocusedOpacity,
+                                animation: animation
+                            ))
                         } else if !appearance.readings.isEmpty {
-                            PronouncedLyricsText(
-                                tokens: appearance.readings, fontSize: fontSize,
-                                expanded: appearance.showsReadings, progress: appearance.readingProgress
-                            ) {
-                                _, text, _, _, _ in text
-                            }
+                            UntimedPronouncedLyricsText(
+                                appearance: appearance,
+                                fontSize: fontSize
+                            )
                         } else {
                             Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
                         }
                     }
                     if showsTranslationInLayout {
-                        Text(trimmedTranslation)
-                            .font(.system(size: translationFontSize, weight: .medium))
-                            .opacity(translationOpacity * appearance.translationOpacityMultiplier)
-                            .padding(.top, line.hasOriginalText ? translationTopSpacing : 0)
-                            .offset(y: appearance.readingOffset)
-                            .accessibilityIdentifier("lyric.translation")
+                        LyricsTranslationText(
+                            text: trimmedTranslation,
+                            fontSize: translationFontSize,
+                            baseOpacity: translationOpacity,
+                            topPadding: line.hasOriginalText ? translationTopSpacing : 0,
+                            appearance: appearance
+                        )
                     } else if showsFadingTranslationOverlay {
-                        Color.clear
-                            .frame(maxWidth: .infinity, minHeight: 0, maxHeight: 0)
-                            .overlay(alignment: .topLeading) {
-                                Text(trimmedTranslation)
-                                    .font(.system(size: translationFontSize, weight: .medium))
-                                    .multilineTextAlignment(.leading)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .opacity(translationOpacity * appearance.translationOpacityMultiplier)
-                                    .padding(.top, line.hasOriginalText ? translationTopSpacing : 0)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
+                        LyricsFadingTranslationOverlay(
+                            text: trimmedTranslation,
+                            fontSize: translationFontSize,
+                            baseOpacity: translationOpacity,
+                            topPadding: line.hasOriginalText ? translationTopSpacing : 0,
+                            appearance: appearance
+                        )
                     }
                 }
                 .multilineTextAlignment(.leading)
@@ -668,6 +956,9 @@ struct LocalLyricsRow: View {
                         .blendMode(foreground == .white ? .plusLighter : .normal)
                         .padding(.horizontal, -backgroundHorizontalOutset)
                         .padding(.vertical, -backgroundVerticalOutset)
+                }
+                .onChange(of: progress > 0.001) { _, _ in
+                    appearance.onLayerStructureChange?()
                 }
             }
             .scaleEffect(appearance.focused ? 1 : motion.deselectedScale, anchor: .topLeading)
@@ -728,8 +1019,13 @@ final class NativeLyricCell: UITableViewCell {
         contentView.clipsToBounds = false
         selectionStyle = .none
         isAccessibilityElement = false
+        appearance.onLayerStructureChange = { [weak self] in
+            self?.needsFadeTargetDiscovery = true
+        }
     }
     required init?(coder: NSCoder) { nil }
+
+    isolated deinit {}
 
     var contentHost: UIView? {
         subviews.first { $0 is any UIContentView }
@@ -747,6 +1043,8 @@ final class NativeLyricCell: UITableViewCell {
                    initialBlurRadius: Double = 0,
                    preservesMotion: Bool = false, tokens: [LyricPronunciation] = [],
                    showsReadings: Bool = false, initialReadingProgress: CGFloat? = nil) {
+        let layoutToggled = appearance.rawShowsTranslation != showsTranslation
+            || appearance.rawShowsReadings != showsReadings
         appearance.readings = tokens
         appearance.showsReadings = showsReadings
         appearance.readingProgress = initialReadingProgress ?? (showsReadings ? 1 : 0)
@@ -785,6 +1083,9 @@ final class NativeLyricCell: UITableViewCell {
         if preservesMotion, hostedRowKey == nextKey, contentConfiguration != nil {
             contentHost?.invalidateIntrinsicContentSize()
             contentHost?.setNeedsLayout()
+            if layoutToggled {
+                contentHost?.layoutIfNeeded()
+            }
             setNeedsLayout()
             return
         }
@@ -808,6 +1109,7 @@ final class NativeLyricCell: UITableViewCell {
     func configureCollapsed() {
         appearance.animated = false
         appearance.focused = false
+        appearance.isPageActive = false
         appearance.exitTransition = nil
         appearance.interludeInterval = nil
         appearance.progressInteraction = nil
@@ -815,7 +1117,7 @@ final class NativeLyricCell: UITableViewCell {
         appearance.onPressStateChange = nil
         hostedRowKey = nil
         contentConfiguration = nil
-        removeEdgeMask(in: layer)
+        clearAllEdgeMasks()
         hasActiveEdgeMask = false
         cachedFadeTargets.count = 0
         needsFadeTargetDiscovery = true
@@ -852,7 +1154,7 @@ final class NativeLyricCell: UITableViewCell {
     @ObservationIgnored var hasFadingOutTranslationOverflow = false
 
     var fadingTranslationOverflowHeight: CGFloat {
-        hasFadingOutTranslationOverflow ? 96 : 0
+        hasFadingOutTranslationOverflow ? max(96, appearance.rawReadingOffset) : 0
     }
 
     func beginReadingTransition(from progress: CGFloat, offset: CGFloat) {
@@ -898,14 +1200,14 @@ final class NativeLyricCell: UITableViewCell {
         appearance.showsTranslation = false
         appearance.isFadingOutTranslation = false
         appearance.translationOpacityMultiplier = 1
-        appearance.isPageActive = true
+        appearance.isPageActive = false
         appearance.timelineAnchor = .zero
         appearance.interludeInterval = nil
         appearance.progressInteraction = nil
         appearance.distanceBlurRadius = 0
         appearance.onTap = nil
         appearance.onPressStateChange = nil
-        removeEdgeMask(in: layer)
+        clearAllEdgeMasks()
         hasActiveEdgeMask = false
         cachedFadeTargets.count = 0
         needsFadeTargetDiscovery = true
@@ -938,25 +1240,34 @@ final class NativeLyricCell: UITableViewCell {
 
     func applyEdgeFade(_ fade: LyricsViewportFade, viewportTop: CGFloat, in scroll: UIScrollView,
                        presentation: Bool, pendingOffsetY: CGFloat? = nil) {
+        guard let host = contentHost else {
+            if layer.mask is LyricsEdgeMaskLayer {
+                clearAllEdgeMasks()
+                hasActiveEdgeMask = false
+            }
+            return
+        }
         let effectiveHeight = bounds.height + fadingTranslationOverflowHeight
         if !presentation, pendingOffsetY == nil,
            viewportTop >= fade.topEnd, viewportTop + effectiveHeight <= fade.bottomStart {
-            guard hasActiveEdgeMask else { return }
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            removeEdgeMask(in: layer)
-            CATransaction.commit()
+            guard hasActiveEdgeMask || layer.mask is LyricsEdgeMaskLayer else { return }
+            clearAllEdgeMasks()
             hasActiveEdgeMask = false
             return
         }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
-        let inEdgeFadeZone = viewportTop < fade.topEnd || viewportTop + effectiveHeight > fade.bottomStart
-        var targets = cachedFadeTargets.allObjects.compactMap { $0 as? CALayer }.filter { $0.superlayer != nil }
-        if needsFadeTargetDiscovery || inEdgeFadeZone || targets.isEmpty {
+        if layer.mask is LyricsEdgeMaskLayer {
+            layer.mask = nil
+        }
+        let rawTargets = cachedFadeTargets.allObjects.compactMap { $0 as? CALayer }
+        let hasStaleTarget = rawTargets.count != cachedFadeTargets.count
+            || rawTargets.contains { $0.superlayer == nil || !Self.isLayer($0, descendantOf: host.layer) }
+        var targets = hasStaleTarget ? [] : rawTargets
+        if needsFadeTargetDiscovery || targets.isEmpty {
             targets.removeAll(keepingCapacity: true)
-            collectTargets(in: contentHost?.layer ?? layer, targets: &targets)
+            collectTargets(in: host.layer, targets: &targets)
             cachedFadeTargets.count = 0
             for target in targets {
                 cachedFadeTargets.addPointer(Unmanaged.passUnretained(target).toOpaque())
@@ -966,6 +1277,9 @@ final class NativeLyricCell: UITableViewCell {
         hasActiveEdgeMask = !targets.isEmpty
         let usesLivePresentation = presentation && pendingOffsetY == nil
         let missingModelOffset = (pendingOffsetY ?? 0) - transform.ty
+        let liveTy = usesLivePresentation
+            ? ((layer.presentation()?.frame.minY ?? frame.minY) - frame.minY)
+            : 0
         for target in targets {
             let mask = (target.mask as? LyricsEdgeMaskLayer) ?? LyricsEdgeMaskLayer()
             let destination = (usesLivePresentation ? target.presentation() : nil) ?? target
@@ -974,6 +1288,8 @@ final class NativeLyricCell: UITableViewCell {
                               width: scroll.bounds.width + 128, height: max(fade.bottomEnd - fade.topStart, 1))
             if pendingOffsetY != nil, destination === target, abs(missingModelOffset) > 0.25 {
                 rect.origin.y -= missingModelOffset
+            } else if usesLivePresentation, destination === target, abs(liveTy) > 0.25 {
+                rect.origin.y -= liveTy
             }
             mask.frame = destination.convert(rect, from: source)
             let flipped = destination.convert(CGPoint(x: 0, y: rect.minY), from: source).y
@@ -983,6 +1299,22 @@ final class NativeLyricCell: UITableViewCell {
             mask.setStops(fade)
             if target.mask !== mask { target.mask = mask }
         }
+    }
+
+    private static func isLayer(_ candidate: CALayer, descendantOf root: CALayer) -> Bool {
+        var current: CALayer? = candidate
+        while let node = current {
+            if node === root { return true }
+            current = node.superlayer
+        }
+        return false
+    }
+
+    private func clearAllEdgeMasks() {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        removeEdgeMask(in: layer)
+        CATransaction.commit()
     }
 
     private func removeEdgeMask(in layer: CALayer) {
