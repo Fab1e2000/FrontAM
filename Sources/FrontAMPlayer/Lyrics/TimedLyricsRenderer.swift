@@ -4,7 +4,7 @@ import SwiftUI
 // envelope, so several fast syllables can still be rising at once.
 // Long sustained syllables add a subtle scale bloom and soft outer glow that
 // settle cleanly back to baseline before the next line takes over.
-nonisolated struct TimedLyricsRenderer: TextRenderer {
+nonisolated struct TimedLyricsRenderer: TextRenderer, Equatable {
     let words: [PlayerLyricWord]
     let time: TimeInterval
     let fontSize: CGFloat
@@ -14,6 +14,29 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
     /// Progress of the line-exit catch-up and settle transition (`0` active, `1` settled inactive).
     var exitProgress: Double = 0
     var isExiting = false
+
+    // Outside the sweep, lift and glow window, a token has the same pixels at every tick.
+    // Keep the renderer identity stable, without quantizing media time during an animation.
+    func forToken(hidden: Bool) -> Self {
+        var sample: TimeInterval = 0
+        if !hidden, inactiveOpacity == nil || isExiting, let first = words.first {
+            var start = first.start
+            var end = first.end
+            for word in words.dropFirst() {
+                start = min(start, word.start)
+                end = max(end, word.end)
+            }
+            // The final staggered glyph can start just before the end of the word.
+            let tail = reducesMotion ? 0.0 : Self.liftDelayLimit + Self.liftDuration
+            sample = min(max(time, start), max(start + 0.001, end) + tail)
+        }
+        return Self(words: words, time: sample, fontSize: fontSize, reducesMotion: reducesMotion,
+                    increasedContrast: increasedContrast, inactiveOpacity: inactiveOpacity,
+                    exitProgress: exitProgress, isExiting: isExiting)
+    }
+
+    private static let liftDelayLimit = 0.23
+    private static let liftDuration = 1.1
 
     static let emphasisMinimumDuration: TimeInterval = 0.85
     static let emphasisFullDuration: TimeInterval = 1.60
@@ -54,8 +77,8 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
 
     private func lift(start: TimeInterval, duration: TimeInterval) -> CGFloat {
         guard !reducesMotion else { return 0 }
-        let delay = min(0.23, duration * 0.35)
-        let t = min(1, max(0, (time - start - delay) / 1.1))
+        let delay = min(Self.liftDelayLimit, duration * 0.35)
+        let t = min(1, max(0, (time - start - delay) / Self.liftDuration))
         return fontSize / 16 * (1 - (1 + 5 * t) * exp(-5 * t)) / (1 - 6 * exp(-5))
     }
 
@@ -69,6 +92,38 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
         guard let origin = layout.first?.first?.characterIndices.first, !words.isEmpty else {
             if let inactiveOpacity { context.opacity *= inactiveOpacity }
             for line in layout { context.draw(line) }
+            return
+        }
+        var minStart = words[0].start
+        var maxEnd = words[0].end
+        for word in words.dropFirst() {
+            if word.start < minStart { minStart = word.start }
+            if word.end > maxEnd { maxEnd = word.end }
+        }
+        let settle = 1 - clampedExit
+        let activeLitOpacity: Double
+        let activeUnlitOpacity: Double
+        let baseUnlit = increasedContrast ? 0.55 : 0.34
+        if let inactiveOpacity, isExiting || clampedExit > 0 {
+            activeLitOpacity = 1 + (inactiveOpacity - 1) * clampedExit
+            activeUnlitOpacity = baseUnlit + (inactiveOpacity - baseUnlit) * clampedExit
+        } else {
+            activeLitOpacity = 1
+            activeUnlitOpacity = baseUnlit
+        }
+        let tail = reducesMotion ? 0.0 : Self.liftDelayLimit + Self.liftDuration
+        if time <= minStart {
+            context.opacity *= activeUnlitOpacity
+            for line in layout { context.draw(line, options: .disablesSubpixelQuantization) }
+            return
+        }
+        if time >= max(minStart + 0.001, maxEnd) + tail {
+            context.opacity *= activeLitOpacity
+            if !reducesMotion {
+                let liftY = (fontSize / 16) * CGFloat(settle)
+                if liftY != 0 { context.translateBy(x: 0, y: -liftY) }
+            }
+            for line in layout { context.draw(line, options: .disablesSubpixelQuantization) }
             return
         }
         let indices = words.enumerated().flatMap { index, word in
@@ -112,17 +167,6 @@ nonisolated struct TimedLyricsRenderer: TextRenderer {
         // Native ligatures stay together. Non-Latin syllables retain their timing.
         let stagger = words.map { $0.text.contains { $0.isASCII && $0.isLetter } }
         let strengths = reducesMotion ? Array(repeating: 0.0, count: words.count) : words.map(Self.emphasisStrength(for:))
-        let settle = 1 - clampedExit
-        let activeLitOpacity: Double
-        let activeUnlitOpacity: Double
-        let baseUnlit = increasedContrast ? 0.55 : 0.34
-        if let inactiveOpacity, isExiting || clampedExit > 0 {
-            activeLitOpacity = 1 + (inactiveOpacity - 1) * clampedExit
-            activeUnlitOpacity = baseUnlit + (inactiveOpacity - baseUnlit) * clampedExit
-        } else {
-            activeLitOpacity = 1
-            activeUnlitOpacity = baseUnlit
-        }
         let baseGlowRadius = CGFloat(AppleMusicLyricsMotionProfile.iOS26_6.glowRadius) * (fontSize / 34)
 
         for (line, glyphs) in zip(layout, rows) {

@@ -33,6 +33,7 @@ struct LyricPronunciation: Equatable, Sendable {
     let original: String
     let reading: String
     let words: [PlayerLyricWord]
+    let readingWords: [PlayerLyricWord]
 
     static func tokens(for line: PlayerLyricLine, language: LyricLanguage) -> [Self] {
         let text = line.text
@@ -79,7 +80,21 @@ struct LyricPronunciation: Equatable, Sendable {
             return (range, word)
         }
         guard timed.isEmpty || line.words.map(\.text).joined() == text else { return [] }
-        return spans.map { span in
+        let parts = spans.enumerated().map { index, span in
+            let original = source.substring(with: span.range)
+            var reading = span.reading
+            if locale == .japanese, original.hasSuffix("っ"), reading.hasSuffix("~tsu") {
+                // The tokenizer may put the small tsu on the stem, before the consonant it doubles.
+                reading.removeLast(4)
+                if index + 1 < spans.count {
+                    let next = spans[index + 1].reading
+                    if let consonant = next.first, "kstp".contains(consonant) {
+                        reading.append(consonant)
+                    } else if next.hasPrefix("ch") {
+                        reading.append("t")
+                    }
+                }
+            }
             let words = timed.compactMap { range, word -> PlayerLyricWord? in
                 let overlap = NSIntersectionRange(range, span.range)
                 guard overlap.length > 0 else { return nil }
@@ -88,14 +103,53 @@ struct LyricPronunciation: Equatable, Sendable {
                 return PlayerLyricWord(text: source.substring(with: overlap), start: start,
                                        end: start + Double(overlap.length) * step)
             }
-            return Self(original: source.substring(with: span.range), reading: span.reading, words: words)
+            let readingWords: [PlayerLyricWord]
+            if let first = words.first, let last = words.last {
+                readingWords = [PlayerLyricWord(text: reading, start: first.start, end: last.end)]
+            } else {
+                readingWords = []
+            }
+            return Self(original: original, reading: reading, words: words, readingWords: readingWords)
         }
+        guard locale == .japanese else { return parts }
+        return groupJapaneseEndings(parts)
     }
-}
 
-extension LyricPronunciation {
-    var readingWords: [PlayerLyricWord] {
-        guard let first = words.first, let last = words.last else { return [] }
-        return [PlayerLyricWord(text: reading, start: first.start, end: last.end)]
+    /// Join only adjacent inflections, retaining both timing streams across the boundary.
+    private static func groupJapaneseEndings(_ parts: [Self]) -> [Self] {
+        var result: [Self] = []
+        for part in parts {
+            guard let stem = result.last, !stem.reading.isEmpty, !part.reading.isEmpty,
+                  joins(stem: stem.original, ending: part.original) else {
+                result.append(part)
+                continue
+            }
+            result[result.count - 1] = Self(
+                original: stem.original + part.original, reading: stem.reading + part.reading,
+                words: stem.words + part.words, readingWords: stem.readingWords + part.readingWords
+            )
+        }
+        return result
+    }
+
+    private static func joins(stem: String, ending: String) -> Bool {
+        guard let last = stem.last else { return false }
+        let startsWithKanji = stem.unicodeScalars.first?.properties.isIdeographic == true
+        switch ending {
+        case "て", "た", "てる", "てた", "たり", "たら":
+            if last == "っ" { return true }
+            if ["見", "来", "い", "し", "き", "み", "くれ", "あげ", "でき", "たべ", "まし"].contains(stem) {
+                return true
+            }
+            if ending == "た", stem.count > 1, stem.hasSuffix("て") || stem.hasSuffix("で") {
+                return startsWithKanji || stem == "して"
+            }
+            return startsWithKanji && "いきぎしじちにびみりえけげせぜねべめれ".contains(last)
+        case "で", "だ", "でる", "でた", "だり", "だら":
+            // Keep independent particles after nouns, e.g. 駅で and かばんだ.
+            return (last == "ん" && startsWithKanji) || ["泳い", "繋い", "つない"].contains(stem)
+        default:
+            return false
+        }
     }
 }

@@ -200,7 +200,8 @@ extension NativeLyricsScrollView {
                 }
             }
             if isInterlude || !renderedLines[row].words.isEmpty {
-                if appearance.rawTimelineAnchor != input.timelineAnchor {
+                if (focused || appearance.exitTransition != nil),
+                   appearance.rawTimelineAnchor != input.timelineAnchor {
                     appearance.timelineAnchor = input.timelineAnchor
                 }
                 appearance.progressInteraction = input.progressInteraction

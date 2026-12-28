@@ -169,6 +169,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         var readingSpring: Spring?
         var readingStart: CGFloat?
         var readingOffsets: [ObjectIdentifier: CGFloat] = [:]
+        var readingDisplacements: [ObjectIdentifier: CGFloat] = [:]
         let showsTranslation: Bool
         let startTime: CFTimeInterval
         let delay: TimeInterval
@@ -339,10 +340,16 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         readingProgress = nil
         guard let motion = translationOpacityMotion else { return }
         translationOpacityMotion = nil
+        let resetsTransform = !motion.readingDisplacements.isEmpty
+        if resetsTransform && animators.isEmpty {
+            isRunningTranslationSpring = false
+        }
         for cell in motion.cells.allObjects {
+            if resetsTransform { cell.transform = .identity }
             cell.finishTranslationFade()
         }
         for cell in subviews.compactMap({ $0 as? NativeLyricCell }) {
+            if resetsTransform { cell.transform = .identity }
             cell.finishTranslationFade()
         }
     }
@@ -830,6 +837,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         var displacedCells: [NativeLyricCell] = []
         let fadeCells = NSHashTable<NativeLyricCell>.weakObjects()
         var readingOffsets: [ObjectIdentifier: CGFloat] = [:]
+        var readingDisplacements: [ObjectIdentifier: CGFloat] = [:]
         var fadeStartOpacities: [ObjectIdentifier: Double] = [:]
         let allIndexPaths = renderedLines.indices.map { IndexPath(row: $0, section: 0) }
         positioning = true
@@ -934,7 +942,12 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 let startTy = oldScreenY - newScreenY
                 if abs(startTy) >= 0.5 {
                     cell.transform = CGAffineTransform(translationX: 0, y: startTy)
-                    displacedCells.append(cell)
+                    if changesReadings {
+                        readingDisplacements[ObjectIdentifier(cell)] = startTy
+                        fadeCells.add(cell)
+                    } else {
+                        displacedCells.append(cell)
+                    }
                 } else {
                     cell.transform = .identity
                 }
@@ -951,8 +964,8 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             damping: Double(spring.damping)
         )
         let startTime = CACurrentMediaTime()
-        isRunningTranslationSpring = !displacedCells.isEmpty
-        if isRunningTranslationSpring { pendingTransformsTimestamp = startTime }
+        isRunningTranslationSpring = !displacedCells.isEmpty || !readingDisplacements.isEmpty
+        if !displacedCells.isEmpty { pendingTransformsTimestamp = startTime }
         let timing = UISpringTimingParameters(mass: spring.mass, stiffness: spring.stiffness,
                                               damping: spring.damping, initialVelocity: .zero)
         for cell in displacedCells {
@@ -989,7 +1002,9 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             translationOpacityMotion = TranslationOpacityMotion(
                 readingSpring: changesReadings ? analyticalSpring : nil,
                 readingStart: readingProgress,
-                readingOffsets: readingOffsets, showsTranslation: revealing,
+                readingOffsets: readingOffsets,
+                readingDisplacements: readingDisplacements,
+                showsTranslation: revealing,
                 startTime: startTime,
                 delay: revealing ? 0.028 : 0,
                 duration: revealing ? 0.22 : 0.15,
@@ -998,7 +1013,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             )
             startDisplayLink()
         }
-        if isRunningTranslationSpring {
+        if !displacedCells.isEmpty {
             schedulePendingTransformClear()
             startDisplayLink()
         }
@@ -1111,7 +1126,12 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             let progress = CGFloat(target) + (start - CGFloat(target)) * remaining
             readingProgress = progress
             for cell in visibleRows {
-                cell.appearance.readingOffset = (fade.readingOffsets[ObjectIdentifier(cell)] ?? 0) * remaining
+                let key = ObjectIdentifier(cell)
+                if let startTy = fade.readingDisplacements[key] {
+                    let ty = startTy * remaining
+                    cell.transform = abs(ty) >= 0.05 ? CGAffineTransform(translationX: 0, y: ty) : .identity
+                }
+                cell.appearance.readingOffset = (fade.readingOffsets[key] ?? 0) * remaining
                 cell.appearance.readingProgress = progress
             }
         } else {
@@ -1120,10 +1140,14 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 cell.setTranslationFadeProgress(start + (target - start) * eased)
             }
         }
-        if rawProgress >= 1 && remaining < 0.002 {
+        if rawProgress >= 1 && abs(remaining) < 0.002 {
+            let hadReadingDisplacements = !fade.readingDisplacements.isEmpty
             cancelTranslationOpacityMotion()
             refreshVisualGeometry()
             stopDisplayLinkIfIdle()
+            if hadReadingDisplacements {
+                settleFocusAfterAnimationIfNeeded()
+            }
         }
     }
 

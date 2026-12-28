@@ -308,6 +308,9 @@ extension NativeLyricsScrollView {
     var expandedInterludeRowIndex: Int? { expandedInterludeRow }
 
     private func settleRunningAnimationsForDrag() {
+        if translationOpacityMotion?.readingSpring != nil {
+            cancelTranslationOpacityMotion()
+        }
         guard !animators.isEmpty else { return }
         freezeRows()
         UIView.performWithoutAnimation {

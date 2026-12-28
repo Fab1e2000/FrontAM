@@ -84,18 +84,94 @@ struct LyricsTranslationToggleTests {
         #expect(LyricLanguage.detect("Hello!") == nil)
     }
 
-    @Test("Reading layout preserves wrapping and delays visibility until rows separate")
+    @Test("Japanese readings join verb endings without absorbing particles or punctuation")
+    func japaneseInflections() {
+        let cases: [(String, [String])] = [
+            ("教えてくれた", ["oshiete", "kureta"]),
+            ("見て、聞いて", ["mite", "kiite"]),
+            ("読んだ", ["yonda"]), ("歩いて", ["aruite"]), ("見つけた", ["mitsuketa"]),
+            ("写真を撮った", ["shashin", "o", "totta"]), ("駅で待って", ["eki", "de", "matte"]),
+            ("きっと", ["kitto"]), ("ここで", ["koko", "de"]), ("かばんだ", ["kaban", "da"])
+        ]
+        for (text, expected) in cases {
+            let line = PlayerLyricLine(id: 0, time: 0, text: text)
+            let tokens = LyricPronunciation.tokens(for: line, language: .japanese)
+            #expect(tokens.map(\.original).joined() == text)
+            #expect(tokens.map(\.reading).filter { !$0.isEmpty } == expected)
+        }
+    }
+
+    @Test("A grouped Japanese reading keeps the sung suffix timing, including a rest")
+    func japaneseReadingTiming() throws {
+        let words = [
+            PlayerLyricWord(text: "待っ", start: 1, end: 1.6),
+            PlayerLyricWord(text: "て", start: 2, end: 2.4)
+        ]
+        let line = PlayerLyricLine(id: 0, time: 1, text: "待って", words: words)
+        let tokens = LyricPronunciation.tokens(for: line, language: .japanese)
+        #expect(tokens.count == 1)
+        let token = try #require(tokens.first)
+        #expect(token.words == words)
+        #expect(token.reading == "matte")
+        #expect(token.readingWords == [
+            PlayerLyricWord(text: "mat", start: 1, end: 1.6),
+            PlayerLyricWord(text: "te", start: 2, end: 2.4)
+        ])
+    }
+
+    @Test("Reading layout packs tightly when closed and interpolates X and Y when expanded")
     func readingRows() {
         let word = ReadingRows.Word(original: CGSize(width: 30, height: 40), reading: CGSize(width: 38, height: 20))
         let rows = ReadingRows(words: Array(repeating: word, count: 5), width: 100, gap: 2, spacing: 4)
-        #expect(rows.positions.map(\.x) == [0, 38, 0, 38, 0])
-        #expect(rows.positions.map(\.compactY) == [0, 0, 40, 40, 80])
+        // Compact: 3 words (90 <= 100) on row 0, 2 words on row 1 — zero extra horizontal gaps.
+        #expect(rows.positions.map(\.compactX) == [0, 30, 60, 0, 30])
+        #expect(rows.positions.map(\.compactY) == [0, 0, 0, 40, 40])
+        #expect(rows.compactHeight == 80)
+        // Expanded: 2 words (76 <= 100) per row with reading widths.
+        #expect(rows.positions.map(\.expandedX) == [0, 38, 0, 38, 0])
         #expect(rows.positions.map(\.expandedY) == [0, 0, 66, 66, 132])
-        #expect(rows.compactHeight == 120)
         #expect(rows.expandedHeight == 194)
-        #expect(rows.positions[2].y(at: 0.5) == 53)
+        #expect(rows.positions[1].x(at: 0) == 30)
+        #expect(rows.positions[1].x(at: 0.5) == 34)
+        #expect(rows.positions[1].x(at: 1) == 38)
+        #expect(rows.positions[2].x(at: 0.5) == 30)
+        #expect(rows.positions[2].y(at: 0.5) == 33)
         #expect(ReadingRows.opacity(at: 0.7) == 0)
         #expect(ReadingRows.opacity(at: 1) == 1)
+    }
+
+    @Test("Pronounced row composites into a single blurred edge-fade layer instead of per-token masks")
+    func pronouncedRowCompositesIntoSingleEdgeFadeLayer() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 400, height: 860))
+        let line = PlayerLyricLine(id: 1, time: 0, text: "あの日の悲しみさえ")
+            .addingWordTimings([("あの", 0, 0.5), ("日", 0.5, 0.8), ("の", 0.8, 1.0), ("悲しみ", 1.0, 2.0), ("さえ", 2.0, 2.5)])
+        let tokens = LyricPronunciation.tokens(for: line, language: .japanese)
+        let table = NativeLyricsScrollView(frame: window.bounds, style: .plain)
+        window.addSubview(table)
+        window.makeKeyAndVisible()
+        let cell = NativeLyricCell(style: .default, reuseIdentifier: nil)
+        cell.frame = CGRect(x: 0, y: 100, width: 400, height: 120)
+        table.addSubview(cell)
+        cell.configure(line: line, fontSize: 32, translationFontSize: 20,
+                       showsTranslation: false, foreground: .white, spacing: 12,
+                       focused: false, browsing: false, reducesMotion: false, increasedContrast: false,
+                       initialBlurRadius: 2.0,
+                       preservesMotion: false, tokens: tokens, showsReadings: true, initialReadingProgress: 1)
+        cell.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        let fade = LyricsViewportFade(height: 860, referenceHeight: 600, topOverlayHeight: 120, isInterfaceHidden: false)
+        cell.applyEdgeFade(fade, viewportTop: 100, in: table, presentation: false)
+
+        var edgeMasks = 0
+        var blurredLayers = 0
+        func walk(_ layer: CALayer) {
+            if layer.mask is LyricsEdgeMaskLayer { edgeMasks += 1 }
+            if (layer.filters?.count ?? 0) > 0 { blurredLayers += 1 }
+            for sub in layer.sublayers ?? [] { walk(sub) }
+        }
+        walk(cell.layer)
+        #expect(edgeMasks == 1)
+        #expect(blurredLayers <= 1)
     }
 
     @Test("Reading changes preserve the host, words and interrupted progress with translation enabled")
@@ -679,6 +755,82 @@ struct LyricsTranslationToggleTests {
             #expect(host.view.hitTest(topEdgeInHost, with: nil) === button,
                     "Expanded upper hit target must hit LyricsOptionsMenuButton on \(size)")
             window.isHidden = true
+        }
+    }
+
+    @Test("Previous row translation stays locked in phase with cell displacement during pronunciation toggle")
+    func previousRowTranslationStaysLockedDuringPronunciationToggle() throws {
+        struct Harness: View {
+            let lyrics: PlayerLyrics
+            let pronunciation: LyricLanguage?
+            let activeID: Int
+            @State private var isHidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: 160,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $isHidden,
+                    onSeek: { _ in },
+                    topOverlayHeight: 80,
+                    showsTranslation: true
+                )
+                .environment(\.lyricOptions, LyricOptions(
+                    language: .japanese,
+                    showsPronunciation: pronunciation != nil,
+                    hasTranslation: true
+                ))
+            }
+        }
+
+        let lyrics = PlayerLyrics(lines: (0..<12).map {
+            PlayerLyricLine(id: $0, time: Double($0) * 4, text: "忘れた物を取りに帰るように", translation: "就像取回遗忘的东西一样")
+        })
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 874)) as! UIWindow
+        let host = UIHostingController(rootView: Harness(lyrics: lyrics, pronunciation: nil, activeID: 5))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func pump(_ seconds: TimeInterval = 0.05) {
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            host.view.layoutIfNeeded()
+        }
+        func findTable(in root: UIView) -> NativeLyricsScrollView? {
+            if let table = root as? NativeLyricsScrollView { return table }
+            for sub in root.subviews {
+                if let found = findTable(in: sub) { return found }
+            }
+            return nil
+        }
+
+        pump(0.1)
+        let table = try #require(findTable(in: host.view))
+        let prevBefore = try #require(table.displayedCell(forRow: 4))
+        let prevBottomBefore = table.modelTop(of: prevBefore) + prevBefore.bounds.height - table.contentOffset.y
+
+        host.rootView = Harness(lyrics: lyrics, pronunciation: .japanese, activeID: 5)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        #expect(table.animators.isEmpty)
+        let motion = try #require(table.translationOpacityMotion)
+        let prev = try #require(table.displayedCell(forRow: 4))
+        let expectedOffset = motion.readingOffsets[ObjectIdentifier(prev)] ?? 0
+        let expectedTy = motion.readingDisplacements[ObjectIdentifier(prev)] ?? 0
+        #expect(expectedOffset < -10)
+        #expect(expectedTy > 10)
+        #expect(abs(expectedTy + expectedOffset) <= 1.5)
+
+        for dt in [0.02, 0.06, 0.14, 0.28] {
+            table.stepTranslationOpacityMotion(now: motion.startTime + dt)
+            let translationBottom = table.modelTop(of: prev) + prev.bounds.height + prev.transform.ty
+                + prev.appearance.rawReadingOffset - table.contentOffset.y
+            #expect(abs(translationBottom - prevBottomBefore) <= 1.5)
         }
     }
 }

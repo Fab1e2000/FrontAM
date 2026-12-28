@@ -3,6 +3,25 @@ import XCTest
 @testable import FrontAMPlayer
 
 final class TimedLyricsRendererTests: XCTestCase {
+    func testTokenClockSkipsOnlyUnchangingFrames() {
+        let words = [PlayerLyricWord(text: "ma", start: 1, end: 1.4),
+                     PlayerLyricWord(text: "tte", start: 1.6, end: 2)]
+        func render(_ time: Double, hidden: Bool = false, exit: Double? = nil) -> TimedLyricsRenderer {
+            TimedLyricsRenderer(words: words, time: time, fontSize: 20,
+                                reducesMotion: false, increasedContrast: false,
+                                inactiveOpacity: exit == nil ? nil : 0.2,
+                                exitProgress: exit ?? 0, isExiting: exit != nil).forToken(hidden: hidden)
+        }
+        XCTAssertEqual(render(0), render(0.95))
+        XCTAssertEqual(render(4), render(8))
+        XCTAssertEqual(render(1.1, hidden: true), render(1.7, hidden: true))
+        XCTAssertEqual(render(1.25).time, 1.25)
+        XCTAssertEqual(render(1.7).time, 1.7)
+        XCTAssertNotEqual(render(2.1), render(2.2))
+        XCTAssertEqual(render(1.25, exit: 0).time, render(1.25).time)
+        XCTAssertNotEqual(render(4, exit: 0), render(4, exit: 0.5))
+    }
+
     @MainActor private func pixels(for line: PlayerLyricLine, at time: Double,
                                    reducesMotion: Bool = false, height: Int = 48) throws -> [UInt8] {
         let view = Text(verbatim: line.text).font(.system(size: 34, weight: .bold))
@@ -168,5 +187,47 @@ final class TimedLyricsRendererTests: XCTestCase {
         let settledPeak = try renderPeak(inactive: 0.175, exit: 1.0)
         XCTAssertGreaterThan(activePeak, midExitPeak)
         XCTAssertGreaterThan(midExitPeak, settledPeak)
+    }
+
+    @MainActor func testFastPathMatchesAdjacentSweepAndExitContinuity() throws {
+        let line = PlayerLyricLine(id: 0, time: 1, text: "田")
+            .addingWordTimings([("田", 1.0, 1.4)])
+
+        let preFast = try pixels(for: line, at: 1.0)
+        let preSweep = try pixels(for: line, at: 1.0001)
+        let preMaxDiff = zip(preFast, preSweep).map { abs(Int($0) - Int($1)) }.max() ?? 0
+        XCTAssertLessThanOrEqual(preMaxDiff, 3)
+
+        // Post-tail fast path starts at maxEnd + 0.23 + 1.1 = 2.73
+        let postSweep = try pixels(for: line, at: 2.72)
+        let postFast = try pixels(for: line, at: 2.74)
+        let postMaxDiff = zip(postSweep, postFast).map { abs(Int($0) - Int($1)) }.max() ?? 0
+        XCTAssertLessThanOrEqual(postMaxDiff, 3)
+
+        func exitPeak(at time: Double, exit: Double) throws -> UInt8 {
+            let view = Text(verbatim: line.text).font(.system(size: 34, weight: .bold))
+                .foregroundStyle(.white)
+                .textRenderer(TimedLyricsRenderer(
+                    words: line.words, time: time, fontSize: 34,
+                    reducesMotion: false, increasedContrast: false,
+                    inactiveOpacity: 0.2, exitProgress: exit, isExiting: true
+                ))
+                .frame(width: 80, height: 48, alignment: .leading).background(.black)
+            let renderer = ImageRenderer(content: view)
+            renderer.scale = 2
+            let image = try XCTUnwrap(renderer.cgImage)
+            var buffer = [UInt8](repeating: 0, count: 160 * 96)
+            try buffer.withUnsafeMutableBytes { bytes in
+                let context = try XCTUnwrap(CGContext(data: bytes.baseAddress, width: 160, height: 96,
+                    bitsPerComponent: 8, bytesPerRow: 160, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0))
+                context.draw(image, in: CGRect(x: 0, y: 0, width: 160, height: 96))
+            }
+            return buffer.max() ?? 0
+        }
+        let litStart = try exitPeak(at: 3.0, exit: 0.0)
+        let litMid = try exitPeak(at: 3.0, exit: 0.5)
+        let litEnd = try exitPeak(at: 3.0, exit: 1.0)
+        XCTAssertGreaterThan(litStart, litMid)
+        XCTAssertGreaterThan(litMid, litEnd)
     }
 }

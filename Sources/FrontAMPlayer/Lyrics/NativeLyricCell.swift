@@ -313,44 +313,236 @@ private struct LyricsInterludeDots: View {
     }
 }
 
+@MainActor @Observable
+private final class TimedTokenSlot {
+    var renderer: TimedLyricsRenderer
+
+    init(_ renderer: TimedLyricsRenderer) {
+        self.renderer = renderer
+    }
+}
+
+private struct TimedTokenView: View {
+    let text: Text
+    let slot: TimedTokenSlot
+
+    var body: some View {
+        text.textRenderer(slot.renderer)
+    }
+}
+
+@MainActor
+private final class TimedTokenClock {
+    struct SyncKey: Equatable {
+        let focused: Bool
+        let isPageActive: Bool
+        let anchor: PlayerTimelineAnchor
+        let scrubbingProgress: TimeInterval?
+        let committedSeekProgress: TimeInterval?
+        let exitTransition: TimedLineExitTransition?
+        let inactiveOpacity: Double
+        let reducesMotion: Bool
+        let increasedContrast: Bool
+        let fontSize: CGFloat
+        let readingsHidden: Bool
+        let tokenCount: Int
+    }
+
+    private struct Target {
+        let words: [PlayerLyricWord]
+        let fontSize: CGFloat
+        let isReading: Bool
+    }
+
+    @MainActor
+    private final class DisplayLinkProxy: NSObject {
+        weak var owner: TimedTokenClock?
+
+        @objc func step() {
+            owner?.tick()
+        }
+    }
+
+    private var slots: [TimedTokenSlot] = []
+    private var targets: [Target] = []
+    private var config: SyncKey?
+    private weak var interaction: NowPlayingProgressInteraction?
+    nonisolated(unsafe) private var displayLink: CADisplayLink?
+
+    deinit {
+        displayLink?.invalidate()
+    }
+
+    func prepare(tokens: [LyricPronunciation], config: SyncKey, interaction: NowPlayingProgressInteraction?) {
+        self.config = config
+        self.interaction = interaction
+        let readingSize = config.fontSize * 0.62
+        if targets.count != tokens.count * 2 || slots.count != tokens.count * 2 {
+            var nextTargets: [Target] = []
+            var nextSlots: [TimedTokenSlot] = []
+            nextTargets.reserveCapacity(tokens.count * 2)
+            nextSlots.reserveCapacity(tokens.count * 2)
+            let frame = currentFrame(for: config, interaction: interaction)
+            for token in tokens {
+                let originalTarget = Target(words: token.words, fontSize: config.fontSize, isReading: false)
+                nextTargets.append(originalTarget)
+                nextSlots.append(TimedTokenSlot(renderer(for: originalTarget, config: config, frame: frame)))
+
+                let readingTarget = Target(words: token.readingWords, fontSize: readingSize, isReading: true)
+                nextTargets.append(readingTarget)
+                nextSlots.append(TimedTokenSlot(renderer(for: readingTarget, config: config, frame: frame)))
+            }
+            targets = nextTargets
+            slots = nextSlots
+        } else {
+            for (index, token) in tokens.enumerated() {
+                targets[2 * index] = Target(words: token.words, fontSize: config.fontSize, isReading: false)
+                targets[2 * index + 1] = Target(words: token.readingWords, fontSize: readingSize, isReading: true)
+            }
+        }
+    }
+
+    func slot(at index: Int) -> TimedTokenSlot {
+        slots[index]
+    }
+
+    func setRunning(_ running: Bool) {
+        if running {
+            guard displayLink == nil else { return }
+            let proxy = DisplayLinkProxy()
+            proxy.owner = self
+            let link = CADisplayLink(target: proxy, selector: #selector(DisplayLinkProxy.step))
+            link.add(to: .main, forMode: .common)
+            displayLink = link
+        } else {
+            stop()
+        }
+    }
+
+    func stop() {
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
+    func syncNow() {
+        tick()
+    }
+
+    func tick() {
+        guard let config else { return }
+        let frame = currentFrame(for: config, interaction: interaction)
+        for index in slots.indices {
+            let target = targets[index]
+            if target.isReading && target.words.isEmpty { continue }
+            let next = renderer(for: target, config: config, frame: frame)
+            if slots[index].renderer != next {
+                slots[index].renderer = next
+            }
+        }
+    }
+
+    private func currentFrame(
+        for config: SyncKey,
+        interaction: NowPlayingProgressInteraction?
+    ) -> (time: TimeInterval, exitProgress: Double, isExiting: Bool) {
+        if let activeExit = config.focused ? nil : config.exitTransition {
+            let uptime = ProcessInfo.processInfo.systemUptime
+            return (activeExit.sweepTime(at: uptime), activeExit.progress(at: uptime), true)
+        }
+        let live = config.anchor.elapsed()
+        let currentTime = interaction?.displayProgress(live: live) ?? live
+        return (currentTime, 0, false)
+    }
+
+    private func renderer(
+        for target: Target,
+        config: SyncKey,
+        frame: (time: TimeInterval, exitProgress: Double, isExiting: Bool)
+    ) -> TimedLyricsRenderer {
+        TimedLyricsRenderer(
+            words: target.words,
+            time: frame.time,
+            fontSize: target.fontSize,
+            reducesMotion: config.reducesMotion,
+            increasedContrast: config.increasedContrast,
+            inactiveOpacity: (frame.isExiting || !config.focused) ? config.inactiveOpacity : nil,
+            exitProgress: frame.exitProgress,
+            isExiting: frame.isExiting
+        ).forToken(hidden: target.isReading && config.readingsHidden)
+    }
+}
+
 private struct TimedLyricsLineText: View {
     let line: PlayerLyricLine
     let fontSize: CGFloat
     let foreground: Color
     let inactiveOpacity: Double
     let appearance: LyricsRowAppearance
+    @State private var tokenClock = TimedTokenClock()
 
     var body: some View {
         let original = Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
         let focused = appearance.focused
-        let anchor = appearance.timelineAnchor
-        let interaction = appearance.progressInteraction
         let activeExit = focused ? nil : appearance.exitTransition
+        let anchor = (focused || activeExit != nil) ? appearance.timelineAnchor : .zero
+        let interaction = appearance.progressInteraction
+        let scrubbingProgress = (focused || activeExit != nil) ? interaction?.scrubbingProgress : nil
+        let committedSeekProgress = (focused || activeExit != nil) ? interaction?.committedSeekProgress : nil
         let paused = !appearance.isPageActive
-            || (activeExit == nil && (!focused || anchor.rate <= 0 || interaction?.scrubbingProgress != nil))
+            || (activeExit == nil && (!focused || anchor.rate <= 0 || scrubbingProgress != nil))
+        let readings = appearance.readings
 
-        TimelineView(.animation(paused: paused)) { _ in
-            let live = anchor.elapsed()
-            let currentTime = interaction?.displayProgress(live: live) ?? live
-            let uptime = activeExit != nil ? ProcessInfo.processInfo.systemUptime : 0
-            let renderTime = activeExit?.sweepTime(at: uptime) ?? currentTime
-            let exitProgress = activeExit?.progress(at: uptime) ?? 0
-            let renderer = { (words: [PlayerLyricWord], size: CGFloat) in
-                TimedLyricsRenderer(
-                    words: words, time: renderTime, fontSize: size,
+        Group {
+            if readings.isEmpty {
+                TimelineView(.animation(paused: paused)) { _ in
+                    let live = anchor.elapsed()
+                    let currentTime = interaction?.displayProgress(live: live) ?? live
+                    let uptime = activeExit != nil ? ProcessInfo.processInfo.systemUptime : 0
+                    let renderTime = activeExit?.sweepTime(at: uptime) ?? currentTime
+                    let exitProgress = activeExit?.progress(at: uptime) ?? 0
+                    original.textRenderer(TimedLyricsRenderer(
+                        words: line.words, time: renderTime, fontSize: fontSize,
+                        reducesMotion: appearance.reducesMotion,
+                        increasedContrast: appearance.increasedContrast,
+                        inactiveOpacity: (activeExit != nil || !focused) ? inactiveOpacity : nil,
+                        exitProgress: exitProgress, isExiting: activeExit != nil
+                    ))
+                }
+            } else {
+                let progress = appearance.readingProgress
+                let syncKey = TimedTokenClock.SyncKey(
+                    focused: focused,
+                    isPageActive: appearance.isPageActive,
+                    anchor: anchor,
+                    scrubbingProgress: scrubbingProgress,
+                    committedSeekProgress: committedSeekProgress,
+                    exitTransition: activeExit,
+                    inactiveOpacity: inactiveOpacity,
                     reducesMotion: appearance.reducesMotion,
                     increasedContrast: appearance.increasedContrast,
-                    inactiveOpacity: (activeExit != nil || !focused) ? inactiveOpacity : nil,
-                    exitProgress: exitProgress, isExiting: activeExit != nil
+                    fontSize: fontSize,
+                    readingsHidden: progress == 0,
+                    tokenCount: readings.count
                 )
-            }
-            if appearance.readings.isEmpty {
-                original.textRenderer(renderer(line.words, fontSize))
-            } else {
-                PronouncedLyricsText(tokens: appearance.readings, fontSize: fontSize,
-                                     expanded: appearance.showsReadings, progress: appearance.readingProgress) {
-                    text, words, size in
-                    text.textRenderer(renderer(words, size))
+                let _ = tokenClock.prepare(tokens: readings, config: syncKey, interaction: interaction)
+                PronouncedLyricsText(
+                    tokens: readings,
+                    fontSize: fontSize,
+                    expanded: appearance.showsReadings,
+                    progress: progress
+                ) { slotIndex, text, _, _, _ in
+                    TimedTokenView(text: text, slot: tokenClock.slot(at: slotIndex))
+                }
+                .onAppear {
+                    tokenClock.syncNow()
+                    tokenClock.setRunning(!paused)
+                }
+                .onChange(of: syncKey) { _, _ in
+                    tokenClock.syncNow()
+                    tokenClock.setRunning(!paused)
+                }
+                .onDisappear {
+                    tokenClock.stop()
                 }
             }
         }
@@ -435,7 +627,7 @@ struct LocalLyricsRow: View {
                                 tokens: appearance.readings, fontSize: fontSize,
                                 expanded: appearance.showsReadings, progress: appearance.readingProgress
                             ) {
-                                text, _, _ in text
+                                _, text, _, _, _ in text
                             }
                         } else {
                             Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
@@ -467,6 +659,7 @@ struct LocalLyricsRow: View {
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .foregroundStyle(foreground.opacity(opacity))
+                .compositingGroup()
                 .modifier(LyricsFocusBlur(radius: radius, amount: appearance.focused ? 0 : 1))
                 .blendMode(foreground == .white ? .plusLighter : .normal)
                 .background {
@@ -763,7 +956,7 @@ final class NativeLyricCell: UITableViewCell {
         var targets = cachedFadeTargets.allObjects.compactMap { $0 as? CALayer }.filter { $0.superlayer != nil }
         if needsFadeTargetDiscovery || inEdgeFadeZone || targets.isEmpty {
             targets.removeAll(keepingCapacity: true)
-            collectTargets(in: layer, targets: &targets)
+            collectTargets(in: contentHost?.layer ?? layer, targets: &targets)
             cachedFadeTargets.count = 0
             for target in targets {
                 cachedFadeTargets.addPointer(Unmanaged.passUnretained(target).toOpaque())
@@ -798,20 +991,27 @@ final class NativeLyricCell: UITableViewCell {
     }
 
     @discardableResult private func collectTargets(in layer: CALayer, targets: inout [CALayer]) -> Bool {
-        let start = targets.count
         let hasFilter = layer.compositingFilter != nil
+        let customMask = layer.mask != nil && !(layer.mask is LyricsEdgeMaskLayer)
+        if hasFilter && !customMask {
+            if needsFadeTargetDiscovery {
+                for child in layer.sublayers ?? [] { removeEdgeMask(in: child) }
+            }
+            targets.append(layer)
+            return true
+        }
+        let start = targets.count
         var childHasFilter = false
         for child in layer.sublayers ?? [] {
             let filtered = collectTargets(in: child, targets: &targets)
             childHasFilter = childHasFilter || filtered
         }
-        let customMask = layer.mask != nil && !(layer.mask is LyricsEdgeMaskLayer)
-        if (hasFilter || !childHasFilter) && !customMask {
+        if !childHasFilter && !customMask {
             for child in targets[start...] where child.mask is LyricsEdgeMaskLayer { child.mask = nil }
             targets.removeSubrange(start...)
             targets.append(layer)
         } else if layer.mask is LyricsEdgeMaskLayer { layer.mask = nil }
-        return hasFilter || childHasFilter
+        return childHasFilter
     }
 }
 
