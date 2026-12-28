@@ -136,11 +136,16 @@ extension NativeLyricsScrollView {
         let lineHeight = LyricsFontMetrics.boldLineHeight(size: input.fontSize)
         let tableFade = fade.shifted(by: Self.viewportOverscan)
         for cell in cells {
-            if translationOpacityMotion == nil,
-               cell.appearance.rawTranslationOpacityMultiplier < 0.999 || cell.hasFadingOutTranslationOverflow {
-                cell.finishTranslationFade()
+            guard let row = indexPath(for: cell)?.row, renderedLines.indices.contains(row) else {
+                if translationOpacityMotion == nil,
+                   cell.appearance.rawTranslationOpacityMultiplier < 0.999 || cell.hasFadingOutTranslationOverflow {
+                    cell.finishTranslationFade()
+                }
+                continue
             }
-            guard let row = indexPath(for: cell)?.row, renderedLines.indices.contains(row) else { continue }
+            if translationOpacityMotion == nil {
+                reconcileSupplementalState(for: cell, at: row)
+            }
             let id = renderedLines[row].id
             if isCollapsedInterludeRow(row) {
                 cell.setContentHidden(true)

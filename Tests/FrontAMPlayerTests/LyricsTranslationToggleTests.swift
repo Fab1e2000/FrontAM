@@ -101,21 +101,81 @@ struct LyricsTranslationToggleTests {
         }
     }
 
-    @Test("Japanese katakana sokuon strips raw ICU ~tsu placeholder and doubles following consonant")
+    @Test("Chinese pronunciation omits tone marks while preserving ü in standard pinyin")
+    func chinesePronunciationStripsTones() {
+        let toneVowels = CharacterSet(charactersIn: "āáǎàēéěèīíǐìōóǒòūúǔùǖǘǚǜ")
+        let cases: [(String, [String])] = [
+            ("今天一起听音乐，OK？", ["jintian", "yiqi", "ting", "yinyue"]),
+            ("绿色的女孩去旅行", ["lüse", "de", "nühai", "qu", "lüxing"]),
+            ("略微有些虐心", ["lüewei", "you", "xie", "nüe", "xin"]),
+            ("臺灣的天空", ["tai", "wan", "de", "tiankong"])
+        ]
+        for (text, expected) in cases {
+            let line = PlayerLyricLine(id: 0, time: 0, text: text)
+            let tokens = LyricPronunciation.tokens(for: line, language: .chinese)
+            #expect(tokens.map(\.original).joined() == text)
+            let readings = tokens.map(\.reading).filter { !$0.isEmpty }
+            #expect(readings == expected)
+            for reading in readings {
+                #expect(reading.unicodeScalars.allSatisfy { !toneVowels.contains($0) && !(0x0300...0x036F).contains($0.value) })
+            }
+        }
+    }
+
+    @Test("Japanese katakana sokuon strips raw ICU ~tsu placeholder and joins adverbial と")
     func japaneseKatakanaSokuonRemovesRawTsuPlaceholder() {
         let cases: [(String, [String])] = [
-            ("グッと", ["gut", "to"]),
-            ("パッと", ["pat", "to"]),
-            ("ピタッと", ["pitat", "to"]),
-            ("アッ！", ["a"])
+            ("グッと", ["gutto"]),
+            ("パッと", ["patto"]),
+            ("ピタッと", ["pitatto"]),
+            ("アッ！", ["a"]),
+            ("ふっ…と", ["fu", "to"])
         ]
         for (text, expected) in cases {
             let line = PlayerLyricLine(id: 0, time: 0, text: text)
             let tokens = LyricPronunciation.tokens(for: line, language: .japanese)
             #expect(tokens.map(\.original).joined() == text)
             let readings = tokens.map(\.reading).filter { !$0.isEmpty }
-            #expect(!readings.contains(where: { $0.contains("~tsu") }))
+            #expect(!readings.contains(where: { $0.contains("~") }))
             #expect(readings == expected)
+        }
+    }
+
+    @Test("Japanese pronunciation cleans ICU artifacts, modern Hepburn spelling, and common lyric readings")
+    func japanesePronunciationNormalization() {
+        let cases: [(String, [String])] = [
+            ("ねぇ、あぁ、まぁ", ["nee", "aa", "maa"]),
+            ("ほらぁ、えぇぇ", ["horaa", "eee"]),
+            ("ヴァイオリンとヴィーナス", ["vaiorin", "to", "vīnasu"]),
+            ("ウィンクとウェーブとウォーター", ["winku", "to", "wēbu", "to", "wōtā"]),
+            ("トゥナイトとドゥーとデュエット", ["tunaito", "to", "dū", "to", "dyuetto"]),
+            ("ふぇありー、もーっと", ["fe", "arī", "mōtto"]),
+            ("気づいたつづき、ちぢまるはなぢ", ["kizuita", "tsuzuki", "chijimaru", "hanaji"]),
+            ("みんな、そんな、どんな、案内、残念", ["minna", "sonna", "donna", "annai", "zannen"]),
+            ("恋愛、今夜", ["ren'ai", "kon'ya"]),
+            ("こんにちは、こんばんは", ["konnichiwa", "konbanwa"]),
+            ("あるいは、もしくは", ["aruiwa", "moshikuwa"]),
+            ("は？", ["ha"]),
+            ("あっは", ["ahha"]),
+            ("「さよなら」は", ["sayonara", "wa"]),
+            ("私とあなた", ["watashi", "to", "anata"]),
+            ("グッバイ 君の運命", ["gubbai", "kimi", "no", "unmei"]),
+            ("田中君", ["tanaka", "kun"]),
+            ("何もない、何が、何で、何人", ["nani", "mo", "nai", "nani", "ga", "nan", "de", "nan", "nin"]),
+            ("また明日ね", ["mata", "ashita", "ne"]),
+            ("待ってて", ["mattete"]),
+            ("ストーリー", ["sutōrī"])
+        ]
+        for (text, expected) in cases {
+            let line = PlayerLyricLine(id: 0, time: 0, text: text)
+            let tokens = LyricPronunciation.tokens(for: line, language: .japanese)
+            #expect(tokens.map(\.original).joined() == text)
+            let readings = tokens.map(\.reading).filter { !$0.isEmpty }
+            #expect(!readings.contains(where: { $0.contains("~") }), "Unexpected ~ artifact in \(text): \(readings)")
+            #expect(readings == expected, "Mismatch for \(text)")
+            for reading in readings {
+                #expect(reading == reading.precomposedStringWithCanonicalMapping, "Expected NFC reading for \(text)")
+            }
         }
     }
 
@@ -1159,5 +1219,108 @@ struct LyricsTranslationToggleTests {
         #expect(progressInteraction.displayProgress(live: 18.05) == 18.05)
         // Once latched as caught up, advancing back past 18.6 must follow live rather than snapping back to 18.0.
         #expect(progressInteraction.displayProgress(live: 18.65) == 18.65)
+    }
+
+    @Test("UIKit-prepared cells with stale expanded or mid-transition reading state collapse cleanly on display")
+    func stalePreparedCellsCollapsePronunciationOnDisplay() throws {
+        struct Harness: View {
+            let lyrics: PlayerLyrics
+            let pronunciation: LyricLanguage?
+            let activeID: Int
+            @State private var isHidden = false
+
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: 160,
+                    isActive: true,
+                    isPageVisible: true,
+                    isInterfaceHidden: $isHidden,
+                    onSeek: { _ in },
+                    topOverlayHeight: 80,
+                    showsTranslation: false
+                )
+                .environment(\.lyricOptions, LyricOptions(
+                    language: .japanese,
+                    showsPronunciation: pronunciation != nil,
+                    hasTranslation: false
+                ))
+            }
+        }
+
+        let lyrics = PlayerLyrics(lines: (0..<28).map { index in
+            PlayerLyricLine(
+                id: index,
+                time: Double(index) * 3,
+                text: "忘れた物を取りに帰るように青い空を見上げて \(index)"
+            )
+        })
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 874)) as! UIWindow
+        let host = UIHostingController(rootView: Harness(lyrics: lyrics, pronunciation: .japanese, activeID: 12))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func pump(_ seconds: TimeInterval = 0.06) {
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+            host.view.layoutIfNeeded()
+        }
+        func findTable(in root: UIView) -> NativeLyricsScrollView? {
+            if let table = root as? NativeLyricsScrollView { return table }
+            for sub in root.subviews {
+                if let found = findTable(in: sub) { return found }
+            }
+            return nil
+        }
+
+        pump(0.1)
+        let table = try #require(findTable(in: host.view))
+
+        // Simulate a cell UIKit prepared before pronunciation was hidden (still expanded at progress 1).
+        let staleExpandedCell = NativeLyricCell(style: .default, reuseIdentifier: NativeLyricCell.reuseIdentifier)
+        table.configure(staleExpandedCell, at: 20)
+        #expect(staleExpandedCell.appearance.rawShowsReadings == true)
+        #expect(staleExpandedCell.appearance.rawReadingProgress == 1)
+
+        // Toggle pronunciation OFF and settle the collapse motion.
+        host.rootView = Harness(lyrics: lyrics, pronunciation: nil, activeID: 12)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        if let motion = table.translationOpacityMotion {
+            table.stepTranslationOpacityMotion(now: motion.startTime + 1.25)
+        }
+        pump(0.06)
+        #expect(table.translationOpacityMotion == nil)
+
+        // Case 1: UIKit surfaces the pre-toggle prepared cell via willDisplay without calling cellForRowAt.
+        table.tableView(table, willDisplay: staleExpandedCell, forRowAt: IndexPath(row: 20, section: 0))
+        #expect(staleExpandedCell.appearance.rawShowsReadings == false)
+        #expect(staleExpandedCell.appearance.rawReadingProgress == 0)
+        #expect(staleExpandedCell.appearance.rawReadingOffset == 0)
+
+        // Case 2: UIKit surfaces a cell prepared mid-collapse (showsReadings=false, stuck readingProgress=0.88).
+        let staleMidCollapseCell = NativeLyricCell(style: .default, reuseIdentifier: NativeLyricCell.reuseIdentifier)
+        table.configure(staleMidCollapseCell, at: 21)
+        staleMidCollapseCell.beginReadingTransition(from: 0.88, offset: 22)
+        #expect(staleMidCollapseCell.appearance.rawShowsReadings == false)
+        #expect(staleMidCollapseCell.appearance.rawReadingProgress == 0.88)
+        table.tableView(table, willDisplay: staleMidCollapseCell, forRowAt: IndexPath(row: 21, section: 0))
+        #expect(staleMidCollapseCell.appearance.rawShowsReadings == false)
+        #expect(staleMidCollapseCell.appearance.rawReadingProgress == 0)
+        #expect(staleMidCollapseCell.appearance.rawReadingOffset == 0)
+
+        // Case 3: Advancing across the rest of the track must leave zero rows with stuck readings.
+        for nextID in stride(from: 13, through: 25, by: 2) {
+            host.rootView = Harness(lyrics: lyrics, pronunciation: nil, activeID: nextID)
+            pump(0.05)
+            for cell in table.visibleRows {
+                #expect(cell.appearance.rawShowsReadings == false)
+                #expect(cell.appearance.rawReadingProgress == 0)
+                #expect(cell.appearance.rawReadingOffset == 0)
+            }
+        }
     }
 }

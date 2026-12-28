@@ -732,6 +732,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         if cell.appearance.rawIsPageActive != input.isActive {
             cell.appearance.isPageActive = input.isActive
         }
+        reconcileSupplementalState(for: cell, at: indexPath.row)
     }
 
     func tableView(_ tableView: UITableView, didEndDisplaying cell: UITableViewCell,
@@ -746,7 +747,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         }
     }
 
-    func configure(_ cell: NativeLyricCell, at index: Int) {
+    func configure(_ cell: NativeLyricCell, at index: Int, preservesMotion: Bool? = nil) {
         guard let input, renderedLines.indices.contains(index) else { return }
         if isCollapsedInterludeRow(index) {
             pendingAnimatedFocusCells.remove(cell)
@@ -782,7 +783,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             interludeInterval: interludeInterval,
             progressInteraction: input.progressInteraction,
             initialBlurRadius: initialBlurRadius,
-            preservesMotion: isReconfiguringTranslations, tokens: readings(at: index, line: line),
+            preservesMotion: preservesMotion ?? isReconfiguringTranslations, tokens: readings(at: index, line: line),
             showsReadings: pronunciation != nil, initialReadingProgress: readingProgress
         )
         cell.appearance.onTap = { [weak self, weak cell] in
@@ -810,6 +811,88 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             cell.setContentHidden(false)
         }
         setNeedsLayout()
+    }
+
+    private func residentIndexPathsForReconfigure() -> [IndexPath] {
+        var paths = Set(indexPathsForVisibleRows ?? [])
+        for cell in subviews.compactMap({ $0 as? NativeLyricCell }) {
+            if let path = indexPath(for: cell), renderedLines.indices.contains(path.row) {
+                paths.insert(path)
+            }
+        }
+        return paths.sorted()
+    }
+
+    private func staleVisibleSupplementalIndexPaths() -> [IndexPath] {
+        let expectedReadings = pronunciation != nil
+        var stale: [IndexPath] = []
+        for cell in visibleRows {
+            guard let path = indexPath(for: cell),
+                  renderedLines.indices.contains(path.row),
+                  !isCollapsedInterludeRow(path.row) else { continue }
+            if cell.appearance.rawShowsReadings != expectedReadings
+                || cell.appearance.rawShowsTranslation != renderedShowsTranslation {
+                stale.append(path)
+            }
+        }
+        return stale
+    }
+
+    /// Reconciles UIKit-prepared or offscreen cells whose supplemental flags or reading progress
+    /// went stale across a pronunciation or translation toggle.
+    func reconcileSupplementalState(for cell: NativeLyricCell, at row: Int) {
+        guard renderedLines.indices.contains(row), !isCollapsedInterludeRow(row) else { return }
+        let expectedReadings = pronunciation != nil
+        if cell.appearance.rawShowsReadings != expectedReadings
+            || cell.appearance.rawShowsTranslation != renderedShowsTranslation {
+            configure(cell, at: row, preservesMotion: true)
+            cell.invalidateIntrinsicContentSize()
+            if translationOpacityMotion != nil {
+                syncReadingMotion(for: cell)
+            } else if !isReconfiguringTranslations, readingProgress == nil {
+                cell.finishTranslationFade()
+            }
+            return
+        }
+        if translationOpacityMotion != nil {
+            syncReadingMotion(for: cell)
+            return
+        }
+        guard !isReconfiguringTranslations, readingProgress == nil else { return }
+        let targetProgress: CGFloat = expectedReadings ? 1 : 0
+        if abs(cell.appearance.rawReadingProgress - targetProgress) > 0.001
+            || abs(cell.appearance.rawReadingOffset) > 0.001
+            || cell.appearance.rawTranslationOpacityMultiplier < 0.999
+            || cell.hasFadingOutTranslationOverflow {
+            cell.finishTranslationFade()
+        }
+    }
+
+    private func reconcileStaleResidentCellsAfterReconfigure(
+        anchor: Int?,
+        targetScreenY: CGFloat?,
+        convergesToFocus: Bool
+    ) {
+        let staleVisible = staleVisibleSupplementalIndexPaths()
+        if !staleVisible.isEmpty {
+            reconfigureRows(at: staleVisible)
+            alignTableOffset(
+                toAnchor: anchor,
+                targetScreenY: targetScreenY,
+                convergesToFocus: convergesToFocus
+            )
+        }
+        let expectedReadings = pronunciation != nil
+        for cell in subviews.compactMap({ $0 as? NativeLyricCell }) {
+            guard let path = indexPath(for: cell),
+                  renderedLines.indices.contains(path.row),
+                  !isCollapsedInterludeRow(path.row) else { continue }
+            if cell.appearance.rawShowsReadings != expectedReadings
+                || cell.appearance.rawShowsTranslation != renderedShowsTranslation {
+                configure(cell, at: path.row, preservesMotion: true)
+                cell.invalidateIntrinsicContentSize()
+            }
+        }
     }
 
     private func revealTranslations(_ showsTranslation: Bool, animated: Bool, refocus: Bool) {
@@ -870,20 +953,25 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         holdsTranslationAnchor = !convergesAnchorToFocus && anchor != nil
 
         guard animated, bounds.width > 0, bounds.height > 0 else {
-            let visibleIndexPaths = indexPathsForVisibleRows ?? []
             positioning = true
             UIView.performWithoutAnimation {
-                for cell in visibleRows where cell.transform != .identity {
+                for cell in subviews.compactMap({ $0 as? NativeLyricCell }) where cell.transform != .identity {
                     cell.transform = .identity
                 }
                 input?.rowGeometry.reset()
-                if !renderedLines.isEmpty, !visibleIndexPaths.isEmpty {
-                    reconfigureRows(at: visibleIndexPaths)
+                let reconfigurePaths = residentIndexPathsForReconfigure()
+                if !renderedLines.isEmpty, !reconfigurePaths.isEmpty {
+                    reconfigureRows(at: reconfigurePaths)
                 } else {
                     reloadData()
                 }
                 alignTableOffset(
                     toAnchor: anchor,
+                    targetScreenY: anchorOldScreenY,
+                    convergesToFocus: convergesAnchorToFocus
+                )
+                reconcileStaleResidentCellsAfterReconfigure(
+                    anchor: anchor,
                     targetScreenY: anchorOldScreenY,
                     convergesToFocus: convergesAnchorToFocus
                 )
@@ -899,7 +987,6 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         var readingOffsets: [ObjectIdentifier: CGFloat] = [:]
         var readingDisplacements: [ObjectIdentifier: CGFloat] = [:]
         var fadeStartOpacities: [ObjectIdentifier: Double] = [:]
-        let visibleIndexPaths = indexPathsForVisibleRows ?? []
         positioning = true
         if changesReadings { readingProgress = readingStart }
         isReconfiguringTranslations = true
@@ -908,13 +995,19 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 cell.transform = .identity
             }
             input?.rowGeometry.reset()
-            if !renderedLines.isEmpty, !visibleIndexPaths.isEmpty {
-                reconfigureRows(at: visibleIndexPaths)
+            let reconfigurePaths = residentIndexPathsForReconfigure()
+            if !renderedLines.isEmpty, !reconfigurePaths.isEmpty {
+                reconfigureRows(at: reconfigurePaths)
             } else {
                 reloadData()
             }
             alignTableOffset(
                 toAnchor: anchor,
+                targetScreenY: anchorOldScreenY,
+                convergesToFocus: convergesAnchorToFocus
+            )
+            reconcileStaleResidentCellsAfterReconfigure(
+                anchor: anchor,
                 targetScreenY: anchorOldScreenY,
                 convergesToFocus: convergesAnchorToFocus
             )
@@ -975,18 +1068,21 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 let wasHiddenBeforeToggle = wasContentHiddenByRow[row] == true
                 let hasLineTranslation = renderedLines.indices.contains(row)
                     && !renderedLines[row].translation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                if changesReadings, let tokens = pronunciationCache[row], !tokens.isEmpty {
-                    let preToggleHeight = oldHeightByRow[row] ?? estimatedPreToggleRowHeight(
-                        forRow: row,
-                        currentCell: cell,
-                        wasShowingTranslation: wasShowingTranslation,
-                        wasShowingPronunciation: wasShowingPronunciation
-                    )
-                    let offset = preToggleHeight - cell.bounds.height
-                        + (oldReadingOffsetByRow[row] ?? 0)
-                    cell.beginReadingTransition(from: readingStart, offset: offset)
-                    readingOffsets[ObjectIdentifier(cell)] = offset
-                    fadeCells.add(cell)
+                if changesReadings, renderedLines.indices.contains(row) {
+                    let tokens = readings(at: row, line: renderedLines[row])
+                    if !tokens.isEmpty {
+                        let preToggleHeight = oldHeightByRow[row] ?? estimatedPreToggleRowHeight(
+                            forRow: row,
+                            currentCell: cell,
+                            wasShowingTranslation: wasShowingTranslation,
+                            wasShowingPronunciation: wasShowingPronunciation
+                        )
+                        let offset = preToggleHeight - cell.bounds.height
+                            + (oldReadingOffsetByRow[row] ?? 0)
+                        cell.beginReadingTransition(from: readingStart, offset: offset)
+                        readingOffsets[ObjectIdentifier(cell)] = offset
+                        fadeCells.add(cell)
+                    }
                 } else if !changesReadings, hasLineTranslation {
                     if showsTranslation {
                         let startOpacity = wasHiddenBeforeToggle

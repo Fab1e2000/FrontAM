@@ -55,22 +55,28 @@ struct LyricPronunciation: Equatable, Sendable {
             }
             let original = source.substring(with: range)
             var reading = ""
-            if LyricLanguage.detect(original) != nil,
-               let latin = CFStringTokenizerCopyCurrentTokenAttribute(tokenizer,
-                    kCFStringTokenizerAttributeLatinTranscription) as? String,
-               LyricLanguage.detect(latin) == nil {
+            if locale == .japanese, isProlongedSoundMarkOnly(original) {
+                reading = original
+            } else if LyricLanguage.detect(original) != nil,
+                      let latin = CFStringTokenizerCopyCurrentTokenAttribute(tokenizer,
+                           kCFStringTokenizerAttributeLatinTranscription) as? String,
+                      LyricLanguage.detect(latin) == nil {
                 reading = latin
-                if locale == .japanese {
-                    if original == "は" { reading = "wa" }
-                    if original == "へ" { reading = "e" }
-                    if original == "を" { reading = "o" }
-                }
             }
             spans.append((range, reading))
             cursor = NSMaxRange(range)
         }
-        guard spans.contains(where: { !$0.reading.isEmpty }) else { return [] }
         if cursor < source.length { spans.append((NSRange(location: cursor, length: source.length - cursor), "")) }
+
+        if locale == .japanese {
+            spans = normalizeJapaneseSpans(spans, in: source)
+        } else if locale == .chinese {
+            spans = spans.map { span in
+                guard !span.reading.isEmpty else { return span }
+                return (span.range, stripChineseTones(span.reading))
+            }
+        }
+        guard spans.contains(where: { !$0.reading.isEmpty }) else { return [] }
 
         // A timed syllable may straddle a dictionary boundary. Split its duration, never restart it.
         var offset = 0
@@ -80,21 +86,9 @@ struct LyricPronunciation: Equatable, Sendable {
             return (range, word)
         }
         guard timed.isEmpty || line.words.map(\.text).joined() == text else { return [] }
-        let parts = spans.enumerated().map { index, span in
+        let parts = spans.map { span -> Self in
             let original = source.substring(with: span.range)
-            var reading = span.reading
-            if locale == .japanese, original.hasSuffix("っ") || original.hasSuffix("ッ"), reading.hasSuffix("~tsu") {
-                // The tokenizer may put the small tsu on the stem, before the consonant it doubles.
-                reading.removeLast(4)
-                if index + 1 < spans.count {
-                    let next = spans[index + 1].reading
-                    if let consonant = next.first, "kstp".contains(consonant) {
-                        reading.append(consonant)
-                    } else if next.hasPrefix("ch") {
-                        reading.append("t")
-                    }
-                }
-            }
+            let reading = span.reading
             let words = timed.compactMap { range, word -> PlayerLyricWord? in
                 let overlap = NSIntersectionRange(range, span.range)
                 guard overlap.length > 0 else { return nil }
@@ -104,7 +98,7 @@ struct LyricPronunciation: Equatable, Sendable {
                                        end: start + Double(overlap.length) * step)
             }
             let readingWords: [PlayerLyricWord]
-            if let first = words.first, let last = words.last {
+            if let first = words.first, let last = words.last, !reading.isEmpty {
                 readingWords = [PlayerLyricWord(text: reading, start: first.start, end: last.end)]
             } else {
                 readingWords = []
@@ -115,12 +109,248 @@ struct LyricPronunciation: Equatable, Sendable {
         return groupJapaneseEndings(parts)
     }
 
+    /// Remove Mandarin tone diacritics while rendering `lü` / `nü` in standard pinyin.
+    private static func stripChineseTones(_ reading: String) -> String {
+        let stripped = String(reading.decomposedStringWithCanonicalMapping.unicodeScalars.filter { scalar in
+            !(0x0300...0x036F).contains(scalar.value)
+        })
+        return stripped
+            .replacingOccurrences(of: "lv", with: "lü")
+            .replacingOccurrences(of: "nv", with: "nü")
+    }
+
+    private static func isProlongedSoundMarkOnly(_ text: String) -> Bool {
+        !text.isEmpty && text.unicodeScalars.allSatisfy { $0.value == 0x30FC }
+    }
+
+    private static let smallKanaCharacters: Set<Character> = Set("ぁぃぅぇぉゃゅょゎっァィゥェォャュョヮッ")
+
+    private static func isSmallKanaOnly(_ text: String) -> Bool {
+        !text.isEmpty && text.allSatisfy { smallKanaCharacters.contains($0) }
+    }
+
+    private static func lengthenTrailingVowel(_ reading: String) -> String {
+        let nfd = reading.decomposedStringWithCanonicalMapping
+        guard let last = nfd.unicodeScalars.last else { return reading }
+        if last.value == 0x0304 { return nfd }
+        switch last {
+        case "a", "i", "u", "e", "o":
+            return nfd + "\u{0304}"
+        default:
+            return nfd
+        }
+    }
+
+    private static func normalizeJapaneseSpans(
+        _ rawSpans: [(range: NSRange, reading: String)],
+        in source: NSString
+    ) -> [(range: NSRange, reading: String)] {
+        // 1. Re-attach dangling small kana, prolonged sound marks, and leading sokuon tokens.
+        var merged: [(range: NSRange, original: String, reading: String)] = []
+        merged.reserveCapacity(rawSpans.count)
+        for span in rawSpans {
+            let original = source.substring(with: span.range)
+            if let last = merged.last,
+               NSMaxRange(last.range) == span.range.location,
+               !last.reading.isEmpty {
+                if isProlongedSoundMarkOnly(original) {
+                    merged[merged.count - 1] = (
+                        NSUnionRange(last.range, span.range),
+                        last.original + original,
+                        lengthenTrailingVowel(last.reading)
+                    )
+                    continue
+                }
+                if isSmallKanaOnly(original), !span.reading.isEmpty {
+                    merged[merged.count - 1] = (
+                        NSUnionRange(last.range, span.range),
+                        last.original + original,
+                        last.reading + span.reading
+                    )
+                    continue
+                }
+                if last.original.hasSuffix("ー"),
+                   let firstChar = original.first, (firstChar == "っ" || firstChar == "ッ"),
+                   !span.reading.isEmpty {
+                    merged[merged.count - 1] = (
+                        NSUnionRange(last.range, span.range),
+                        last.original + original,
+                        last.reading + span.reading
+                    )
+                    continue
+                }
+            }
+            let reading = isProlongedSoundMarkOnly(original) ? "" : span.reading
+            merged.append((span.range, original, reading))
+        }
+
+        // 2. Apply contextual Japanese reading corrections (particles & high-frequency misreadings).
+        let naniFollowingTokens: Set<String> = [
+            "も", "が", "を", "に", "へ", "より", "から", "まで", "しか", "さえ", "こそ", "か", "一", "ひとつ"
+        ]
+        var normalized: [(range: NSRange, original: String, reading: String)] = merged.enumerated().map { index, item in
+            guard !item.reading.isEmpty else { return item }
+            var reading = item.reading
+            switch item.original {
+            case "を":
+                reading = "o"
+            case "は":
+                if isParticleContext(at: index, in: merged) { reading = "wa" }
+            case "へ":
+                if isParticleContext(at: index, in: merged) { reading = "e" }
+            case "こんにちは":
+                reading = "konnichiwa"
+            case "こんばんは":
+                reading = "konbanwa"
+            case "あるいは":
+                reading = "aruiwa"
+            case "もしくは":
+                reading = "moshikuwa"
+            case "私":
+                if reading == "watakushi" { reading = "watashi" }
+            case "今日":
+                if reading == "kon'nichi" { reading = "kyou" }
+            case "明日":
+                if reading == "asu" { reading = "ashita" }
+            case "君":
+                if reading == "kun", isPronounKimiContext(at: index, in: merged) {
+                    reading = "kimi"
+                }
+            case "何":
+                if reading == "nan" {
+                    let next = index + 1 < merged.count ? merged[index + 1] : nil
+                    if next == nil || next?.reading.isEmpty == true
+                        || (next.map { naniFollowingTokens.contains($0.original) } == true) {
+                        reading = "nani"
+                    }
+                }
+            default:
+                break
+            }
+            reading = normalizeJapaneseRomajiBody(reading)
+            return (item.range, item.original, reading)
+        }
+
+        // 3. Resolve trailing sokuon placeholders against the normalized following token, then compose NFC.
+        for index in normalized.indices {
+            var reading = normalized[index].reading
+            guard !reading.isEmpty else { continue }
+            if reading.hasSuffix("~tsu") {
+                reading.removeLast(4)
+                if index + 1 < normalized.count,
+                   NSMaxRange(normalized[index].range) == normalized[index + 1].range.location {
+                    let next = normalized[index + 1].reading
+                    if next.hasPrefix("ch") {
+                        reading.append("t")
+                    } else if let consonant = next.first, "bcdfghjkpstz".contains(consonant) {
+                        reading.append(consonant)
+                    }
+                }
+            }
+            reading = reading
+                .replacingOccurrences(of: "~", with: "")
+                .replacingOccurrences(of: "n'n", with: "nn")
+                .precomposedStringWithCanonicalMapping
+            normalized[index].reading = reading
+        }
+
+        return normalized.map { ($0.range, $0.reading) }
+    }
+
+    private static let clauseBreakingScalars: Set<UnicodeScalar> = Set(
+        "、。，．！？…!?,.:;「『（([【〈《—–―-\n\r".unicodeScalars
+    )
+
+    private static func isParticleContext(
+        at index: Int,
+        in spans: [(range: NSRange, original: String, reading: String)]
+    ) -> Bool {
+        var cursor = index - 1
+        while cursor >= 0 {
+            let previous = spans[cursor].original
+            let trimmed = previous.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                cursor -= 1
+                continue
+            }
+            if let lastChar = trimmed.last, lastChar == "っ" || lastChar == "ッ" {
+                return false
+            }
+            if let lastScalar = trimmed.unicodeScalars.last, clauseBreakingScalars.contains(lastScalar) {
+                return false
+            }
+            return true
+        }
+        return false
+    }
+
+    private static func isPronounKimiContext(
+        at index: Int,
+        in spans: [(range: NSRange, original: String, reading: String)]
+    ) -> Bool {
+        guard index > 0 else { return true }
+        let previous = spans[index - 1].original
+        guard let lastScalar = previous.unicodeScalars.last else { return true }
+        if CharacterSet.whitespacesAndNewlines.contains(lastScalar)
+            || CharacterSet.punctuationCharacters.contains(lastScalar) {
+            return true
+        }
+        // Hiragana immediately before 君 is normally a particle or conjunction, never a family name suffix.
+        return (0x3041...0x3096).contains(lastScalar.value)
+    }
+
+    private static let japaneseDigraphReplacements: [(String, String)] = [
+        ("vu~yu", "vyu"), ("vu~a", "va"), ("vu~i", "vi"), ("vu~e", "ve"), ("vu~o", "vo"),
+        ("fu~yu", "fyu"), ("fu~a", "fa"), ("fu~i", "fi"), ("fu~e", "fe"), ("fu~o", "fo"),
+        ("tsu~a", "tsa"), ("tsu~i", "tsi"), ("tsu~e", "tse"), ("tsu~o", "tso"),
+        ("shi~e", "she"), ("chi~e", "che"), ("ji~e", "je"),
+        ("shi~ya", "sha"), ("shi~yu", "shu"), ("shi~yo", "sho"),
+        ("chi~ya", "cha"), ("chi~yu", "chu"), ("chi~yo", "cho"),
+        ("ji~ya", "ja"), ("ji~yu", "ju"), ("ji~yo", "jo"),
+        ("te~yu", "tyu"), ("de~yu", "dyu"), ("te~i", "ti"), ("de~i", "di"),
+        ("to~u", "tu"), ("do~u", "du"),
+        ("ku~a", "kwa"), ("ku~i", "kwi"), ("ku~e", "kwe"), ("ku~o", "kwo"), ("gu~a", "gwa"),
+        ("u~a", "wa"), ("u~i", "wi"), ("u~e", "we"), ("u~o", "wo"),
+        ("i~e", "ye"),
+        ("ki~ya", "kya"), ("ki~yu", "kyu"), ("ki~yo", "kyo"),
+        ("gi~ya", "gya"), ("gi~yu", "gyu"), ("gi~yo", "gyo"),
+        ("ni~ya", "nya"), ("ni~yu", "nyu"), ("ni~yo", "nyo"),
+        ("hi~ya", "hya"), ("hi~yu", "hyu"), ("hi~yo", "hyo"),
+        ("bi~ya", "bya"), ("bi~yu", "byu"), ("bi~yo", "byo"),
+        ("pi~ya", "pya"), ("pi~yu", "pyu"), ("pi~yo", "pyo"),
+        ("mi~ya", "mya"), ("mi~yu", "myu"), ("mi~yo", "myo"),
+        ("ri~ya", "rya"), ("ri~yu", "ryu"), ("ri~yo", "ryo"),
+    ]
+
+    private static func normalizeJapaneseRomajiBody(_ raw: String) -> String {
+        var result = raw.decomposedStringWithCanonicalMapping
+            .replacingOccurrences(of: "dz", with: "z", options: .literal)
+            .replacingOccurrences(of: "dj", with: "j", options: .literal)
+        for (pattern, replacement) in japaneseDigraphReplacements {
+            result = result.replacingOccurrences(of: pattern, with: replacement, options: .literal)
+        }
+        // Resolve internal ~tsu occurrences before any following consonant within the same token.
+        while let range = result.range(of: "~tsu"), range.upperBound < result.endIndex {
+            let tail = result[range.upperBound...]
+            let doubled: String
+            if tail.hasPrefix("ch") {
+                doubled = "t"
+            } else if let consonant = tail.first, "bcdfghjkpstz".contains(consonant) {
+                doubled = String(consonant)
+            } else {
+                doubled = ""
+            }
+            result.replaceSubrange(range, with: doubled)
+        }
+        return result
+    }
+
     /// Join only adjacent inflections, retaining both timing streams across the boundary.
     private static func groupJapaneseEndings(_ parts: [Self]) -> [Self] {
         var result: [Self] = []
         for part in parts {
             guard let stem = result.last, !stem.reading.isEmpty, !part.reading.isEmpty,
-                  joins(stem: stem.original, ending: part.original) else {
+                  joins(stem: stem.original, ending: part.original, endingReading: part.reading) else {
                 result.append(part)
                 continue
             }
@@ -132,16 +362,20 @@ struct LyricPronunciation: Equatable, Sendable {
         return result
     }
 
-    private static func joins(stem: String, ending: String) -> Bool {
+    private static func joins(stem: String, ending: String, endingReading: String) -> Bool {
         guard let last = stem.last else { return false }
         let startsWithKanji = stem.unicodeScalars.first?.properties.isIdeographic == true
         switch ending {
+        case "と":
+            return last == "っ" || last == "ッ"
+        case "は":
+            return (last == "っ" || last == "ッ") && endingReading == "ha"
         case "て", "た", "てる", "てた", "たり", "たら":
-            if last == "っ" { return true }
+            if last == "っ" || last == "ッ" { return true }
             if ["見", "来", "い", "し", "き", "み", "くれ", "あげ", "でき", "たべ", "まし"].contains(stem) {
                 return true
             }
-            if ending == "た", stem.count > 1, stem.hasSuffix("て") || stem.hasSuffix("で") {
+            if (ending == "た" || ending == "て"), stem.count > 1, stem.hasSuffix("て") || stem.hasSuffix("で") {
                 return startsWithKanji || stem == "して"
             }
             return startsWithKanji && "いきぎしじちにびみりえけげせぜねべめれ".contains(last)
