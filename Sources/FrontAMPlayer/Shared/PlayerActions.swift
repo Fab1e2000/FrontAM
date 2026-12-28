@@ -5,7 +5,7 @@ import UIKit
 
 public struct PlayerAudioQuality: Equatable, Sendable {
     public enum Kind: Sendable {
-        case standard, high, lossless, hiRes, localFile
+        case lossless, hiRes
     }
 
     public let title: String
@@ -13,15 +13,12 @@ public struct PlayerAudioQuality: Equatable, Sendable {
     public var kind: Kind
     public var allowsSettings: Bool
 
-    public init(title: String, detail: String? = nil, kind: Kind, allowsSettings: Bool? = nil) {
+    public init(title: String, detail: String? = nil, kind: Kind, allowsSettings: Bool = true) {
         self.title = title
         self.detail = detail
         self.kind = kind
-        self.allowsSettings = allowsSettings ?? (kind != .localFile)
+        self.allowsSettings = allowsSettings
     }
-
-    public var isLocalFormat: Bool { kind == .localFile }
-
 }
 
 @MainActor struct SongMenuConfiguration {

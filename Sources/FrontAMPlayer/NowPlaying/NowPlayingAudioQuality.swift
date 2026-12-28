@@ -404,24 +404,18 @@ private struct PlayerQualitySymbol: Shape {
             let radius = min(frame.width, frame.height) / 2
             path.addRoundedRect(in: frame, cornerSize: CGSize(width: radius, height: radius))
         }
-        func bars(_ heights: [CGFloat], width: CGFloat, gap: CGFloat, baseline: CGFloat? = nil) {
+        func bars(_ heights: [CGFloat], width: CGFloat, gap: CGFloat) {
             let total = CGFloat(heights.count) * width + CGFloat(heights.count - 1) * gap
             var x = (24 - total) / 2
             for value in heights {
                 let height = max(width, value * 14)
-                let y = baseline.map { $0 - height } ?? 8 - height / 2
-                capsule(CGRect(x: x, y: y, width: width, height: height))
+                capsule(CGRect(x: x, y: 8 - height / 2, width: width, height: height))
                 x += width + gap
             }
         }
         switch kind {
-        case .standard: bars([0.42, 0.78, 0.55], width: 2.8, gap: 2.4)
-        case .high: bars([0.34, 0.66, 0.95, 0.66, 0.34], width: 2.4, gap: 2)
         case .lossless: bars([0.28, 0.6, 1, 0.46, 0.82, 0.56, 0.28], width: 1.9, gap: 1.5)
         case .hiRes: bars([0.2, 0.45, 0.75, 1, 0.5, 0.88, 0.66, 0.4, 0.2], width: 1.45, gap: 1.15)
-        case .localFile:
-            bars([0.38, 0.72, 0.5, 0.6], width: 2.6, gap: 2, baseline: 11.4)
-            capsule(CGRect(x: 3.15, y: 13.55, width: 17.7, height: 1.7))
         }
         return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
             .scaledBy(x: rect.width / 24, y: rect.height / 16))
