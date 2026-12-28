@@ -1,3 +1,4 @@
+import SwiftUI
 import UIKit
 import Testing
 @testable import FrontAMPlayer
@@ -269,6 +270,115 @@ struct TrackSwipeHitPolicyTests {
             #expect(end(controller, sign * 14) == nil)
             #expect(haptics == 1)
         }
+    }
+
+    @Test("Commit and cancel springs glide smoothly across mid-flight frames in mini and full-screen modes")
+    func smoothReleaseSpringProgression() {
+        for (mode, slot, dragX, expectedRebased) in [
+            (TrackSwipeThresholds.compact, CGFloat(200), CGFloat(-70), CGFloat(130)),
+            (TrackSwipeThresholds.fullScreen, CGFloat(340), CGFloat(-200), CGFloat(340 * (1 - 0.58))),
+        ] {
+            let controller = controller(mode)
+            let time = Date(timeIntervalSinceReferenceDate: 100)
+            controller.nowProvider = { time }
+            controller.panBegan(
+                translation: 0,
+                distance: slot,
+                triggerDistance: mode == .fullScreen ? 200 : nil,
+                previous: entry(0),
+                next: entry(2)
+            )
+            controller.panChanged(translation: dragX, previous: entry(0), next: entry(2))
+            var selected: Int?
+            controller.panEnded(
+                translation: dragX,
+                velocity: -1600,
+                song: entry(1).track,
+                previous: entry(0),
+                next: entry(2),
+                reduceMotion: false
+            ) { selected = $0 }
+
+            #expect(selected == 2)
+            #expect(controller.isSettling)
+            #expect(abs(controller.motion.value - expectedRebased) < 0.01)
+
+            var samples: [CGFloat] = []
+            for ms in [40.0, 80.0, 120.0, 160.0] {
+                controller.stepSpringFrame(at: time.addingTimeInterval(ms / 1000.0))
+                samples.append(controller.motion.value)
+            }
+            #expect(samples[0] > samples[1] && samples[1] > samples[2] && samples[2] > samples[3])
+            #expect(samples[1] > expectedRebased * 0.35)
+            #expect(samples[2] > expectedRebased * 0.15)
+            #expect(controller.isSettling)
+
+            controller.stepSpringFrame(at: time.addingTimeInterval(0.9))
+            #expect(!controller.isSettling)
+            #expect(controller.motion.value == 0)
+            #expect(controller.exitingSlot == nil)
+        }
+
+        // Cancel-bounce should also glide smoothly back to rest.
+        let cancelController = controller(.compact)
+        let cancelTime = Date(timeIntervalSinceReferenceDate: 200)
+        cancelController.nowProvider = { cancelTime }
+        cancelController.panBegan(translation: 0, distance: 200, previous: entry(0), next: entry(2))
+        cancelController.panChanged(translation: -45, previous: entry(0), next: entry(2))
+        var cancelledSelection: Int?
+        cancelController.panEnded(
+            translation: -45,
+            velocity: 0,
+            song: entry(1).track,
+            previous: entry(0),
+            next: entry(2),
+            reduceMotion: false
+        ) { cancelledSelection = $0 }
+        #expect(cancelledSelection == nil)
+        #expect(cancelController.isSettling)
+        cancelController.stepSpringFrame(at: cancelTime.addingTimeInterval(0.080))
+        #expect(cancelController.motion.value < -20)
+        cancelController.stepSpringFrame(at: cancelTime.addingTimeInterval(0.120))
+        #expect(cancelController.motion.value < -10)
+        cancelController.stepSpringFrame(at: cancelTime.addingTimeInterval(0.9))
+        #expect(!cancelController.isSettling)
+        #expect(cancelController.motion.value == 0)
+    }
+
+    @Test("Track selection runs before starting the spring clock and preserves motion across synchronous syncTrack")
+    func selectPrecedesSpringStartClock() {
+        let controller = controller(.compact)
+        var time = Date(timeIntervalSinceReferenceDate: 500)
+        controller.nowProvider = { time }
+        controller.syncTrack(song: entry(1).track, queueIndex: 1)
+
+        controller.panBegan(translation: 0, distance: 200, previous: entry(0), next: entry(2))
+        controller.panChanged(translation: -70, previous: entry(0), next: entry(2))
+        controller.panEnded(
+            translation: -70,
+            velocity: -500,
+            song: entry(1).track,
+            previous: entry(0),
+            next: entry(2),
+            reduceMotion: false
+        ) { selectedIndex in
+            #expect(selectedIndex == 2)
+            // Simulate synchronous playback-switch work and immediate track sync before release spring starts.
+            time.addTimeInterval(0.060)
+            controller.syncTrack(song: entry(2).track, queueIndex: 2)
+        }
+
+        #expect(controller.isSettling)
+        #expect(abs(controller.motion.value - 130) < 0.01)
+
+        // Sampling 80ms after select returns must reflect dt = 0.080s, not 0.140s.
+        let expectedAt80ms: CGFloat = 130 + TrackSwipeController.spring.value(
+            target: CGFloat(-130),
+            initialVelocity: CGFloat(-500),
+            time: 0.080
+        )
+        controller.stepSpringFrame(at: time.addingTimeInterval(0.080))
+        #expect(abs(controller.motion.value - expectedAt80ms) < 0.01)
     }
 
     @Test("Rearming requires a real pullback, and reduced motion settles immediately")

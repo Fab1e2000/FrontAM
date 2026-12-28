@@ -256,8 +256,8 @@ struct TrackSwipeViewportInsets: Equatable {
 
 @Observable @MainActor
 final class TrackSwipeController {
-    static let spring = Spring(duration: 0.22, bounce: 0.26)
-    static let maxSpringVelocity: CGFloat = 700
+    static let spring = Spring(duration: 0.38, bounce: 0.18)
+    static let maxSpringVelocity: CGFloat = 500
     private static let rubberBandLimit: CGFloat = 0.45
     static let thresholdFraction: CGFloat = TrackSwipeThresholds.compact.commitFraction
     static let hapticRearmFraction: CGFloat = TrackSwipeThresholds.compact.hapticRearmFraction
@@ -504,8 +504,8 @@ final class TrackSwipeController {
             rawDragOffset = 0
             hapticArmedDirection = 0
 
-            startSpring(from: rebased, velocity: velocity * session.gain, reduceMotion: reduceMotion)
             select(entry.index)
+            startSpring(from: rebased, velocity: velocity * session.gain, reduceMotion: reduceMotion)
             return
         }
 
