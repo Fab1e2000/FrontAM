@@ -20,6 +20,8 @@ struct NowPlayingBottomControls: View {
     let page: NowPlayingPage
     let onPageTap: (NowPlayingPage) -> Void
     let hasLyrics: Bool
+    let singAlong: PlayerSingAlong?
+    let onSingAlongInteraction: () -> Void
     let showsLyricsOptions: Bool
     let showsTranslation: Bool
     let onToggleTranslation: () -> Void
@@ -35,6 +37,8 @@ struct NowPlayingBottomControls: View {
         onPageTap: @escaping (NowPlayingPage) -> Void,
         hasLyrics: Bool,
         showsLyricsOptions: Bool = false,
+        singAlong: PlayerSingAlong?,
+        onSingAlongInteraction: @escaping () -> Void,
         showsTranslation: Bool = true,
         onToggleTranslation: @escaping () -> Void = {},
         onLyricsOptionsMenuVisibilityChange: ((Bool) -> Void)? = nil,
@@ -49,6 +53,8 @@ struct NowPlayingBottomControls: View {
         self.page = page
         self.onPageTap = onPageTap
         self.hasLyrics = hasLyrics
+        self.singAlong = singAlong
+        self.onSingAlongInteraction = onSingAlongInteraction
         self.showsLyricsOptions = showsLyricsOptions
         self.showsTranslation = showsTranslation
         self.onToggleTranslation = onToggleTranslation
@@ -87,15 +93,21 @@ struct NowPlayingBottomControls: View {
                         .fixedSize()
                 }
             }
-            if showsLyricsOptions {
+            if showsLyricsOptions || singAlong != nil {
                 interfaceLayer(.progress) {
                     HStack {
-                        NowPlayingLyricsOptionsButton(
-                            showsTranslation: showsTranslation,
-                            onToggleTranslation: onToggleTranslation,
-                            onMenuVisibilityChange: onLyricsOptionsMenuVisibilityChange
-                        )
+                        if showsLyricsOptions {
+                            NowPlayingLyricsOptionsButton(
+                                showsTranslation: showsTranslation,
+                                onToggleTranslation: onToggleTranslation,
+                                onMenuVisibilityChange: onLyricsOptionsMenuVisibilityChange
+                            )
+                        }
                         Spacer()
+                        if let singAlong {
+                            NowPlayingSingAlongButton(model: singAlong, track: song, onInteraction: onSingAlongInteraction)
+                                .padding(3)
+                        }
                     }
                 }
                 .transition(.opacity)

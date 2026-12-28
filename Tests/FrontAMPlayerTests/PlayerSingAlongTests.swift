@@ -12,6 +12,20 @@ final class PlayerSingAlongTests: XCTestCase {
         duration: 180
     )
 
+    func testPhoneLyricsKeepsSingAlongAccessibleAcrossRotationAndTypeChanges() {
+        let model = PlayerSingAlong()
+        model.isAvailable = { _ in true }
+        model.syncState(isEnabled: true, vocalLevel: 0.25)
+        for accessibility in [false, true] {
+            XCTAssertEqual(PhoneSingAlongPlacement(wide: true, accessibilitySize: accessibility), .overlay)
+            XCTAssertEqual(PhoneSingAlongPlacement(wide: false, accessibilitySize: accessibility),
+                           accessibility ? .stacked : .overlay)
+        }
+        model.setVocalLevel(0.6, for: track)
+        model.setEnabled(false, for: track)
+        XCTAssertEqual(model.state, .init(isEnabled: false, vocalLevel: 0.6))
+    }
+
     func testSetVocalLevelEmitsOnChangeDuringAdjustmentAndHonorsBoundaries() {
         let model = PlayerSingAlong()
         var events: [PlayerSingAlong.State] = []

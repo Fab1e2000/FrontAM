@@ -3,6 +3,14 @@ import FrontAMCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+enum PhoneSingAlongPlacement {
+    case overlay, stacked
+
+    init(wide: Bool, accessibilitySize: Bool) {
+        self = !wide && accessibilitySize ? .stacked : .overlay
+    }
+}
+
 struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     let artworkTransition: ArtworkTransition
     @Environment(PlayerServices.self) private var services: PlayerServices?
@@ -969,6 +977,10 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             song: song, page: page, onPageTap: { selectPage(page == $0 ? .artwork : $0) },
             hasLyrics: lyricsAvailability.canOpenPage,
             showsLyricsOptions: !wide && textSize.isAccessibilitySize && showsLyricsOptionsButton,
+            singAlong: PhoneSingAlongPlacement(wide: wide, accessibilitySize: textSize.isAccessibilitySize) == .stacked
+                && showsSingAlongButton(for: song)
+                ? playerActions?.singAlong : nil,
+            onSingAlongInteraction: { registerAppleMusicControlsActivity() },
             showsTranslation: showsLyricsTranslation,
             onToggleTranslation: toggleLyricsTranslation,
             onLyricsOptionsMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 },
@@ -1039,9 +1051,10 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .accessibilityHidden(!showsLyricsOptionsButton || hidesControls)
     }
 
-    private func singAlongOverlay(for song: PlayerTrack, model: PlayerSingAlong, layout: ReferenceNowPlayingLayout) -> some View {
-        let inset = portraitHorizontalPadding
-        let hidesControls = hidesLyricsControls
+    private func singAlongOverlay(for song: PlayerTrack, model: PlayerSingAlong, layout: ReferenceNowPlayingLayout,
+                                  rows: LandscapePlayerRows?) -> some View {
+        let inset = rows == nil ? portraitHorizontalPadding : 0
+        let hidesControls = hidesLyricsControls || (page == .queue && queueHeaderOffset.isReordering)
         let isShown = page == .lyrics && !hidesControls
         return GeometryReader { proxy in
             NowPlayingSingAlongButton(model: model, track: song, onPressingChange: { touchesControls = $0 }) {
@@ -1072,14 +1085,17 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 $0.opacity(hidesControls ? 0 : 1)
             }
             .padding(3)
-            .position(x: proxy.size.width - 19, y: layout.pageY(506))
+            .position(x: proxy.size.width - (rows == nil ? 19 : ReferenceNowPlayingLayout.selectorEdgeCenter),
+                      y: rows?.volumeY ?? layout.pageY(506))
+            .animation(rotationCoordinator.geometryAnimation(reducesMotion: !animatesPageChanges), value: rows != nil)
         }
         .padding(.horizontal, inset)
         .modifier(NowPlayingPagePresentation(
             isVisible: page == .lyrics, page: .lyrics, selectedPage: page, change: pageChange,
-            animates: animatesPageChanges, isLyricsAccessory: true, phoneLandscape: false
+            animates: animatesPageChanges, isLyricsAccessory: true, phoneLandscape: rows != nil
         ))
         .padding(.horizontal, -inset)
+        .frame(height: rows?.contentBottom)
         .geometryGroup()
         .allowsHitTesting(isShown)
         .accessibilityHidden(!isShown)
@@ -1094,7 +1110,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     private func showsSingAlongButton(for song: PlayerTrack) -> Bool {
-        guard page == .lyrics, !textSize.isAccessibilitySize,
+        guard page == .lyrics,
               let singAlong = playerActions?.singAlong else { return false }
         return singAlong.canPresent(for: song)
     }
@@ -1297,11 +1313,13 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)
                         .animation(rotationAnimation, value: wide)
                 }
-                if !wide, !textSize.isAccessibilitySize, let singAlong = playerActions?.singAlong,
+                if PhoneSingAlongPlacement(wide: wide, accessibilitySize: textSize.isAccessibilitySize) == .overlay,
+                   let singAlong = playerActions?.singAlong,
                    singAlong.canPresent(for: song) {
-                    singAlongOverlay(for: song, model: singAlong, layout: layout)
+                    singAlongOverlay(for: song, model: singAlong, layout: layout, rows: wide ? rows : nil)
                         .frame(width: stageLayout.lyricsOptionsFrame.width, height: stageLayout.lyricsOptionsFrame.height, alignment: .top)
                         .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)
+                        .animation(rotationAnimation, value: wide)
                         .transition(.opacity)
                 }
             } else if !hidesLyricsControls {
