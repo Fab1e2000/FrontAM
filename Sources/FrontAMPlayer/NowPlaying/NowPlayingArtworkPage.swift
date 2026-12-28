@@ -16,7 +16,6 @@ struct NowPlayingArtworkPage: View {
     let artworkNamespace: Namespace.ID
     let usesArtworkTransition: Bool
     let showsArtwork: Bool
-    let onImportLyrics: (() -> Void)?
     let onArtworkFrameChange: (CGRect) -> Void
 
     @State private var artworkBounceScale: CGFloat = 1
@@ -28,7 +27,6 @@ struct NowPlayingArtworkPage: View {
         artworkNamespace: Namespace.ID,
         usesArtworkTransition: Bool = true,
         showsArtwork: Bool = true,
-        onImportLyrics: (() -> Void)? = nil,
         onArtworkFrameChange:
             @escaping (CGRect) -> Void = { _ in }
     ) {
@@ -36,7 +34,6 @@ struct NowPlayingArtworkPage: View {
         self.artworkNamespace = artworkNamespace
         self.usesArtworkTransition = usesArtworkTransition
         self.showsArtwork = showsArtwork
-        self.onImportLyrics = onImportLyrics
         self.onArtworkFrameChange = onArtworkFrameChange
     }
 
@@ -176,7 +173,7 @@ struct NowPlayingArtworkPage: View {
                 .frame(width: slotWidth, height: slotHeight)
                 .position(x: slotLeft + slotWidth / 2, y: slotCenterY)
 
-                NowPlayingSongActions(track: artworkTrack, onImportLyrics: onImportLyrics)
+                NowPlayingSongActions(track: artworkTrack)
                     .fixedSize()
                     .frame(width: ReferenceNowPlayingLayout.actionWidth, height: 44, alignment: .trailing)
                     .contentShape(.rect)

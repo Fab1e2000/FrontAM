@@ -326,7 +326,6 @@ final class PlayerSingAlongTests: XCTestCase {
             singAlong: actions.singAlong,
             onSingAlongPressingChange: { pressingEvents.append($0) },
             onSingAlongInteraction: {},
-            onImportLyrics: nil,
             isInterfaceHidden: false
         )
         .environment(state)

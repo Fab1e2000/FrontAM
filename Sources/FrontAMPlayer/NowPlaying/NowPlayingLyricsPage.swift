@@ -8,9 +8,9 @@ enum NowPlayingLyricsPresentation: Equatable {
 
 struct NowPlayingLyricsContent {
     let lyrics: PlayerLyrics?
-    let error: NowPlayingLyricsModel.Failure?
+    let error: String?
 
-    init(availability: NowPlayingLyricsModel.Availability, lyrics: PlayerLyrics?, error: NowPlayingLyricsModel.Failure?) {
+    init(availability: NowPlayingLyricsModel.Availability, lyrics: PlayerLyrics?, error: String?) {
         self.lyrics = availability == .available ? lyrics : nil
         self.error = availability == .loading ? nil : error
     }
@@ -27,8 +27,7 @@ struct NowPlayingLyricsPage: View {
 
     let song: PlayerTrack
     let lyrics: PlayerLyrics?
-    let failure: NowPlayingLyricsModel.Failure?
-    private var errorMessage: String? { failure?.read }
+    let errorMessage: String?
     let isActive: Bool
     let isPageVisible: Bool
     let presentation: NowPlayingLyricsPresentation
@@ -53,7 +52,7 @@ struct NowPlayingLyricsPage: View {
     init(
         song: PlayerTrack,
         lyrics: PlayerLyrics?,
-        errorMessage: NowPlayingLyricsModel.Failure?,
+        errorMessage: String?,
         isActive: Bool = true,
         isPageVisible: Bool? = nil,
         presentation: NowPlayingLyricsPresentation = .portrait,
@@ -72,7 +71,7 @@ struct NowPlayingLyricsPage: View {
     ) {
         self.song = song
         self.lyrics = lyrics
-        self.failure = errorMessage
+        self.errorMessage = errorMessage
         self.isActive = isActive
         self.isPageVisible = isPageVisible ?? isActive
         self.presentation = presentation

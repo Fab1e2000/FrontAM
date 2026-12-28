@@ -4,19 +4,12 @@ import Observation
 @MainActor @Observable public final class PlayerLyricsSource {
     private let revisionLookup: () -> Int
     private let loadAction: (String) async throws -> PlayerLyrics
-    private let importAction: ((URL, String) async throws -> Void)?
     public var contentRevision: Int { revisionLookup() }
-    public var canImport: Bool { importAction != nil }
     public init(revision: @escaping () -> Int = { 0 },
-                load: @escaping (String) async throws -> PlayerLyrics,
-                importFile: ((URL, String) async throws -> Void)? = nil) {
-        revisionLookup = revision; loadAction = load; importAction = importFile
+                load: @escaping (String) async throws -> PlayerLyrics) {
+        revisionLookup = revision; loadAction = load
     }
     public func load(trackID: String) async throws -> PlayerLyrics { try await loadAction(trackID) }
-    public func importFile(_ url: URL, trackID: String) async throws {
-        guard let importAction else { throw CocoaError(.featureUnsupported) }
-        try await importAction(url, trackID)
-    }
 }
 
 public struct PlayerArtworkRequest: Hashable, Sendable {

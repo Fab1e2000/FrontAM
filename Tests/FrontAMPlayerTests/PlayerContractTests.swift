@@ -46,7 +46,6 @@ import Observation
                                              artworkTransition: TestTransition())
         _ = root.body
         _ = decorated.body
-        XCTAssertFalse(services.lyrics.canImport)
     }
 
     func testArtworkProviderPreservesRequestDimensionsAndForwardsPreparation() async throws {
@@ -68,17 +67,14 @@ import Observation
 
     func testLyricsServiceUsesOpaqueIdentityAndHostRevision() async throws {
         let revision = Revision()
-        var imports: [String] = []
         let provider = PlayerLyricsSource(revision: { revision.value }, load: { id in
             PlayerLyrics(lines: [.init(id: 9, time: 3, text: id)])
-        }, importFile: { _, id in imports.append(id) })
+        })
         let document = try await provider.load(trackID: "arbitrary/identity")
         XCTAssertEqual(document.lines.first?.text, "arbitrary/identity")
         XCTAssertEqual(document.activeLine(at: 3), 9)
-        try await provider.importFile(URL(fileURLWithPath: "/lyrics"), trackID: "arbitrary/identity")
         revision.value = 2
         XCTAssertEqual(provider.contentRevision, 2)
-        XCTAssertEqual(imports, ["arbitrary/identity"])
     }
 
     func testRowMenuPlaysTheSelectedOccurrenceEvenWhenSongIsCurrent() throws {

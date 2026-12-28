@@ -4,20 +4,15 @@ import UIKit
 
 struct NowPlayingSongActions: View {
     let track: PlayerTrack
-    var onImportLyrics: (() -> Void)? = nil
     @Environment(\.nowPlayingControlScale) private var controlScale
     var body: some View {
-        SongMenuHost(track: track, extras: extras) { configuration in
+        SongMenuHost(track: track) { configuration in
             HStack(spacing: ReferenceNowPlayingLayout.actionSpacing * controlScale) {
                 FavoriteButton(track: track, playerStyle: true)
                 NowPlayingMenuButton(track: track) { configuration.nativeItems }
                     .frame(width: 44 * controlScale, height: 44 * controlScale)
             }
         }
-    }
-    private var extras: [SongRowAction] {
-        guard let onImportLyrics else { return [] }
-        return [.init(id: "lyrics", title: "导入本地歌词", systemImage: "square.and.arrow.down", perform: onImportLyrics)]
     }
 }
 

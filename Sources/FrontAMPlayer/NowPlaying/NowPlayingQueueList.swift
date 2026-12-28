@@ -38,7 +38,6 @@ struct NowPlayingQueueList: UIViewRepresentable {
     }
     var showsSongHeader = true
     var usesCompactPadHeader = false
-    var onImportLyrics: (() -> Void)? = nil
     let headerHeight: CGFloat
     let horizontalInset: CGFloat
     let onPlay: (Int) -> Void
@@ -914,7 +913,6 @@ struct NowPlayingQueueList: UIViewRepresentable {
             } == true
             let headerChanged = previousList?.songHeader != list.songHeader
                 || headerHeightChanged
-                || (previousList?.onImportLyrics == nil) != (list.onImportLyrics == nil)
             if headerHeightChanged || historySizingChanged {
                 collectionView?.collectionViewLayout.invalidateLayout()
             }
@@ -1383,9 +1381,6 @@ struct NowPlayingQueueList: UIViewRepresentable {
 
             switch item {
             case .songHeader:
-                let importLyrics: (() -> Void)? = latest.onImportLyrics.map { _ in
-                    { [weak self] in self?.latest?.onImportLyrics?() }
-                }
                 cell.contentConfiguration = UIHostingConfiguration {
                     NowPlayingSongHeader(
                         song: latest.songHeader.song,
@@ -1394,8 +1389,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                         usesArtworkTransition: false,
                         showsArtwork: true,
                         artworkDecodeSize: latest.songHeader.artworkDecodeSize,
-                        clipsToQueueEdges: true,
-                        onImportLyrics: importLyrics
+                        clipsToQueueEdges: true
                     )
                     .frame(height: NowPlayingSongHeader.referenceHeight)
                     .padding(.top, NowPlayingSongHeader.topInset)

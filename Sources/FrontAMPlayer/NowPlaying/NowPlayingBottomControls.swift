@@ -27,7 +27,6 @@ struct NowPlayingBottomControls: View {
     let showsTranslation: Bool
     let onToggleTranslation: () -> Void
     let onLyricsOptionsMenuVisibilityChange: ((Bool) -> Void)?
-    let onImportLyrics: (() -> Void)?
     let landscapeRows: LandscapePlayerRows?
     let isPageChange: Bool
     let isInterfaceHidden: Bool
@@ -44,7 +43,6 @@ struct NowPlayingBottomControls: View {
         showsTranslation: Bool = true,
         onToggleTranslation: @escaping () -> Void = {},
         onLyricsOptionsMenuVisibilityChange: ((Bool) -> Void)? = nil,
-        onImportLyrics: (() -> Void)?,
         isInterfaceHidden: Bool,
         landscapeRows: LandscapePlayerRows? = nil,
         isPageChange: Bool = false
@@ -62,7 +60,6 @@ struct NowPlayingBottomControls: View {
         self.showsTranslation = showsTranslation
         self.onToggleTranslation = onToggleTranslation
         self.onLyricsOptionsMenuVisibilityChange = onLyricsOptionsMenuVisibilityChange
-        self.onImportLyrics = onImportLyrics
         self.isInterfaceHidden = isInterfaceHidden
     }
 
@@ -92,7 +89,7 @@ struct NowPlayingBottomControls: View {
                     } artist: { track, interactive in
                         NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 22, fontSize: 17)
                     }
-                    NowPlayingSongActions(track: displayedSong, onImportLyrics: onImportLyrics)
+                    NowPlayingSongActions(track: displayedSong)
                         .fixedSize()
                 }
             }

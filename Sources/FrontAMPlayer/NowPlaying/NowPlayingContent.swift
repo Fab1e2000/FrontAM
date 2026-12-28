@@ -42,8 +42,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @State private var lyricsModel = NowPlayingLyricsModel()
     @State private var progressInteraction = NowPlayingProgressInteraction()
     @State private var controlsHeight = NowPlayingBottomControls.overlayHeight
-    @State private var importingLyrics = false
-    @State private var importTrackID: String?
     @State private var pagePerformanceInterval: (() -> Void)?
     @Namespace private var pageArtworkNamespace
     @State private var padArtworkBounceScale: CGFloat = 1
@@ -268,24 +266,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .onDisappear {
             finishPageChange()
             trackSwipeController.cancelMotion()
-        }
-        .fileImporter(isPresented: $importingLyrics, allowedContentTypes: [.data, .plainText]) { result in
-            guard let id = importTrackID else { return }
-            importTrackID = nil
-            switch result {
-            case .success(let url):
-                Task { await lyricsModel.importFile(url, trackID: id, reader: library) }
-            case .failure(let error):
-                lyricsModel.reportImportFailure(error, trackID: id)
-            }
-        }
-        .alert(playerText("歌词导入失败"), isPresented: Binding(
-            get: { lyricsModel.importError != nil },
-            set: { if !$0 { lyricsModel.importError?.dismiss() } }
-        ), presenting: lyricsModel.importError) { _ in
-            Button(playerText("好"), role: .cancel) {}
-        } message: { failure in
-            Text(failure.message)
         }
     }
 
@@ -604,7 +584,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                     NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 20, fontSize: 15)
                                 }
 
-                                NowPlayingSongActions(track: player.presentedTrack ?? song, onImportLyrics: importLyricsAction(for: player.presentedTrack ?? song))
+                                NowPlayingSongActions(track: player.presentedTrack ?? song)
                                     .fixedSize()
                                     .padding(.trailing, -13)
                             }
@@ -629,7 +609,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                     } artist: { track, interactive in
                                         NowPlayingArtistButton(track: track, interactive: interactive, lineHeight: 22, fontSize: 17)
                                     }
-                                    NowPlayingSongActions(track: player.presentedTrack ?? song, onImportLyrics: importLyricsAction(for: player.presentedTrack ?? song))
+                                    NowPlayingSongActions(track: player.presentedTrack ?? song)
                                         .fixedSize()
                                         .padding(.trailing, -13)
                                 }
@@ -783,7 +763,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                                        fontSize: (17 * scale).rounded(),
                                                        fontSizeIsScaled: scale > 1.01)
                             }
-                            NowPlayingSongActions(track: player.presentedTrack ?? song, onImportLyrics: importLyricsAction(for: player.presentedTrack ?? song))
+                            NowPlayingSongActions(track: player.presentedTrack ?? song)
                                 .fixedSize()
                                 .padding(.trailing, -13 * scale)
                         }
@@ -997,7 +977,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             showsTranslation: showsLyricsTranslation,
             onToggleTranslation: toggleLyricsTranslation,
             onLyricsOptionsMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 },
-            onImportLyrics: importLyricsAction(for: song),
             isInterfaceHidden: hidesControls, landscapeRows: rows, isPageChange: pageChange != nil
         )
         .modifier(LyricsControlSurfaceHitShield(isActive: !wide && page == .lyrics))
@@ -1372,7 +1351,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         return NowPlayingSongHeader(
             song: song, artworkNamespace: pageArtworkNamespace, usesReferenceLayout: !wide,
             usesArtworkTransition: false, showsArtwork: false, onArtworkTap: artworkTapAction,
-            onImportLyrics: importLyricsAction(for: song), landscapeColumn: wide
+            landscapeColumn: wide
         )
         .frame(height: NowPlayingSongHeader.referenceHeight)
         .offset(y: landscape.map { $0.titleY - NowPlayingSongHeader.referenceHeight / 2 }
@@ -1402,8 +1381,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             song: song,
             artworkNamespace: pageArtworkNamespace,
             usesArtworkTransition: false,
-            showsArtwork: false,
-            onImportLyrics: importLyricsAction(for: song)
+            showsArtwork: false
         )
         .geometryGroup()
         .offset(y: yOffset)
@@ -1449,7 +1427,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             showsSongHeader: false,
             landscapeHeaderHeight: collapseDistance,
             usesCompactPadHeader: usesCompactPadHeader,
-            onImportLyrics: importLyricsAction(for: song),
             onScroll: { _ in },
             headerOffset: queueHeaderOffset,
             onViewportHeightChange: { queueHeaderOffset.viewportHeight = $0 }
@@ -1466,14 +1443,6 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .allowsHitTesting(isVisible)
         .accessibilityHidden(!isVisible)
         .environment(\.playerVisualsActive, foregroundVisualsActive && (isVisible || pageChange?.source == .queue))
-    }
-
-    private func importLyricsAction(for song: PlayerTrack) -> (() -> Void)? {
-        guard library.canImport else { return nil }
-        return {
-            importTrackID = song.id
-            importingLyrics = true
-        }
     }
 
     private func lyricsPage(for song: PlayerTrack, wide: Bool, bottomExtension: CGFloat, lyricsFontScale: CGFloat = 1,

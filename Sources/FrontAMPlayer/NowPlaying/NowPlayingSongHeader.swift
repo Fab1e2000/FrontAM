@@ -58,7 +58,6 @@ struct NowPlayingSongHeader: View {
     let artworkDecodeSize: CGSize?
     let clipsToQueueEdges: Bool
     var onArtworkTap: (() -> Void)? = nil
-    var onImportLyrics: (() -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var accessibilityReduceMotion
     @Environment(\.nowPlayingRotationAnimation) private var rotationAnimation
@@ -75,12 +74,10 @@ struct NowPlayingSongHeader: View {
         artworkDecodeSize: CGSize? = nil,
         clipsToQueueEdges: Bool = false,
         onArtworkTap: (() -> Void)? = nil,
-        onImportLyrics: (() -> Void)? = nil,
         landscapeColumn: Bool = false
     ) {
         self.landscapeColumn = landscapeColumn
         self.onArtworkTap = onArtworkTap
-        self.onImportLyrics = onImportLyrics
         self.song = song
         self.artworkNamespace = artworkNamespace
         self.usesReferenceLayout = usesReferenceLayout
@@ -109,9 +106,7 @@ struct NowPlayingSongHeader: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            NowPlayingSongActions(
-                track: displayedSong, onImportLyrics: onImportLyrics
-            )
+            NowPlayingSongActions(track: displayedSong)
             .offset(x: usesReferenceLayout ? ReferenceNowPlayingLayout.actionOverhang : 0)
         }
         if showsArtwork {
