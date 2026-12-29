@@ -1323,4 +1323,46 @@ struct LyricsTranslationToggleTests {
             }
         }
     }
+
+    @Test("ReferenceAudioOutputRoute deinits safely without initializing bluetoothReader")
+    func audioOutputRouteDeinitWithoutActivationDoesNotCrash() {
+        weak var weakRoute: ReferenceAudioOutputRoute?
+        do {
+            let route = ReferenceAudioOutputRoute()
+            weakRoute = route
+            #expect(route.symbol == nil)
+        }
+        #expect(weakRoute == nil)
+    }
+
+    @Test("Pronunciation-only menu tap updates active state synchronously before menu dismissal")
+    func pronunciationOnlyMenuTapActivatesButtonBeforeDismissal() throws {
+        var pronunciationEnabled = false
+        let button = LyricsOptionsMenuButton(frame: CGRect(x: 0, y: 0, width: 38, height: 38))
+        button.options = LyricOptions(
+            language: .japanese,
+            showsPronunciation: false,
+            hasTranslation: false,
+            toggle: { pronunciationEnabled.toggle() }
+        )
+        button.applyState(
+            showsTranslation: false,
+            visualDiameter: 38,
+            hitDiameter: 44,
+            controlScale: 1,
+            animated: false
+        )
+        #expect(button.currentIsActive == false)
+
+        let interaction = try #require(button.contextMenuInteraction)
+        let config = UIContextMenuConfiguration(identifier: nil, previewProvider: nil, actionProvider: nil)
+        button.contextMenuInteraction(interaction, willDisplayMenuFor: config, animator: nil)
+
+        button.preparePendingPronunciationToggle()
+        pronunciationEnabled = true
+        button.contextMenuInteraction(interaction, willEndFor: config, animator: nil)
+
+        #expect(pronunciationEnabled == true)
+        #expect(button.currentIsActive == true)
+    }
 }

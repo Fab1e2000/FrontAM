@@ -107,7 +107,7 @@ struct NowPlayingBottomControls: View {
                         if let singAlong {
                             NowPlayingSingAlongButton(
                                 model: singAlong,
-                                track: song,
+                                track: displayedSong,
                                 onPressingChange: onSingAlongPressingChange,
                                 onInteraction: onSingAlongInteraction
                             )
@@ -118,7 +118,7 @@ struct NowPlayingBottomControls: View {
                 .transition(.opacity)
             }
             interfaceLayer(.progress) {
-                NowPlayingProgressControl(song: song)
+                NowPlayingProgressControl(song: displayedSong)
             }
             interfaceLayer(.transport) {
                 NowPlayingTransportControls(isHidden: isInterfaceHidden || hidesPlayback)
@@ -143,7 +143,7 @@ struct NowPlayingBottomControls: View {
         return GeometryReader { proxy in
             ZStack {
                 interfaceLayer(.progress) {
-                    NowPlayingProgressControl(song: song)
+                    NowPlayingProgressControl(song: displayedSong)
                 }
                 .position(x: proxy.size.width / 2, y: landscapeRows?.progressControlY ?? layout.progressControlY)
 

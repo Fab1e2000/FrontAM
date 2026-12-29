@@ -137,8 +137,7 @@ final class ShowcaseLibrary {
     }
 
     func toggleCollectionFavorite(_ route: LibraryRoute) {
-        if case .playlist(let id) = route { playlists.toggleFavorite(id) }
-        else if favoriteCollections.contains(route) { favoriteCollections.remove(route) }
+        if favoriteCollections.contains(route) { favoriteCollections.remove(route) }
         else { favoriteCollections.insert(route) }
     }
 

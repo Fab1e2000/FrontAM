@@ -80,10 +80,6 @@ final class ShowcasePlaylists: FrontAMPlaylistSource {
         contents[id] = songs
     }
 
-    func toggleFavorite(_ id: String) {
-        if let index = playlists.firstIndex(where: { $0.id == id }) { playlists[index].isFavorite.toggle() }
-    }
-
     func togglePin(_ id: String) {
         if let index = playlists.firstIndex(where: { $0.id == id }) { playlists[index].isPinned.toggle() }
     }

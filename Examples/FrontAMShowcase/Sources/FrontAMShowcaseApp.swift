@@ -217,7 +217,7 @@ private struct ShowcaseDestination: View {
             if let item = library.item(for: route) {
                 CollectionDetailView(detail: .init(kind: .album, title: item.title, subtitle: item.subtitle,
                     artwork: item.artwork, tint: .purple, albumBackdrop: item.albumBackdrop,
-                    isFavorite: item.isFavorite, isPinned: item.isPinned, songs: library.tracks(in: route), route: route))
+                    isInLibrary: item.isInLibrary, isPinned: item.isPinned, songs: library.tracks(in: route), route: route))
             }
         case .playlist(let id):
             PlaylistDetailView(playlistID: id, library: library.playlists, songs: library.songs,

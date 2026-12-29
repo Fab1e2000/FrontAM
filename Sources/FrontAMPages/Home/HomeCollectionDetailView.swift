@@ -6,15 +6,18 @@ public struct ExternalPlaylistActions {
     public var addSongs: () -> Void
     public var moveToFolder: (() -> Void)? = nil
     public var collect: (() -> Void)? = nil
+    public var canOrganize: (@MainActor () -> Bool)? = nil
 
     public init(togglePin: (() -> Void)? = nil,
                 addSongs: @escaping () -> Void,
                 moveToFolder: (() -> Void)? = nil,
-                collect: (() -> Void)? = nil) {
+                collect: (() -> Void)? = nil,
+                canOrganize: (@MainActor () -> Bool)? = nil) {
         self.togglePin = togglePin
         self.addSongs = addSongs
         self.moveToFolder = moveToFolder
         self.collect = collect
+        self.canOrganize = canOrganize
     }
 }
 

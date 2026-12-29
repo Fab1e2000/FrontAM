@@ -1,8 +1,8 @@
 # FrontAM
 
-FrontAM is an Apple Music–inspired native UI kit for iOS 27+ and Swift 6. It provides a tab shell, music browsing pages, a mini-player and a full-screen player. Your app supplies the catalog, playback state, artwork and timed lyrics. FrontAM uses SwiftUI and UIKit, including the native navigation stack and interactive Zoom transition.
+FrontAM is an Apple Music–inspired native UI kit for iOS 26+ and Swift 6. It provides a tab shell, music browsing pages, a mini-player and a full-screen player. Your app supplies the catalog, playback state, artwork and timed lyrics. FrontAM uses SwiftUI and UIKit, including the native navigation stack and interactive Zoom transition.
 
-The package manifest requires SwiftPM tools 6.2 or newer. Use Xcode with an iOS 27 SDK to build the iPhone example.
+The package manifest requires SwiftPM tools 6.2 or newer. Use Xcode with an iOS 26 SDK to build the iPhone example.
 
 ## Modules
 
@@ -54,7 +54,7 @@ If your app has online actions, call `LibraryNetworkAccess.configure(isOffline:t
 
 ## Run FrontAMShowcase
 
-Use Xcode with an iOS 27+ iPhone simulator and XcodeGen. Run these commands from the FrontAM package directory.
+Use Xcode with an iOS 26+ iPhone simulator and XcodeGen. Run these commands from the FrontAM package directory.
 
 ```sh
 cd Examples/FrontAMShowcase

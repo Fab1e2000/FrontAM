@@ -47,6 +47,8 @@ final class ShowcasePlayback: PlayerPlaybackSource, FrontAMTrackPlayback {
     var canAutomaticallyContinue: Bool { false }
     var isAutomaticContinuationEnabled: Bool { false }
     var automaticContinuationDescription: String { "" }
+    var automaticContinuationStartID: UUID? { nil }
+    var autoplaySubtitle: String { "" }
     var upcoming: [PlayerAdjacentTrack] {
         queue.indices.dropFirst(currentQueueIndex + 1).map { .init(index: $0, track: queue[$0].track) }
     }

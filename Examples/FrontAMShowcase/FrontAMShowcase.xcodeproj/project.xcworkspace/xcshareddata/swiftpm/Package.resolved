@@ -1,5 +1,5 @@
 {
-  "originHash" : "b520c812541393ee6b93b28f662a6b3c84ab489f542e4c5152de5c0dd61c7408",
+  "originHash" : "8d9f9d0b59b61aec6ccb94ebebcb2f76b1d093d41ce2ef7c20804494f98e3e79",
   "pins" : [
     {
       "identity" : "lnswiftuiutils",
@@ -17,6 +17,15 @@
       "state" : {
         "revision" : "a87c80c36e8cc84f05a691da33c838a8e93015f6",
         "version" : "0.1.2"
+      }
+    },
+    {
+      "identity" : "melismakit",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/kmgcc/melismakit.git",
+      "state" : {
+        "revision" : "a8313e30cb41cde2d37487edbbe121c6defaf6fc",
+        "version" : "1.3.0"
       }
     }
   ],

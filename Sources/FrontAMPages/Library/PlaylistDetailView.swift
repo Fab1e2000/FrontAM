@@ -959,18 +959,19 @@ public struct PlaylistDetailView: View {
     }
 
     @ViewBuilder private func externalMenu(_ playlist: LibraryPlaylistItem, actions: ExternalPlaylistActions) -> some View {
+        let canOrganize = !library.canCollectPreview(playlist) && (actions.canOrganize?() ?? playlist.isSubscribed)
         if library.canCollectPreview(playlist), let collect = actions.collect {
             Button(pageText("加入资料库"), systemImage: "plus", action: collect)
         } else {
             collectionDownloadMenuAction()
         }
-        if playlist.isSubscribed, let togglePin = actions.togglePin {
+        if canOrganize, let togglePin = actions.togglePin {
             Button(playlist.isPinned ? pageText("取消置顶播放列表") : pageText("置顶播放列表"), systemImage: playlist.isPinned ? "pin.slash" : "pin") {
                 togglePin()
             }
         }
         Button(pageText("添加到播放列表"), systemImage: "text.badge.plus", action: actions.addSongs).disabled(tracks.isEmpty)
-        if playlist.isSubscribed, let moveToFolder = actions.moveToFolder {
+        if canOrganize, let moveToFolder = actions.moveToFolder {
             Button(pageText("移到文件夹"), systemImage: "folder", action: moveToFolder)
         }
         DetailSortMenu(sort: $sort)

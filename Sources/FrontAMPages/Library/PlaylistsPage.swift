@@ -25,6 +25,7 @@ public struct LibraryPlaylistItem: Identifiable, Equatable {
     public var accountPrivacyIsKnown = false
     public var canEditTracks: Bool { isAccountEditable || !isReadOnly }
     public var isSubscribed = false
+    public var isInLibrary = true
     public var isReadOnly: Bool { sourceOwnerID != nil || isReadOnlyContent || isDownloadedSnapshot }
 
     public var shelfItem: LibraryShelfItem {
@@ -49,7 +50,8 @@ public struct LibraryPlaylistItem: Identifiable, Equatable {
                 subtitle: String? = nil,
                 isReadOnlyContent: Bool = false,
                 isDownloadedSnapshot: Bool = false,
-                isSubscribed: Bool = false) {
+                isSubscribed: Bool = false,
+                isInLibrary: Bool = true) {
         self.id = id
         self.title = title
         self.artwork = artwork
@@ -68,6 +70,7 @@ public struct LibraryPlaylistItem: Identifiable, Equatable {
         self.isReadOnlyContent = isReadOnlyContent
         self.isDownloadedSnapshot = isDownloadedSnapshot
         self.isSubscribed = isSubscribed
+        self.isInLibrary = isInLibrary
     }
 }
 

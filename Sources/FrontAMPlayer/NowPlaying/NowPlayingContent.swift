@@ -566,8 +566,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 }
                             }
                             .overlay(alignment: .bottomTrailing) {
-                                if showsSingAlongButton(for: song), let singAlong = playerActions?.singAlong {
-                                    singAlongButton(for: song, model: singAlong)
+                                let displayedSong = player.presentedTrack ?? song
+                                if showsSingAlongButton(for: displayedSong), let singAlong = playerActions?.singAlong {
+                                    singAlongButton(for: displayedSong, model: singAlong)
                                         .padding(.bottom, 18)
                                         .transition(.opacity)
                                 }
@@ -684,7 +685,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     }
 
                     // Persistent bottom controls — never destroyed/recreated across page switches.
-                    NowPlayingProgressControl(song: song)
+                    NowPlayingProgressControl(song: player.presentedTrack ?? song)
                         .padding(.bottom, 18)
 
                     NowPlayingPadTransportControls()
@@ -722,8 +723,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         }
                     }
                     .overlay(alignment: .bottomTrailing) {
-                        if isSplit, showsSingAlongButton(for: song), let singAlong = playerActions?.singAlong {
-                            singAlongButton(for: song, model: singAlong)
+                        let displayedSong = player.presentedTrack ?? song
+                        if isSplit, showsSingAlongButton(for: displayedSong), let singAlong = playerActions?.singAlong {
+                            singAlongButton(for: displayedSong, model: singAlong)
                                 .padding(.bottom, 18)
                                 .transition(.opacity)
                         }
@@ -769,7 +771,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         }
                         .padding(.bottom, (14 * scale).rounded())
 
-                        NowPlayingProgressControl(song: song)
+                        NowPlayingProgressControl(song: player.presentedTrack ?? song)
                             .padding(.bottom, (8 * scale).rounded())
 
                         NowPlayingPadTransportControls()
@@ -964,13 +966,14 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 
     private func playerControls(for song: PlayerTrack, rows: LandscapePlayerRows?) -> some View {
         let wide = rows != nil
+        let displayedSong = player.presentedTrack ?? song
         let hidesControls = hidesLyricsControls || (!wide && page == .queue && queueHeaderOffset.isReordering)
         return NowPlayingBottomControls(
             song: song, page: page, onPageTap: { selectPage(page == $0 ? .artwork : $0) },
             hasLyrics: lyricsAvailability.canOpenPage,
             showsLyricsOptions: !wide && textSize.isAccessibilitySize && showsLyricsOptionsButton,
             singAlong: PhoneSingAlongPlacement(wide: wide, accessibilitySize: textSize.isAccessibilitySize) == .stacked
-                && showsSingAlongButton(for: song)
+                && showsSingAlongButton(for: displayedSong)
                 ? playerActions?.singAlong : nil,
             onSingAlongPressingChange: { isPressingSingAlong = $0 },
             onSingAlongInteraction: { registerAppleMusicControlsActivity() },
@@ -1305,24 +1308,26 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)
                         .animation(rotationAnimation, value: wide)
                 }
+                let displayedSong = player.presentedTrack ?? song
                 if PhoneSingAlongPlacement(wide: wide, accessibilitySize: textSize.isAccessibilitySize) == .overlay,
                    let singAlong = playerActions?.singAlong,
-                   singAlong.canPresent(for: song) {
-                    singAlongOverlay(for: song, model: singAlong, layout: layout, rows: wide ? rows : nil)
+                   singAlong.canPresent(for: displayedSong) {
+                    singAlongOverlay(for: displayedSong, model: singAlong, layout: layout, rows: wide ? rows : nil)
                         .frame(width: stageLayout.lyricsOptionsFrame.width, height: stageLayout.lyricsOptionsFrame.height, alignment: .top)
                         .offset(x: stageLayout.lyricsOptionsFrame.minX, y: stageLayout.lyricsOptionsFrame.minY)
                         .animation(rotationAnimation, value: wide)
                         .transition(.opacity)
                 }
             } else if !hidesLyricsControls {
+                let displayedSong = player.presentedTrack ?? song
                 if showsLyricsOptionsButton {
                     lyricsOptionsButton
                         .position(x: 22, y: rows.contentBottom - 22)
                         .offset(x: stageLayout.columnMinX)
                         .transition(.opacity)
                 }
-                if showsSingAlongButton(for: song), let singAlong = playerActions?.singAlong {
-                    singAlongButton(for: song, model: singAlong)
+                if showsSingAlongButton(for: displayedSong), let singAlong = playerActions?.singAlong {
+                    singAlongButton(for: displayedSong, model: singAlong)
                         .position(x: stageLayout.columnWidth - 22, y: rows.contentBottom - 22)
                         .offset(x: stageLayout.columnMinX)
                         .transition(.opacity)

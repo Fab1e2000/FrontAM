@@ -94,45 +94,58 @@ enum HeadphoneModelSymbol {
     }
 }
 
+private final class RouteObserverToken: @unchecked Sendable {
+    let token: NSObjectProtocol
+    init(_ token: NSObjectProtocol) { self.token = token }
+    deinit { NotificationCenter.default.removeObserver(token) }
+}
+
 @MainActor @Observable
-private final class ReferenceAudioOutputRoute {
+final class ReferenceAudioOutputRoute {
     private(set) var output = ReferenceAudioOutput(outputs: [])
     private(set) var symbol: String?
-    @ObservationIgnored private var routeObserver: NSObjectProtocol?
+    @ObservationIgnored private var routeObserver: RouteObserverToken?
     @ObservationIgnored private var routeRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var routeRefreshGeneration = 0
     @ObservationIgnored private var routeID = ""
     @ObservationIgnored private var identifiedRoute = false
-    @ObservationIgnored private lazy var bluetoothReader = BluetoothModelReader { [weak self] routeID, symbol, identified in
-        Task { @MainActor [weak self] in
-            guard let self, self.routeObserver != nil, self.routeID == routeID else { return }
-            self.identifiedRoute = identified
-            self.symbol = symbol
+    @ObservationIgnored private var bluetoothReader: BluetoothModelReader?
+
+    private func ensureBluetoothReader() -> BluetoothModelReader {
+        if let bluetoothReader { return bluetoothReader }
+        let reader = BluetoothModelReader { [weak self] routeID, symbol, identified in
+            Task { @MainActor [weak self] in
+                guard let self, self.routeObserver != nil, self.routeID == routeID else { return }
+                self.identifiedRoute = identified
+                self.symbol = symbol
+            }
         }
+        bluetoothReader = reader
+        return reader
     }
 
     func setActive(_ active: Bool) {
         if active {
             guard routeObserver == nil else { return }
-            routeObserver = NotificationCenter.default.addObserver(
+            let token = NotificationCenter.default.addObserver(
                 forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 MainActor.assumeIsolated { self?.refresh() }
             }
+            routeObserver = RouteObserverToken(token)
             refresh()
-        } else if let routeObserver {
-            NotificationCenter.default.removeObserver(routeObserver)
-            self.routeObserver = nil
+        } else if routeObserver != nil {
+            routeObserver = nil
             routeRefreshTask?.cancel()
             routeRefreshTask = nil
-            bluetoothReader.stop()
+            bluetoothReader?.stop()
         }
     }
 
     isolated deinit {
-        if let routeObserver { NotificationCenter.default.removeObserver(routeObserver) }
+        routeObserver = nil
         routeRefreshTask?.cancel()
-        bluetoothReader.stop()
+        bluetoothReader?.stop()
     }
 
     private struct RouteSnapshot: Sendable {
@@ -173,11 +186,11 @@ private final class ReferenceAudioOutputRoute {
             routeID = newID
             identifiedRoute = false
             symbol = bluetooth || outputs.contains(where: { $0.port == .headphones }) ? "headphones" : nil
-            bluetoothReader.resetRoute()
+            bluetoothReader?.resetRoute()
         }
         let bluetoothName = bluetooth ? outputs[0].name : nil
         guard let bluetoothName, !identifiedRoute else { return }
-        bluetoothReader.identify(routeID: newID, bluetoothName: bluetoothName)
+        ensureBluetoothReader().identify(routeID: newID, bluetoothName: bluetoothName)
     }
 }
 
