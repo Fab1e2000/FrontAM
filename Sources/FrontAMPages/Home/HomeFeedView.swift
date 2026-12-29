@@ -20,6 +20,8 @@ public enum HomeMetrics {
     public static func cardSpacing(isRegular: Bool) -> CGFloat { isRegular ? 16 : cardSpacing }
     public static func sectionSpacing(isRegular: Bool) -> CGFloat { isRegular ? 36 : sectionSpacing }
     public static func artworkSize(isRegular: Bool) -> CGFloat { isRegular ? 196 : artworkSize }
+    public static func heroWidth(isRegular: Bool) -> CGFloat { isRegular ? 272 : heroWidth }
+    public static func heroHeight(isRegular: Bool) -> CGFloat { isRegular ? 364 : heroHeight }
     public static func songColumnSpacing(isRegular: Bool) -> CGFloat { isRegular ? 24 : cardSpacing }
     public static func songColumnWidth(containerWidth: CGFloat, isRegular: Bool) -> CGFloat {
         guard isRegular else { return max(240, containerWidth - 16) }
@@ -208,15 +210,19 @@ public struct HomeQuickActionCardLabel: View {
     public let sourceID: String
     @Environment(\.musicAppName) private var musicAppName
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var coverVisible = false
     @State private var hasVisibleArtwork = false
 
     @ViewBuilder
     public var body: some View {
+        let isRegular = sizeClass == .regular
+        let heroWidth = HomeMetrics.heroWidth(isRegular: isRegular)
+        let heroHeight = HomeMetrics.heroHeight(isRegular: isRegular)
         if item.action.usesWholeCardZoom {
             // SwiftUI owns the button hit region; UIKit owns only the zoom source.
             Color.clear
-                .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroHeight)
+                .frame(width: heroWidth, height: heroHeight)
                 .overlay {
                     LibraryCardArtwork(content: AnyView(label(showsArtwork: true)), sources: sources,
                                        sourceID: sourceID, cornerRadius: DesignTokens.Radius.heroCard)
@@ -311,10 +317,14 @@ public struct HomeQuickActionCardContent: View {
     public let eyebrowColor: Color
     public let secondaryColor: Color
     @Environment(\.dynamicTypeSize) private var textSize
+    @Environment(\.horizontalSizeClass) private var sizeClass
 
     @ScaledMetric(relativeTo: .largeTitle) private var featuredTitleSize: CGFloat = 40
 
     @ScaledMetric(relativeTo: .footnote) private var featuredCreditLineSpacing: CGFloat = 4
+
+    private var heroWidth: CGFloat { HomeMetrics.heroWidth(isRegular: sizeClass == .regular) }
+    private var heroHeight: CGFloat { HomeMetrics.heroHeight(isRegular: sizeClass == .regular) }
 
     private var featuredEyebrow: String {
         switch state {
@@ -332,8 +342,8 @@ public struct HomeQuickActionCardContent: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.5)
                 .padding(.horizontal, 16)
-                .padding(.bottom, HomeMetrics.heroHeight * 0.03)
-                .frame(width: HomeMetrics.heroWidth, height: HomeMetrics.heroHeight)
+                .padding(.bottom, heroHeight * 0.03)
+                .frame(width: heroWidth, height: heroHeight)
                 .overlay(alignment: .bottomLeading) {
                     // Anchor the credits to the same last baseline as the radar card's title.
                     Text(HomeQuickAction.privateRadar.title)
@@ -363,7 +373,7 @@ public struct HomeQuickActionCardContent: View {
 
     private var standardContent: some View {
         VStack(alignment: .leading, spacing: item.action.hasAnimatedCover ? 2 : 4) {
-            Spacer(minLength: textSize.isAccessibilitySize ? HomeMetrics.heroHeight - DesignTokens.Spacing.heroCardInset : 0)
+            Spacer(minLength: textSize.isAccessibilitySize ? heroHeight - DesignTokens.Spacing.heroCardInset : 0)
             if item.action.hasAnimatedCover {
                 featuredCaption(featuredEyebrow)
                 Text(item.action.title)
@@ -396,9 +406,9 @@ public struct HomeQuickActionCardContent: View {
         .foregroundStyle(textColor)
         .multilineTextAlignment(.leading)
         .padding(DesignTokens.Spacing.heroCardInset)
-        .frame(width: HomeMetrics.heroWidth, alignment: .leading)
+        .frame(width: heroWidth, alignment: .leading)
         .fixedSize(horizontal: false, vertical: textSize.isAccessibilitySize)
-        .frame(minHeight: HomeMetrics.heroHeight, alignment: .bottomLeading)
+        .frame(minHeight: heroHeight, alignment: .bottomLeading)
     }
 }
 
@@ -581,7 +591,9 @@ private struct HomeContentCard: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
-        let coverSize = HomeMetrics.artworkSize(isRegular: sizeClass == .regular)
+        let isRegular = sizeClass == .regular
+        let coverSize = HomeMetrics.artworkSize(isRegular: isRegular)
+        let heroWidth = HomeMetrics.heroWidth(isRegular: isRegular)
         Button {
             switch item.action {
             case .navigate(let route):
@@ -593,7 +605,7 @@ private struct HomeContentCard: View {
         } label: {
             VStack(alignment: .leading, spacing: 6) {
                 cover
-                    .frame(width: large ? HomeMetrics.heroWidth : coverSize,
+                    .frame(width: large ? heroWidth : coverSize,
                            height: large ? nil : coverSize)
                     .clipShape(.rect(cornerRadius: large ? DesignTokens.Radius.heroCard : DesignTokens.Radius.card))
                     .overlay { if !large && item.style == .favorites { RoundedRectangle(cornerRadius: DesignTokens.Radius.card).strokeBorder(.black.opacity(0.10), lineWidth: 1 / displayScale) } }
@@ -612,7 +624,7 @@ private struct HomeContentCard: View {
                         }
                     }
                 }
-            }.frame(width: large ? HomeMetrics.heroWidth : coverSize, alignment: .leading)
+            }.frame(width: large ? heroWidth : coverSize, alignment: .leading)
                 .contentShape(.rect)
         }
         .buttonStyle(.plain)
@@ -621,13 +633,16 @@ private struct HomeContentCard: View {
     }
 
     @ViewBuilder private var cover: some View {
+        let isRegular = sizeClass == .regular
+        let heroWidth = HomeMetrics.heroWidth(isRegular: isRegular)
+        let heroHeight = HomeMetrics.heroHeight(isRegular: isRegular)
         if large {
             VStack(spacing: 0) {
                 Spacer(minLength: textSize.isAccessibilitySize ? 90 : 0)
                 caption
             }
-            .frame(width: HomeMetrics.heroWidth)
-            .frame(minHeight: HomeMetrics.heroHeight, alignment: .bottomLeading)
+            .frame(width: heroWidth)
+            .frame(minHeight: heroHeight, alignment: .bottomLeading)
             .background {
                 LibraryCardArtwork(content: AnyView(artwork), sources: sources, sourceID: sourceID, cornerRadius: DesignTokens.Radius.heroCard)
             }
@@ -663,7 +678,7 @@ private struct HomeContentCard: View {
         }
         .multilineTextAlignment(.leading)
         .foregroundStyle(.white)
-        .frame(width: HomeMetrics.heroWidth - 32, alignment: .leading)
+        .frame(width: HomeMetrics.heroWidth(isRegular: sizeClass == .regular) - 32, alignment: .leading)
         .padding(DesignTokens.Spacing.heroCardInset)
     }
 }

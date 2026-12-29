@@ -461,12 +461,12 @@ public struct PlaylistDetailView: View {
                                      tracks: [LibrarySongItem],
                                      input: TrackFilterProjectionInput,
                                      displayed: TrackFilterProjectionResult) -> some View {
-        let coverSide: CGFloat = isCompactLandscape ? 180 : 240
-        let headerSpacing: CGFloat = isCompactLandscape ? 20 : 28
+        let coverSide: CGFloat = isCompactLandscape ? 180 : 272
+        let headerSpacing: CGFloat = isCompactLandscape ? 20 : 32
         let horizontalPadding: CGFloat = isCompactLandscape ? 20 : 28
         let topPadding: CGFloat = isCompactLandscape ? 12 : 20
-        let titleTopPadding: CGFloat = isCompactLandscape ? 8 : 24
-        let playButtonWidth: CGFloat = isCompactLandscape ? 136 : 150
+        let playButtonWidth: CGFloat = isCompactLandscape ? 136 : 156
+        let showsActionButtons = hasFeaturedHeader || !tracks.isEmpty || library.canCollectPreview(playlist)
         return HStack(alignment: .bottom, spacing: headerSpacing) {
             Group {
                 if let featuredStyle {
@@ -526,11 +526,19 @@ public struct PlaylistDetailView: View {
             .detailCoverShadow(on: pageBackground, coverSize: (featuredStyle == nil && !hasFeaturedHeader && externalArtwork == nil) ? coverSize : nil)
             .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
             VStack(alignment: .leading, spacing: 0) {
-                Text(isHotChart ? HomeQuickAction.hotSongs.title : playlist.title)
-                    .font(.title.bold())
-                    .multilineTextAlignment(.leading)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, titleTopPadding)
+                Spacer(minLength: isCompactLandscape ? 6 : 20)
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(isHotChart ? HomeQuickAction.hotSongs.title : playlist.title)
+                        .font(.title.bold())
+                        .multilineTextAlignment(.leading)
+                        .accessibilityAddTraits(.isHeader)
+                    if playlist.id == "favorites" {
+                        Image(systemName: "star.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(palette.secondaryColor)
+                            .accessibilityHidden(true)
+                    }
+                }
                 Text(featuredStyle?.byline ?? featuredByline ?? playlist.subtitle ?? (isHotChart ? musicAppName : pageText("我")))
                     .font(.title3)
                     .padding(.top, 4)
@@ -573,7 +581,7 @@ public struct PlaylistDetailView: View {
                         .padding(.top, 6)
                 }
                 Spacer(minLength: isCompactLandscape ? 12 : 20)
-                if hasFeaturedHeader || !tracks.isEmpty || library.canCollectPreview(playlist) {
+                if showsActionButtons {
                     HStack(spacing: 14) {
                         Button {
                             guard !self.tracks.isEmpty else { return }
@@ -1169,8 +1177,9 @@ public struct PlaylistTrackSelection: Equatable {
 private struct PlaylistDetailSearch: ViewModifier {
     @Binding var query: String
     let enabled: Bool
+    @Environment(\.horizontalSizeClass) private var sizeClass
     func body(content: Content) -> some View {
-        content.librarySearchable(text: $query, prompt: pageText("搜索"), enabled: enabled)
+        content.librarySearchable(text: $query, prompt: pageText("搜索"), enabled: enabled && sizeClass != .regular)
     }
 }
 

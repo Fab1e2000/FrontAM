@@ -302,9 +302,12 @@ private struct CollectionDetailContent: View {
         .environment(\.collectionPagePalette, palette)
         .libraryTitleDisplayMode(.inline)
         .modifier(FavoritesTitleHidden(isHidden: isFavoritesCollection))
-        .librarySearchable(text: $query, prompt: pageText("搜索"), enabled: detail.kind != .album && !usesImmersiveHeader)
+        .librarySearchable(text: $query, prompt: pageText("搜索"), enabled: detail.kind != .album && !usesImmersiveHeader && sizeClass != .regular)
         .onChange(of: usesImmersiveHeader) { _, immersive in
             if immersive { query = "" }
+        }
+        .onChange(of: sizeClass) { _, current in
+            if current == .regular { query = "" }
         }
         .toolbar { if !awaitingDetail && !detail.isOfflineArtistAlbum { detailToolbar } }
         .libraryRootAccountButton()
@@ -509,7 +512,8 @@ private struct CollectionDetailContent: View {
     }
 
     private func splitHeader(albumBackground: Color?, onPlay: (() -> Void)? = nil) -> some View {
-        HStack(alignment: .bottom, spacing: 28) {
+        let coverSide: CGFloat = 272
+        return HStack(alignment: .bottom, spacing: 32) {
             Group {
                 if case .favorites = detail.artwork {
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover)
@@ -518,24 +522,32 @@ private struct CollectionDetailContent: View {
                             Image(systemName: "star.fill")
                                 .resizable()
                                 .scaledToFit()
-                                .frame(width: 112)
+                                .frame(width: 140)
                                 .foregroundStyle(Artwork.favoritesRed)
                         }
-                        .frame(width: 224, height: 224)
+                        .frame(width: coverSide, height: coverSide)
                         .detailCoverShadow(on: pageBackground)
                         .accessibilityElement(children: .ignore)
                         .accessibilityLabel(pageText("喜爱歌曲"))
                 } else {
                     headerArtwork
-                        .frame(width: 240, height: 240)
+                        .frame(width: coverSide, height: coverSide)
                 }
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(detail.title)
-                    .font(.title.weight(.bold))
-                    .multilineTextAlignment(.leading)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.top, 20)
+                Spacer(minLength: 0)
+                HStack(spacing: 8) {
+                    Text(detail.title)
+                        .font(.title.weight(.bold))
+                        .multilineTextAlignment(.leading)
+                        .accessibilityAddTraits(.isHeader)
+                    if isFavoritesCollection {
+                        Image(systemName: "star.fill")
+                            .font(.callout)
+                            .foregroundStyle(palette.secondaryColor)
+                            .accessibilityHidden(true)
+                    }
+                }
                 if let subtitle = detail.subtitle {
                     headerSubtitle(subtitle)
                         .padding(.top, 4)
@@ -549,7 +561,7 @@ private struct CollectionDetailContent: View {
                 Spacer(minLength: 18)
                 CollectionActions(detail: detail, albumBackground: albumBackground, onPlay: onPlay)
             }
-            .frame(maxWidth: .infinity, minHeight: usesDefaultFavoritesStyle ? 224 : 240, alignment: .bottomLeading)
+            .frame(maxWidth: .infinity, minHeight: coverSide, alignment: .bottomLeading)
         }
         .padding(.horizontal, 28)
         .padding(.top, 20)

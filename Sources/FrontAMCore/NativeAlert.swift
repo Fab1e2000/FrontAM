@@ -28,7 +28,7 @@ extension View {
         }
     }
 
-    package func nativeTextInputAlert(
+    public func nativeTextInputAlert(
         _ title: String,
         message: String? = nil,
         isPresented: Binding<Bool>,

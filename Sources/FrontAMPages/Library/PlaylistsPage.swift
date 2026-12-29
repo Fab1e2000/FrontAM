@@ -388,7 +388,7 @@ public struct PlaylistsListView: View {
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, DesignTokens.Spacing.pageMargin)
                     } else if entries.isEmpty {
-                        LibraryListEmptyState(noun: pageText("播放列表"), symbol: "music.note.list", query: $query, filter: .constant(.all))
+                        LibraryListEmptyState(noun: pageText("播放列表"), symbol: "music.note.list", query: $query, filter: .constant(.all), downloadedOnly: isDownloadedScope)
                     }
                 }
             }
@@ -414,6 +414,26 @@ public struct PlaylistsListView: View {
                 )
             }
             .toolbar {
+                if sizeClass == .regular, let firstPlayableRoute = firstPlayablePlaylistRoute(in: entries) {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            collectionActions.play(firstPlayableRoute, false)
+                        } label: {
+                            Label(pageText("播放"), systemImage: "play.fill")
+                        }
+                        .accessibilityIdentifier("playlists.toolbar.play")
+                    }
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button {
+                            collectionActions.play(firstPlayableRoute, true)
+                        } label: {
+                            Label(pageText("随机播放"), systemImage: "shuffle")
+                        }
+                        .accessibilityIdentifier("playlists.toolbar.shuffle")
+                    }
+                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                }
                 if !isDownloadedScope {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
@@ -438,8 +458,12 @@ public struct PlaylistsListView: View {
                 withAnimation(reducesMotion ? nil : .default) { _ = library.createFolder(named: name, in: folderID) }
             }
             .sheet(isPresented: $isCreatingPlaylist) {
-                NewPlaylistView(library: library, folderID: folderID)
-                    .navigationTransition(.zoom(sourceID: "newPlaylist", in: playlistCreationTransition))
+                if sizeClass == .regular {
+                    NewPlaylistView(library: library, folderID: folderID)
+                } else {
+                    NewPlaylistView(library: library, folderID: folderID)
+                        .navigationTransition(.zoom(sourceID: "newPlaylist", in: playlistCreationTransition))
+                }
             }
             .playlistDeletionConfirmation(library, enabled: !isDownloadedScope)
             .alert("", isPresented: Binding(get: { deletingFolder != nil }, set: { if !$0 { deletingFolder = nil } }),
@@ -473,6 +497,22 @@ public struct PlaylistsListView: View {
               let folder = library.consumeRecentMove(move) else { return }
         let toast = LibraryToast.movedToFolder(folderName: folder.name, folderID: folder.id)
         if let toastCenter { toastCenter.show(toast) } else { collectionActions.notify(toast) }
+    }
+
+    private func firstPlayablePlaylistRoute(in entries: [PlaylistEntry]) -> LibraryRoute? {
+        for entry in entries {
+            switch entry {
+            case .playlist(let item):
+                if isDownloadedScope || !library.songs(in: item.id).isEmpty {
+                    return isDownloadedScope ? .downloadedPlaylist(item.id) : .playlist(item.id)
+                }
+            case .folder(_, let playlists):
+                if let item = playlists.first(where: { isDownloadedScope || !library.songs(in: $0.id).isEmpty }) {
+                    return isDownloadedScope ? .downloadedPlaylist(item.id) : .playlist(item.id)
+                }
+            }
+        }
+        return nil
     }
 
     public func folderSections(_ folder: PlaylistFolder) -> LibraryMenuSections {
@@ -571,7 +611,7 @@ private struct PlaylistSearch: ViewModifier {
     let isEnabled: Bool
 
     func body(content: Content) -> some View {
-        content.librarySearchable(text: $query, prompt: pageText("搜索播放列表"), enabled: isEnabled, usesStackedPlacement: sizeClass == .regular)
+        content.librarySearchable(text: $query, prompt: pageText("搜索播放列表"), enabled: isEnabled, usesStackedPlacement: sizeClass == .regular, alwaysVisible: sizeClass == .regular)
     }
 }
 

@@ -11,6 +11,7 @@ public struct LibraryArtistDetailView: View {
     private let beginPlay: (Bool) -> Task<Void, Never>?
     public var isCatalogAlbum: (String) -> Bool = { _ in false }
     public var downloadedOnly = false
+    public var isEmbeddedInSplit = false
 
     @Environment(\.collectionMenuActions) private var actions
     @Environment(\.openLibraryRoute) private var openRoute
@@ -19,18 +20,27 @@ public struct LibraryArtistDetailView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var layout = LibraryLayout.grid
     @State private var sort = Sort.name
+    @State private var albumQuery = ""
     @State private var playTask: Task<Void, Never>?
 
-    private let margin = DesignTokens.Spacing.pageMargin
+    private var margin: CGFloat { isEmbeddedInSplit ? 28 : DesignTokens.Spacing.pageMargin }
     private let rowCover: CGFloat = 64
 
     private var route: LibraryRoute { downloadedOnly ? .downloadedArtist(artist.id) : .libraryArtist(artist.id) }
 
     private var sortedAlbums: [LibraryShelfItem] {
-        switch sort {
-        case .name: return artist.albums
-        case .addedDate: return artist.albums.sorted { $0.addedOrder > $1.addedOrder }
-        case .year: return artist.albums.sorted { ($0.year ?? 0) > ($1.year ?? 0) }
+        let sorted: [LibraryShelfItem] = switch sort {
+        case .name: artist.albums
+        case .addedDate: artist.albums.sorted { $0.addedOrder > $1.addedOrder }
+        case .year: artist.albums.sorted { ($0.year ?? 0) > ($1.year ?? 0) }
+        }
+        guard isEmbeddedInSplit else { return sorted }
+        let term = albumQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return sorted }
+        return sorted.filter { album in
+            if album.title.localizedCaseInsensitiveContains(term) { return true }
+            if let year = album.year, String(year).contains(term) { return true }
+            return false
         }
     }
 
@@ -38,13 +48,20 @@ public struct LibraryArtistDetailView: View {
         let albums = sortedAlbums
         List {
             header
-                .listRowInsets(.init(top: 20, leading: margin, bottom: 24, trailing: margin))
+                .listRowInsets(.init(top: isEmbeddedInSplit ? 16 : 20, leading: margin, bottom: 24, trailing: margin))
                 .listRowSeparator(.hidden)
             if albums.isEmpty {
-                ContentUnavailableView(pageText("暂无专辑"), systemImage: "square.stack")
-                    .listRowSeparator(.hidden)
+                let term = albumQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+                Group {
+                    if isEmbeddedInSplit && !term.isEmpty {
+                        ContentUnavailableView.search(text: term)
+                    } else {
+                        ContentUnavailableView(pageText("暂无专辑"), systemImage: "square.stack")
+                    }
+                }
+                .listRowSeparator(.hidden)
             } else if layout == .grid {
-                LibraryCollectionGrid(rowSpacing: 16, alignment: .center) {
+                LibraryCollectionGrid(rowSpacing: 16, alignment: isEmbeddedInSplit ? .leading : .center) {
                     ForEach(albums) { album in
                         Button { openAlbum(album) } label: {
                             AlbumCard(item: displayAlbum(album))
@@ -77,6 +94,7 @@ public struct LibraryArtistDetailView: View {
         .listStyle(.plain)
         .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .libraryTitleDisplayMode(.inline)
+        .librarySearchable(text: $albumQuery, prompt: pageText("搜索专辑"), enabled: isEmbeddedInSplit, usesStackedPlacement: true, alwaysVisible: isEmbeddedInSplit)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button(artist.isFavorite ? pageText("取消喜爱") : pageText("喜爱"), systemImage: artist.isFavorite ? "star.fill" : "star") {
@@ -91,14 +109,15 @@ public struct LibraryArtistDetailView: View {
                 .menuOrder(.fixed)
             }
         }
+        .onChange(of: artist.id) { _, _ in albumQuery = "" }
         .onDisappear { playTask?.cancel() }
     }
 
     private var header: some View {
-        VStack(spacing: 18) {
-            VStack(spacing: 10) {
+        VStack(spacing: isEmbeddedInSplit ? 20 : 18) {
+            VStack(spacing: isEmbeddedInSplit ? 12 : 10) {
                 ArtistAvatar(source: artist.libraryAvatar, identity: artist.id)
-                    .frame(width: 86)
+                    .frame(width: isEmbeddedInSplit ? 120 : 86)
                     .shadow(color: .black.opacity(0.16), radius: 5, y: 2)
                 if let online = artist.catalogRoute {
                     Button { openRoute(online) } label: {
@@ -177,8 +196,10 @@ public struct LibraryArtistDetailView: View {
 
     public init(artist: LibraryArtistEntry, beginPlay: @escaping (Bool) -> Task<Void, Never>?,
                 isCatalogAlbum: @escaping (String) -> Bool = { _ in false },
-                downloadedOnly: Bool = false) {
+                downloadedOnly: Bool = false,
+                isEmbeddedInSplit: Bool = false) {
         self.downloadedOnly = downloadedOnly
+        self.isEmbeddedInSplit = isEmbeddedInSplit
         self.artist = artist
         self.beginPlay = beginPlay
         self.isCatalogAlbum = isCatalogAlbum

@@ -71,4 +71,54 @@ struct NavigationChromeSearchTests {
         chrome.releaseSearch(owner: ownerB)
         #expect(controller.navigationItem.searchController == nil)
     }
+
+    @Test("alwaysVisible keeps UISearchController visible while scrolling with stacked placement")
+    func alwaysVisibleConfiguresPersistentStackedSearch() {
+        let chrome = FrontAMNavigationChrome(isRoot: true, title: "专辑", mode: .always)
+        let controller = UIViewController()
+        chrome.attach(controller)
+
+        var text = ""
+        let binding = Binding(get: { text }, set: { text = $0 })
+
+        chrome.setSearch(binding, prompt: "搜索专辑", usesStackedPlacement: true, alwaysVisible: true)
+        #expect(controller.navigationItem.hidesSearchBarWhenScrolling == false)
+        #expect(controller.navigationItem.preferredSearchBarPlacement == .stacked)
+
+        chrome.setSearch(binding, prompt: "搜索专辑", usesStackedPlacement: false, alwaysVisible: false)
+        #expect(controller.navigationItem.hidesSearchBarWhenScrolling == true)
+        #expect(controller.navigationItem.preferredSearchBarPlacement == .automatic)
+    }
+
+    @Test("makeSplitViewController builds native double-column split with secondary navigation")
+    func makeSplitViewControllerBuildsNativeDoubleColumnSplit() throws {
+        let stack = FrontAMNavigationStack<String, String>(previewRoute: { $0 })
+        stack.configure(environment: EnvironmentValues(), destination: { route in
+            AnyView(Text(route))
+        })
+        let outerNav = stack.makeSplitViewController(
+            primary: AnyView(Text("Primary")),
+            primaryTitle: "艺人",
+            secondary: AnyView(Text("Secondary")),
+            compact: AnyView(Text("Compact"))
+        )
+
+        #expect(outerNav === stack.navigationController)
+        #expect(outerNav.isNavigationBarHidden == true)
+        let host = try #require(outerNav.viewControllers.first)
+        host.loadViewIfNeeded()
+        let split = try #require(host.children.first as? UISplitViewController)
+        #expect(split.style == .doubleColumn)
+        #expect(split.preferredDisplayMode == .oneBesideSecondary)
+        #expect(split.preferredSplitBehavior == .tile)
+        #expect(split.displayModeButtonVisibility == .never)
+        #expect(split.viewController(for: .primary) is UINavigationController)
+        #expect(split.viewController(for: .secondary) is UINavigationController)
+        #expect(split.viewController(for: .compact) is UINavigationController)
+
+        stack.open("album-1", animated: false)
+        #expect(outerNav.viewControllers.count == 2)
+        stack.popSecondaryToRoot(animated: false)
+        #expect(outerNav.viewControllers.count == 1)
+    }
 }

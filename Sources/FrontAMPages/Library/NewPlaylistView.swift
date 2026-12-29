@@ -46,7 +46,7 @@ public struct NewPlaylistView: View {
                         .submitLabel(.done)
                         .disabled(createdID != nil)
                         .onSubmit { isTitleFocused = false }
-                        .frame(minHeight: 44)
+                        .frame(maxWidth: .infinity, minHeight: 44)
                     Divider()
                     Toggle(pageText("在个人资料页和搜索中显示"), isOn: $isPublic)
                         .font(.subheadline)
@@ -73,11 +73,11 @@ public struct NewPlaylistView: View {
                         }
                     } label: {
                         Image(systemName: "checkmark")
-                            .foregroundStyle(canCreate ? Color(.systemBackground) : Color(.secondaryLabel))
+                            .foregroundStyle(canCreate ? Color.white : Color(.secondaryLabel))
                     }
                     .accessibilityLabel(pageText("创建"))
                     .buttonStyle(.glassProminent)
-                    .tint(canCreate ? Color.primary : Color(.systemGray4))
+                    .tint(canCreate ? Color.accentColor : Color(.systemGray4))
                     .disabled(!canCreate)
                 }
             }
@@ -85,7 +85,12 @@ public struct NewPlaylistView: View {
             .sheet(isPresented: $showsLogin) {
                 signInPage?().preferredColorScheme(colorScheme)
             }
-            .task { isTitleFocused = true }
+            .task {
+                // Wait for the sheet presentation transition to settle so iPadOS does not reject first responder.
+                try? await Task.sleep(for: .milliseconds(320))
+                guard !Task.isCancelled, createdID == nil else { return }
+                isTitleFocused = true
+            }
             .modifier(PlaylistCoverPicker(selection: coverSelection))
             .interactiveDismissDisabled(hasChanges || submission.busy)
             .onSheetDismissAttempt(requestDismiss)

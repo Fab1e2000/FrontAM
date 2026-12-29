@@ -5,16 +5,25 @@ import UIKit
 
 @MainActor @Observable
 public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, UINavigationControllerDelegate {
-    public var depth: Int { max(0, (navigationController?.viewControllers.count ?? 1) - 1) }
+    public var depth: Int { max(0, (activeNavigationController?.viewControllers.count ?? 1) - 1) }
     public var topRoute: Route? {
-        (navigationController?.topViewController as? FrontAMNavigationPage<Route>)?.route
+        (activeNavigationController?.topViewController as? FrontAMNavigationPage<Route>)?.route
     }
     public private(set) var colorScheme: ColorScheme?
     public private(set) var navigationBarColorScheme: ColorScheme?
     public private(set) var displayedChrome: FrontAMNavigationChrome?
     @ObservationIgnored public private(set) weak var navigationController: UINavigationController?
+    @ObservationIgnored private weak var splitHostController: UIViewController?
+    @ObservationIgnored private weak var splitViewController: UISplitViewController?
+    @ObservationIgnored private weak var primaryNavigationController: UINavigationController?
+    @ObservationIgnored private weak var secondaryNavigationController: UINavigationController?
+    @ObservationIgnored private weak var compactNavigationController: UINavigationController?
     @ObservationIgnored private var environment = EnvironmentValues()
     @ObservationIgnored public private(set) var destination: ((Route) -> AnyView)?
+
+    private var activeNavigationController: UINavigationController? {
+        navigationController
+    }
 
     private let defaultRootTitle: String
     private let previewRoute: (Preview) -> Route
@@ -51,18 +60,84 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
     public func configure(environment: EnvironmentValues, destination: @escaping (Route) -> AnyView) {
         self.environment = environment
         self.destination = destination
-        let pages = navigationController?.viewControllers.compactMap { $0 as? FrontAMNavigationPage<Route> } ?? []
-        let topPage = navigationController?.topViewController as? FrontAMNavigationPage<Route>
-        let insideTabBar = navigationController?.tabBarController != nil
-        let stackVisible = !insideTabBar || navigationController?.viewIfLoaded?.window != nil
-        for page in pages {
-            let isVisible = page.chrome.isActive && (!insideTabBar || page.viewIfLoaded?.window != nil)
-            if isVisible || (page === topPage && stackVisible) {
-                page.applyEnvironmentIfNeeded(environment)
-            } else {
-                page.pendingEnvironment = environment
+        let navs = [navigationController, primaryNavigationController, secondaryNavigationController, compactNavigationController].compactMap { $0 }
+        for nav in navs {
+            let pages = nav.viewControllers.compactMap { $0 as? FrontAMNavigationPage<Route> }
+            let topPage = nav.topViewController as? FrontAMNavigationPage<Route>
+            let insideTabBar = nav.tabBarController != nil
+            let stackVisible = !insideTabBar || nav.viewIfLoaded?.window != nil
+            for page in pages {
+                let isVisible = page.chrome.isActive && (!insideTabBar || page.viewIfLoaded?.window != nil)
+                if isVisible || (page === topPage && stackVisible) {
+                    page.applyEnvironmentIfNeeded(environment)
+                } else {
+                    page.pendingEnvironment = environment
+                }
             }
         }
+    }
+
+    public func makeSplitViewController(
+        primary: AnyView,
+        primaryTitle: String,
+        secondary: AnyView,
+        compact: AnyView,
+        primaryColumnWidth: CGFloat = 310
+    ) -> UINavigationController {
+        let split = UISplitViewController(style: .doubleColumn)
+        split.preferredDisplayMode = .oneBesideSecondary
+        split.preferredSplitBehavior = .tile
+        split.presentsWithGesture = false
+        split.displayModeButtonVisibility = .never
+        split.primaryBackgroundStyle = .none
+        split.minimumPrimaryColumnWidth = 280
+        split.maximumPrimaryColumnWidth = 340
+        split.preferredPrimaryColumnWidth = primaryColumnWidth
+
+        let primaryPage = makePage(primary, route: nil)
+        primaryPage.chrome.title = primaryTitle
+        primaryPage.chrome.locksLargeTitleOnRoot = true
+        primaryPage.chrome.apply()
+        let primaryNav = UINavigationController(rootViewController: primaryPage)
+        primaryNav.navigationBar.prefersLargeTitles = true
+        primaryNavigationController = primaryNav
+
+        let secondaryPage = makePage(secondary, route: nil)
+        secondaryPage.chrome.title = ""
+        secondaryPage.chrome.apply()
+        let secondaryNav = UINavigationController(rootViewController: secondaryPage)
+        secondaryNav.navigationBar.prefersLargeTitles = true
+        secondaryNavigationController = secondaryNav
+
+        let compactPage = makePage(compact, route: nil)
+        compactPage.chrome.title = primaryTitle
+        compactPage.chrome.apply()
+        let compactNav = UINavigationController(rootViewController: compactPage)
+        compactNav.navigationBar.prefersLargeTitles = true
+        compactNavigationController = compactNav
+
+        split.setViewController(primaryNav, for: .primary)
+        split.setViewController(secondaryNav, for: .secondary)
+        split.setViewController(compactNav, for: .compact)
+        splitViewController = split
+
+        let host = FrontAMSplitHostController(splitViewController: split)
+        splitHostController = host
+
+        let outerNav = UINavigationController(rootViewController: host)
+        outerNav.navigationBar.prefersLargeTitles = true
+        outerNav.setNavigationBarHidden(true, animated: false)
+        navigationController = outerNav
+        displayedChrome = nil
+        updateColorScheme(nil)
+        outerNav.delegate = self
+        onNavigationCreated(outerNav)
+        return outerNav
+    }
+
+    public func popSecondaryToRoot(animated: Bool = false) {
+        guard let nav = navigationController, nav.viewControllers.count > 1 else { return }
+        nav.popToRootViewController(animated: animated)
     }
 
     public func makeNavigationController(root: AnyView, initialPath: [Route] = [], rootTitle: String? = nil, rootColorScheme: ColorScheme? = nil) -> UINavigationController {
@@ -105,7 +180,7 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
     public func open(_ route: Route, source: UIView? = nil, animated: Bool = true,
               sourceProvider: (() -> UIView?)? = nil, preview: Preview? = nil) {
         onRouteEvent("openRequested", route)
-        guard let nav = navigationController, let destination else { return }
+        guard let nav = activeNavigationController, let destination else { return }
         let page = makePage(destination(route), route: route, preview: preview.flatMap { previewRoute($0) == route ? $0 : nil })
         if let alignment = zoomAlignment(route), sourceProvider != nil || source != nil {
             let options = UIViewController.Transition.ZoomOptions()
@@ -130,7 +205,7 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         largeTitleDisplayMode: UINavigationItem.LargeTitleDisplayMode = .never,
         animated: Bool = true
     ) {
-        guard let nav = navigationController else { return }
+        guard let nav = activeNavigationController else { return }
         let chrome = FrontAMNavigationChrome(isRoot: false, title: title, mode: largeTitleDisplayMode)
         let page = FrontAMNavigationPage<Route>(chrome: chrome, route: nil)
         page.view.backgroundColor = .systemBackground
@@ -151,6 +226,12 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
     }
 
     public func navigationController(_ navigationController: UINavigationController, willShow viewController: UIViewController, animated: Bool) {
+        if navigationController === self.navigationController, let host = splitHostController {
+            let hidesBar = viewController === host
+            if navigationController.isNavigationBarHidden != hidesBar {
+                navigationController.setNavigationBarHidden(hidesBar, animated: animated)
+            }
+        }
         updateColorScheme((viewController as? FrontAMNavigationPage<Route>)?.chrome)
         guard let coordinator = navigationController.transitionCoordinator else { return }
         coordinator.notifyWhenInteractionChanges { [weak self, weak navigationController] context in
@@ -161,11 +242,20 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         }
         coordinator.animate(alongsideTransition: nil) { [weak self, weak navigationController] context in
             guard context.isCancelled, let navigationController else { return }
+            if let host = self?.splitHostController, navigationController.topViewController === host {
+                navigationController.setNavigationBarHidden(true, animated: false)
+            }
             self?.updateColorScheme((navigationController.topViewController as? FrontAMNavigationPage<Route>)?.chrome)
         }
     }
 
     public func navigationController(_ navigationController: UINavigationController, didShow viewController: UIViewController, animated: Bool) {
+        if navigationController === self.navigationController, let host = splitHostController {
+            let hidesBar = viewController === host
+            if navigationController.isNavigationBarHidden != hidesBar {
+                navigationController.setNavigationBarHidden(hidesBar, animated: false)
+            }
+        }
         updateColorScheme((viewController as? FrontAMNavigationPage<Route>)?.chrome)
         // An interrupted zoom can finish its incoming transition while UIKit is starting the pop.
         // Resolve the displayed page after this navigation callback has unwound.
@@ -187,6 +277,28 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         navigationController?.navigationBar.overrideUserInterfaceStyle = barScheme.map(UIUserInterfaceStyle.init) ?? .unspecified
         if navigationBarColorScheme != barScheme { navigationBarColorScheme = barScheme }
         if colorScheme != chrome?.colorScheme { colorScheme = chrome?.colorScheme }
+    }
+}
+
+private final class FrontAMSplitHostController: UIViewController {
+    let splitController: UISplitViewController
+
+    init(splitViewController: UISplitViewController) {
+        self.splitController = splitViewController
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .systemBackground
+        addChild(splitController)
+        splitController.view.frame = view.bounds
+        splitController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(splitController.view)
+        splitController.didMove(toParent: self)
     }
 }
 

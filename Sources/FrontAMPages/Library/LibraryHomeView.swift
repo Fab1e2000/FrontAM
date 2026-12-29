@@ -89,40 +89,13 @@ public struct LibraryHomeView: View {
     @Namespace private var playlistCreationTransition
 
     public var body: some View {
-        List {
-            if isContentReady {
-                if !pinned.isEmpty {
-                    PinnedCollectionView(items: pinned, isEditing: isEditingPinned, tapActions: $tapActions,
-                                reorder: reorderPinned) { item in
-                        guard let route = item.route else { return }
-                        LibraryHaptics.success()
-                        withAnimation { actions.togglePin(route) }
-                    }
-                        .frame(maxHeight: .infinity, alignment: .top)
-                        .listRowInsets(EdgeInsets(top: 10, leading: sizeClass == .regular ? 24 : 20, bottom: sizeClass == .regular ? 12 : 22, trailing: sizeClass == .regular ? 24 : 20))
-                        .listRowSeparator(.hidden)
-                }
-                if sizeClass != .regular {
-                    Section {
-                        LibraryCategoryRows()
-                    }
-                    .listSectionSeparator(.hidden, edges: .top)
-                }
-                Section {
-                    RecentlyAddedGrid(items: recentlyAdded,
-                                      showsHeader: sizeClass != .regular || !pinned.isEmpty,
-                                      playSong: playSong, songForMenu: songForMenu)
-                        .padding(.top, sizeClass == .regular ? 8 : 17)
-                        .padding(.bottom, 16)
-                        .frame(maxHeight: textSize.isAccessibilitySize ? nil : .infinity, alignment: .top)
-                        .listRowInsets(EdgeInsets(top: 8, leading: sizeClass == .regular ? 24 : 20, bottom: 8, trailing: sizeClass == .regular ? 24 : 20))
-                        .listRowSeparator(.hidden)
-                }
-                .listSectionSeparator(.hidden)
+        Group {
+            if sizeClass == .regular {
+                regularLibraryBody
+            } else {
+                compactLibraryBody
             }
         }
-        .listStyle(.plain)
-        .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .transaction(value: isContentReady) {
             $0.animation = nil
             $0.disablesAnimations = true
@@ -152,9 +125,74 @@ public struct LibraryHomeView: View {
         }
         .onChange(of: pinned.isEmpty) { _, isEmpty in if isEmpty { isEditingPinned = false } }
         .sheet(isPresented: $isCreatingPlaylist) {
-            NewPlaylistView(library: playlistLibrary)
-                .navigationTransition(.zoom(sourceID: "newPlaylist", in: playlistCreationTransition))
+            if sizeClass == .regular {
+                NewPlaylistView(library: playlistLibrary)
+            } else {
+                NewPlaylistView(library: playlistLibrary)
+                    .navigationTransition(.zoom(sourceID: "newPlaylist", in: playlistCreationTransition))
+            }
         }
+    }
+
+    private var regularLibraryBody: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if isContentReady {
+                    if !pinned.isEmpty {
+                        PinnedCollectionView(items: pinned, isEditing: isEditingPinned, tapActions: $tapActions,
+                                    reorder: reorderPinned) { item in
+                            guard let route = item.route else { return }
+                            LibraryHaptics.success()
+                            withAnimation { actions.togglePin(route) }
+                        }
+                        .padding(.top, 10)
+                    }
+                    RecentlyAddedGrid(items: recentlyAdded,
+                                      showsHeader: !pinned.isEmpty,
+                                      playSong: playSong, songForMenu: songForMenu)
+                        .padding(.top, 8)
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.bottom, 96)
+        }
+        .background(Color(.systemBackground))
+    }
+
+    private var compactLibraryBody: some View {
+        List {
+            if isContentReady {
+                if !pinned.isEmpty {
+                    PinnedCollectionView(items: pinned, isEditing: isEditingPinned, tapActions: $tapActions,
+                                reorder: reorderPinned) { item in
+                        guard let route = item.route else { return }
+                        LibraryHaptics.success()
+                        withAnimation { actions.togglePin(route) }
+                    }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .listRowInsets(EdgeInsets(top: 10, leading: 20, bottom: 22, trailing: 20))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+                Section {
+                    LibraryCategoryRows()
+                }
+                .listSectionSeparator(.hidden, edges: .top)
+                Section {
+                    RecentlyAddedGrid(items: recentlyAdded,
+                                      showsHeader: true,
+                                      playSong: playSong, songForMenu: songForMenu)
+                        .padding(.top, 17)
+                        .padding(.bottom, 16)
+                        .frame(maxHeight: textSize.isAccessibilitySize ? nil : .infinity, alignment: .top)
+                        .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
+                }
+                .listSectionSeparator(.hidden)
+            }
+        }
+        .listStyle(.plain)
     }
 
     public init(pinned: [LibraryShelfItem],
@@ -484,13 +522,82 @@ private struct RecentSongCard: View {
 public struct DownloadedLibraryView: View {
     @ScaledMetric(relativeTo: .title2) private var categoryIconWidth: CGFloat = 24
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.openLibraryRoute) private var openRoute
     public let albums: [LibraryShelfItem]
     public var storageError: String?
     public var retryStorage: (() -> Void)?
 
     public var body: some View {
+        Group {
+            if sizeClass == .regular {
+                regularBody
+            } else {
+                compactBody
+            }
+        }
+        .libraryNavigationTitle(pageText("已下载"))
+        .libraryTitleDisplayMode(sizeClass == .regular ? .large : .inline)
+    }
+
+    private var regularBody: some View {
         let iconWidth = categoryIconWidth
-        List {
+        let columns = [
+            GridItem(.flexible(), spacing: 16),
+            GridItem(.flexible(), spacing: 16)
+        ]
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                LazyVGrid(columns: columns, spacing: 14) {
+                    ForEach([LibraryCategory.playlists, .artists, .albums, .songs], id: \.self) { category in
+                        Button {
+                            openRoute(LibraryRoute.downloadedCategory(category))
+                        } label: {
+                            HStack(spacing: 14) {
+                                Image(systemName: category.systemImage)
+                                    .foregroundStyle(.primary)
+                                    .font(.title3)
+                                    .frame(width: iconWidth)
+                                Text(category.title, bundle: .module)
+                                    .font(.body)
+                                    .foregroundStyle(.primary)
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .padding(.horizontal, 20)
+                            .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
+                        }
+                        .buttonStyle(DownloadedCategoryPillButtonStyle())
+                    }
+                }
+                if let storageError {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label(storageError, systemImage: "exclamationmark.circle")
+                            .font(.footnote)
+                        if let retryStorage { Button(pageText("重试"), action: retryStorage) }
+                    }
+                }
+                if !albums.isEmpty {
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text(pageText("最近下载"))
+                            .font(.title2.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
+                        LibraryCollectionGrid(rowSpacing: 20) {
+                            ForEach(albums) { item in CollectionCardLink(item: item) { AlbumCard(item: item) } }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 28)
+            .padding(.top, 12)
+            .padding(.bottom, 96)
+        }
+    }
+
+    private var compactBody: some View {
+        let iconWidth = categoryIconWidth
+        return List {
             Section {
                 ForEach([LibraryCategory.playlists, .artists, .albums, .songs], id: \.self) { category in
                     LibraryRouteLink(value: LibraryRoute.downloadedCategory(category)) {
@@ -516,30 +623,44 @@ public struct DownloadedLibraryView: View {
                 }
             }
             if !albums.isEmpty {
-            Section {
-                VStack(alignment: .leading, spacing: 13) {
-                    Text(pageText("最近下载")).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                    LibraryCollectionGrid(rowSpacing: 20) {
-                        ForEach(albums) { item in CollectionCardLink(item: item) { AlbumCard(item: item) } }
+                Section {
+                    VStack(alignment: .leading, spacing: 13) {
+                        Text(pageText("最近下载")).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                        LibraryCollectionGrid(rowSpacing: 20) {
+                            ForEach(albums) { item in CollectionCardLink(item: item) { AlbumCard(item: item) } }
+                        }
                     }
+                    .padding(.top, 17).padding(.bottom, 16)
+                    .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
+                    .listRowSeparator(.hidden)
                 }
-                .padding(.top, 17).padding(.bottom, 16)
-                .listRowInsets(EdgeInsets(top: 8, leading: 20, bottom: 8, trailing: 20))
-                .listRowSeparator(.hidden)
-            }
-            .listSectionSeparator(.hidden)
+                .listSectionSeparator(.hidden)
             }
         }
         .listStyle(.plain)
-        .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
-        .libraryNavigationTitle(pageText("已下载"))
-        .libraryTitleDisplayMode(.inline)
     }
 
     public init(albums: [LibraryShelfItem], storageError: String? = nil, retryStorage: (() -> Void)? = nil) {
         self.albums = albums
         self.storageError = storageError
         self.retryStorage = retryStorage
+    }
+}
+
+private struct DownloadedCategoryPillButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background {
+                Capsule()
+                    .fill(Color(.secondarySystemBackground))
+                    .overlay {
+                        if configuration.isPressed {
+                            Capsule().fill(Color.primary.opacity(0.08))
+                        }
+                    }
+            }
+            .contentShape(Capsule())
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 

@@ -195,6 +195,7 @@ public enum SongSort: Hashable, Sendable {
 
 public struct SongsListView: View {
     public let songs: [LibrarySongItem]
+    public var downloadedOnly = false
     public let playAll: ([LibrarySongItem], Bool) -> Void
     @State private var sort = SongSort.addedDate
     @State private var filter = LibraryFilter.all
@@ -309,8 +310,9 @@ public struct SongsListView: View {
         let result = projection.currentValue(for: input, fastPath: Self.fastPath,
                                              placeholder: { _ in Projection(sections: [], ordered: []) })
         let ordered = result.ordered
+        let isRegular = sizeClass == .regular
         NativePlaylistTrackList(songs: ordered, title: pageText("歌曲"),
-            header: ordered.isEmpty ? nil : AnyView(
+            header: (ordered.isEmpty || isRegular) ? nil : AnyView(
                 PlayShuffleButtons(play: { playAll(ordered, false) }, shuffle: { playAll(ordered, true) })
                     .padding(.horizontal, DesignTokens.Spacing.pageMargin)
                     .padding(.top, 20)
@@ -323,18 +325,38 @@ public struct SongsListView: View {
             onPlaySong: { _, index in actions.play(ordered, index, pageText("歌曲")) }
         )
         .ignoresSafeArea(.container, edges: .vertical)
-        .safeAreaPadding(.bottom, sizeClass == .regular ? 92 : 0)
+        .safeAreaPadding(.bottom, isRegular ? 92 : 0)
         .overlay {
             if ordered.isEmpty, input.songs.count <= 120 || projection.resolvedValue(for: input) != nil {
-                LibraryListEmptyState(noun: pageText("歌曲"), symbol: "music.note", query: $query, filter: $filter)
+                LibraryListEmptyState(noun: pageText("歌曲"), symbol: "music.note", query: $query, filter: $filter, downloadedOnly: downloadedOnly)
             }
         }
         .libraryNavigationTitle(pageText("歌曲"))
         .libraryTitleDisplayMode(.large)
-        .librarySearchable(text: $query, prompt: pageText("搜索歌曲"), usesStackedPlacement: true)
+        .librarySearchable(text: $query, prompt: pageText("搜索歌曲"), enabled: !songs.isEmpty || !query.isEmpty, usesStackedPlacement: true, alwaysVisible: isRegular)
         .libraryRootAccountButton()
         .task(id: input) { await input.project(using: projection) }
         .toolbar {
+            if isRegular, !ordered.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        playAll(ordered, false)
+                    } label: {
+                        Label(pageText("播放"), systemImage: "play.fill")
+                    }
+                    .accessibilityIdentifier("songs.toolbar.play")
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        playAll(ordered, true)
+                    } label: {
+                        Label(pageText("随机播放"), systemImage: "shuffle")
+                    }
+                    .accessibilityIdentifier("songs.toolbar.shuffle")
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 LibraryFilterMenu(filter: $filter, allTitle: pageText("所有歌曲"), allImage: "music.note")
                 LibrarySortMenu(sort: $sort, options: SongSort.options).menuOrder(.fixed)
@@ -343,8 +365,10 @@ public struct SongsListView: View {
     }
 
     public init(songs: [LibrarySongItem],
+                downloadedOnly: Bool = false,
                 playAll: @escaping ([LibrarySongItem], Bool) -> Void) {
         self.songs = songs
+        self.downloadedOnly = downloadedOnly
         self.playAll = playAll
     }
 }
@@ -395,8 +419,10 @@ public enum AlbumSort: Hashable, Sendable {
 
 public struct AlbumsGridView: View {
     public let albums: [LibraryShelfItem]
+    public var downloadedOnly = false
     public let playAll: ([String], Bool) -> Void
     @State private var query = ""
+    @State private var filter = LibraryFilter.all
     @State private var sort = AlbumSort.artist
     @State private var layout = LibraryLayout.grid
     @State private var deletingAlbumRoute: LibraryRoute?
@@ -412,19 +438,20 @@ public struct AlbumsGridView: View {
     private struct ProjectionInput: Equatable {
         let albums: [LibraryShelfItem]
         let query: String
+        let filter: LibraryFilter
         let sort: AlbumSort
 
         var entries: [AlbumSortEntry] {
             albums.enumerated().map { index, album in
                 AlbumSortEntry(index: index, title: album.title, subtitle: album.subtitle ?? "",
-                               addedOrder: album.addedOrder, year: album.year ?? 0)
+                               addedOrder: album.addedOrder, year: album.year ?? 0, isFavorite: album.isFavorite)
             }
         }
 
         func finish(_ indices: [Int]) -> [LibraryShelfItem] { indices.map { albums[$0] } }
 
         func calculate() -> [LibraryShelfItem] {
-            finish(AlbumsGridView.computeAlbumIndices(entries: entries, query: query, sort: sort))
+            finish(AlbumsGridView.computeAlbumIndices(entries: entries, query: query, filter: filter, sort: sort))
         }
     }
 
@@ -434,6 +461,7 @@ public struct AlbumsGridView: View {
         let subtitle: String
         let addedOrder: Int
         let year: Int
+        let isFavorite: Bool
     }
 
     private static func fastPath(_ input: ProjectionInput) -> [LibraryShelfItem]? {
@@ -441,55 +469,85 @@ public struct AlbumsGridView: View {
     }
 
     nonisolated private static func computeAlbumIndices(entries: [AlbumSortEntry], query: String,
-                                                        sort: AlbumSort) -> [Int] {
+                                                        filter: LibraryFilter, sort: AlbumSort) -> [Int] {
         let matching = query.isEmpty ? entries : entries.filter {
             $0.title.localizedStandardContains(query) || $0.subtitle.localizedStandardContains(query)
         }
         if Task.isCancelled { return [] }
+        let filtered = filter == .favorites ? matching.filter(\.isFavorite) : matching
+        if Task.isCancelled { return [] }
         let ordered: [AlbumSortEntry]
         switch sort {
         case .name:
-            ordered = matching.sorted(byName: \.title)
+            ordered = filtered.sorted(byName: \.title)
         case .addedDate:
-            ordered = matching.sorted { $0.addedOrder > $1.addedOrder }
+            ordered = filtered.sorted { $0.addedOrder > $1.addedOrder }
         case .artist:
-            ordered = matching.sorted(byName: { [$0.subtitle, $0.title].joined(separator: "\u{1}") })
+            ordered = filtered.sorted(byName: { [$0.subtitle, $0.title].joined(separator: "\u{1}") })
         case .year:
-            ordered = matching.sorted { ($0.year, $1.title) > ($1.year, $0.title) }
+            ordered = filtered.sorted { ($0.year, $1.title) > ($1.year, $0.title) }
         }
         return ordered.map(\.index)
     }
 
     public var body: some View {
-        let input = ProjectionInput(albums: albums, query: query, sort: sort)
+        let input = ProjectionInput(albums: albums, query: query, filter: filter, sort: sort)
         let shown = projection.currentValue(for: input, fastPath: Self.fastPath, placeholder: { _ in [] })
         content(shown)
         .overlay {
             if shown.isEmpty, projection.isResolved(for: input, fastPath: Self.fastPath) {
-                LibraryListEmptyState(noun: pageText("专辑"), symbol: "square.stack", query: $query, filter: .constant(.all))
+                LibraryListEmptyState(noun: pageText("专辑"), symbol: "square.stack", query: $query, filter: $filter, downloadedOnly: downloadedOnly)
             }
         }
         .libraryNavigationTitle(pageText("专辑"))
         .libraryTitleDisplayMode(.large)
         .libraryRootAccountButton()
-        .librarySearchable(text: $query, prompt: pageText("搜索专辑"), usesStackedPlacement: sizeClass == .regular)
+        .librarySearchable(text: $query, prompt: pageText("搜索专辑"), enabled: !albums.isEmpty || !query.isEmpty, usesStackedPlacement: sizeClass == .regular, alwaysVisible: sizeClass == .regular)
         .task(id: input) {
             await projection.computeIfNeeded(
                 for: input,
                 fastPath: Self.fastPath,
                 prepareBackground: {
                     let entries = input.entries
-                    let query = input.query, sort = input.sort
+                    let query = input.query, filter = input.filter, sort = input.sort
                     return {
-                        Self.computeAlbumIndices(entries: entries, query: query, sort: sort)
+                        Self.computeAlbumIndices(entries: entries, query: query, filter: filter, sort: sort)
                     }
                 },
                 finish: input.finish
             )
         }
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                LibrarySortMenu(layout: $layout, sort: $sort, options: AlbumSort.options)
+            if sizeClass == .regular, !shown.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        playAll(shown.map(\.id), false)
+                    } label: {
+                        Label(pageText("播放"), systemImage: "play.fill")
+                    }
+                    .accessibilityIdentifier("albums.toolbar.play")
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        playAll(shown.map(\.id), true)
+                    } label: {
+                        Label(pageText("随机播放"), systemImage: "shuffle")
+                    }
+                    .accessibilityIdentifier("albums.toolbar.shuffle")
+                }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            }
+            if sizeClass == .regular {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    LibraryFilterMenu(filter: $filter, allTitle: pageText("所有专辑"), allImage: "square.stack")
+                        .menuOrder(.fixed)
+                    LibrarySortMenu(layout: $layout, sort: $sort, options: AlbumSort.options)
+                }
+            } else {
+                ToolbarItem(placement: .topBarTrailing) {
+                    LibrarySortMenu(layout: $layout, sort: $sort, options: AlbumSort.options)
+                }
             }
         }
         .nativeAlert(message: deletingAlbumRoute.map { collectionActions.deletionMessage(for: $0) }, isPresented: Binding(
@@ -509,18 +567,19 @@ public struct AlbumsGridView: View {
     }
 
     @ViewBuilder private func content(_ shown: [LibraryShelfItem]) -> some View {
+        let isRegular = sizeClass == .regular
         switch layout {
         case .grid:
             ScrollView {
                 VStack(spacing: 24) {
-                    if !shown.isEmpty { playButtons(shown) }
+                    if !shown.isEmpty, !isRegular { playButtons(shown) }
                     LibraryCollectionGrid(rowSpacing: 21, columnAlignment: nil) {
                         ForEach(shown) { item in CollectionCardLink(item: item) { AlbumCard(item: item) } }
                     }
                 }
-                .padding(.horizontal, sizeClass == .regular ? 24 : 20)
+                .padding(.horizontal, isRegular ? 24 : 20)
                 .padding(.top, 10)
-                .padding(.bottom, sizeClass == .regular ? 88 : 24)
+                .padding(.bottom, isRegular ? 88 : 24)
             }
         case .list:
             GenericCollectionList(items: shown,
@@ -534,17 +593,19 @@ public struct AlbumsGridView: View {
                 },
                 open: { item, source in openLibraryRoute(item, sourceProvider: source) },
                 moveItem: nil, shelfItem: { $0 }, route: { $0.route ?? .album($0.id) },
-                header: shown.isEmpty ? nil : AnyView(playButtons(shown)
+                header: (shown.isEmpty || isRegular) ? nil : AnyView(playButtons(shown)
                     .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)),
                 wrapsAccessibilityText: true, bottomPadding: 24, allowsDragging: false)
                 .ignoresSafeArea(.container, edges: .vertical)
-                .safeAreaPadding(.bottom, sizeClass == .regular ? 72 : 0)
+                .safeAreaPadding(.bottom, isRegular ? 72 : 0)
         }
     }
 
     public init(albums: [LibraryShelfItem],
+                downloadedOnly: Bool = false,
                 playAll: @escaping ([String], Bool) -> Void) {
         self.albums = albums
+        self.downloadedOnly = downloadedOnly
         self.playAll = playAll
     }
 }
@@ -554,35 +615,196 @@ public struct LibraryListEmptyState: View {
     public let symbol: String
     @Binding public var query: String
     @Binding public var filter: LibraryFilter
+    public var downloadedOnly = false
 
     public var body: some View {
-        ContentUnavailableView {
-            Label(query.isEmpty ? (filter == .favorites ? pageText("暂无喜爱的\(noun)") : pageText("暂无\(noun)")) : pageText("没有找到结果"),
-                  systemImage: query.isEmpty ? symbol : "magnifyingglass")
-        } description: {
-            if !query.isEmpty {
-                Text(pageText("没有符合“\(query)”的\(noun)。"))
-            } else if filter == .favorites {
-                Text(pageText("将\(noun)加入喜爱后，会显示在这里。"))
-            } else {
-                Text(pageText("添加到资料库的\(noun)会显示在这里。"))
+        if downloadedOnly && query.isEmpty && filter == .all {
+            ContentUnavailableView {
+                Label(pageText("下载音乐以供离线收听"), systemImage: "icloud.and.arrow.down")
+            } description: {
+                Text(pageText("已下载的音乐将在这里显示。"))
             }
-        } actions: {
-            if !query.isEmpty {
-                Button(pageText("清除搜索")) { query = "" }
-                    .accessibilityIdentifier("library.empty.clear-search")
-            }
-            if filter == .favorites {
-                Button(pageText("显示全部")) {
-                    query = ""
-                    filter = .all
+        } else {
+            ContentUnavailableView {
+                Label(query.isEmpty ? (filter == .favorites ? pageText("暂无喜爱的\(noun)") : pageText("暂无\(noun)")) : pageText("没有找到结果"),
+                      systemImage: query.isEmpty ? symbol : "magnifyingglass")
+            } description: {
+                if !query.isEmpty {
+                    Text(pageText("没有符合“\(query)”的\(noun)。"))
+                } else if filter == .favorites {
+                    Text(pageText("将\(noun)加入喜爱后，会显示在这里。"))
+                } else {
+                    Text(pageText("添加到资料库的\(noun)会显示在这里。"))
                 }
-                .accessibilityIdentifier("library.empty.show-all")
+            } actions: {
+                if !query.isEmpty {
+                    Button(pageText("清除搜索")) { query = "" }
+                        .accessibilityIdentifier("library.empty.clear-search")
+                }
+                if filter == .favorites {
+                    Button(pageText("显示全部")) {
+                        query = ""
+                        filter = .all
+                    }
+                    .accessibilityIdentifier("library.empty.show-all")
+                }
             }
         }
     }
+
+    public init(noun: String, symbol: String, query: Binding<String>, filter: Binding<LibraryFilter>, downloadedOnly: Bool = false) {
+        self.noun = noun
+        self.symbol = symbol
+        _query = query
+        _filter = filter
+        self.downloadedOnly = downloadedOnly
+    }
 }
 
+
+@MainActor @Observable
+public final class ArtistsSplitSelectionModel {
+    public var selectedArtistID: LibraryArtistIdentity?
+    public var filter: LibraryFilter = .all
+    public var query: String = ""
+
+    public init() {}
+}
+
+public enum ArtistsSplitSelection {
+    public static func resolve(
+        selectedID: LibraryArtistIdentity?,
+        results: [LibraryArtistEntry]
+    ) -> LibraryArtistEntry? {
+        if let selectedID, let match = results.first(where: { $0.id == selectedID }) {
+            return match
+        }
+        return results.first
+    }
+}
+
+public struct ArtistsPrimaryListView: View {
+    public let artists: [LibraryArtistEntry]
+    @Bindable public var state: ArtistsSplitSelectionModel
+    public var downloadedOnly = false
+    public var onSelectArtist: (LibraryArtistIdentity) -> Void = { _ in }
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    public var body: some View {
+        let results = LibraryArtistEntry.visible(artists, filter: state.filter, query: state.query)
+        let selectionBinding = Binding<LibraryArtistIdentity?>(
+            get: { ArtistsSplitSelection.resolve(selectedID: state.selectedArtistID, results: results)?.id },
+            set: { newValue in
+                guard let newValue else { return }
+                let changed = state.selectedArtistID != newValue
+                state.selectedArtistID = newValue
+                if changed { onSelectArtist(newValue) }
+            }
+        )
+        List(results, selection: selectionBinding) { artist in
+            HStack(spacing: 12) {
+                ArtistAvatar(source: artist.libraryAvatar, identity: artist.id)
+                    .frame(width: DesignTokens.Artwork.rowCoverSize, height: DesignTokens.Artwork.rowCoverSize)
+                    .modifier(ArtistFavoriteGutter(isFavorite: artist.isFavorite, offset: -22))
+                Text(artist.name)
+                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+            }
+            .padding(.vertical, 3)
+            .tag(artist.id)
+        }
+        .listStyle(.sidebar)
+        .scrollContentBackground(.hidden)
+        .background(Color(.systemBackground))
+        .contentMargins(.bottom, 96, for: .scrollContent)
+        .overlay {
+            if results.isEmpty {
+                artistsEmptyStateView(query: state.query, filter: state.filter, downloadedOnly: downloadedOnly)
+            }
+        }
+        .libraryNavigationTitle(pageText("艺人"))
+        .libraryTitleDisplayMode(.large)
+        .librarySearchable(text: $state.query, prompt: pageText("搜索艺人"), usesStackedPlacement: true, alwaysVisible: true)
+        .toolbar {
+            if !downloadedOnly {
+                ToolbarItem(placement: .topBarTrailing) {
+                    LibraryFilterMenu(filter: $state.filter, allTitle: pageText("所有艺人"), allImage: "music.microphone", supportsDownloads: true)
+                        .menuOrder(.fixed)
+                }
+            }
+        }
+        .onChange(of: results.map(\.id), initial: true) { _, _ in
+            state.selectedArtistID = ArtistsSplitSelection.resolve(selectedID: state.selectedArtistID, results: results)?.id
+        }
+    }
+
+    public init(artists: [LibraryArtistEntry],
+                state: ArtistsSplitSelectionModel,
+                downloadedOnly: Bool = false,
+                onSelectArtist: @escaping (LibraryArtistIdentity) -> Void = { _ in }) {
+        self.artists = artists
+        self.state = state
+        self.downloadedOnly = downloadedOnly
+        self.onSelectArtist = onSelectArtist
+    }
+}
+
+public struct ArtistsSecondaryDetailView: View {
+    public let artists: [LibraryArtistEntry]
+    public let state: ArtistsSplitSelectionModel
+    public var downloadedOnly = false
+    private let beginPlayArtist: (LibraryArtistEntry, Bool) -> Task<Void, Never>?
+    private let isCatalogAlbum: (String) -> Bool
+
+    public var body: some View {
+        let results = LibraryArtistEntry.visible(artists, filter: state.filter, query: state.query)
+        if let activeArtist = ArtistsSplitSelection.resolve(selectedID: state.selectedArtistID, results: results) {
+            LibraryArtistDetailView(
+                artist: activeArtist,
+                beginPlay: { shuffled in beginPlayArtist(activeArtist, shuffled) },
+                isCatalogAlbum: isCatalogAlbum,
+                downloadedOnly: downloadedOnly,
+                isEmbeddedInSplit: true
+            )
+        } else {
+            Color(.systemBackground)
+                .ignoresSafeArea()
+                .libraryNavigationTitle("")
+                .libraryTitleDisplayMode(.inline)
+        }
+    }
+
+    public init(artists: [LibraryArtistEntry],
+                state: ArtistsSplitSelectionModel,
+                downloadedOnly: Bool = false,
+                beginPlayArtist: @escaping (LibraryArtistEntry, Bool) -> Task<Void, Never>?,
+                isCatalogAlbum: @escaping (String) -> Bool = { _ in false }) {
+        self.artists = artists
+        self.state = state
+        self.downloadedOnly = downloadedOnly
+        self.beginPlayArtist = beginPlayArtist
+        self.isCatalogAlbum = isCatalogAlbum
+    }
+}
+
+@ViewBuilder
+private func artistsEmptyStateView(query: String, filter: LibraryFilter, downloadedOnly: Bool = false) -> some View {
+    let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+    if !term.isEmpty {
+        ContentUnavailableView.search(text: term)
+    } else if downloadedOnly {
+        ContentUnavailableView {
+            Label(pageText("下载音乐以供离线收听"), systemImage: "icloud.and.arrow.down")
+        } description: {
+            Text(pageText("已下载的音乐将在这里显示。"))
+        }
+    } else {
+        switch filter {
+        case .all: ContentUnavailableView(pageText("暂无艺人"), systemImage: "music.microphone")
+        case .favorites: ContentUnavailableView(pageText("暂无喜爱的艺人"), systemImage: "star")
+        case .downloaded: ContentUnavailableView(pageText("暂无已下载的艺人"), systemImage: "arrow.down.circle")
+        }
+    }
+}
 
 public struct ArtistsListView: View {
     public let artists: [LibraryArtistEntry]
@@ -613,21 +835,12 @@ public struct ArtistsListView: View {
         .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .overlay {
             if results.isEmpty {
-                let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !term.isEmpty {
-                    ContentUnavailableView.search(text: term)
-                } else {
-                    switch filter {
-                    case .all: ContentUnavailableView(pageText("暂无艺人"), systemImage: "music.microphone")
-                    case .favorites: ContentUnavailableView(pageText("暂无喜爱的艺人"), systemImage: "star")
-                    case .downloaded: ContentUnavailableView(pageText("暂无已下载的艺人"), systemImage: "arrow.down.circle")
-                    }
-                }
+                artistsEmptyStateView(query: query, filter: filter, downloadedOnly: downloadedOnly)
             }
         }
         .libraryNavigationTitle(pageText("艺人"))
         .libraryTitleDisplayMode(.large)
-        .librarySearchable(text: $query, prompt: pageText("搜索艺人"), usesStackedPlacement: sizeClass == .regular)
+        .librarySearchable(text: $query, prompt: pageText("搜索艺人"), enabled: !artists.isEmpty || !query.isEmpty, usesStackedPlacement: sizeClass == .regular, alwaysVisible: sizeClass == .regular)
         .libraryRootAccountButton()
         .toolbar {
             if !downloadedOnly {
@@ -744,6 +957,7 @@ private struct ArtistAlbumAvatar: View {
 
 public struct ArtistFavoriteGutter: ViewModifier {
     public let isFavorite: Bool
+    public var offset: CGFloat = -14
 
     public func body(content: Content) -> some View {
         content.overlay(alignment: .leading) {
@@ -751,7 +965,7 @@ public struct ArtistFavoriteGutter: ViewModifier {
                 Image(systemName: "star.fill")
                     .font(.system(size: 9))
                     .foregroundStyle(.yellow)
-                    .offset(x: -14)
+                    .offset(x: offset)
                     .accessibilityLabel(pageText("已喜爱"))
                     .allowsHitTesting(false)
             }

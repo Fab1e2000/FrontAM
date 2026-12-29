@@ -36,6 +36,20 @@ public indirect enum FrontAMTabNode<Tab: Hashable> {
     }
 }
 
+public struct FrontAMTabSidebarAction {
+    public let identifier: String
+    public let title: String
+    public let image: UIImage?
+    public let handler: @MainActor () -> Void
+
+    public init(identifier: String, title: String, image: UIImage? = nil, handler: @escaping @MainActor () -> Void) {
+        self.identifier = identifier
+        self.title = title
+        self.image = image
+        self.handler = handler
+    }
+}
+
 public struct FrontAMTabGroup<Tab: Hashable> {
     public let identifier: String
     public let title: String
@@ -46,6 +60,7 @@ public struct FrontAMTabGroup<Tab: Hashable> {
     public let nodes: [FrontAMTabNode<Tab>]
     public let sidebarOnly: Bool
     public let allowsReordering: Bool
+    public let sidebarActions: [FrontAMTabSidebarAction]
 
     public var allTabs: [Tab] {
         (destinationTab.map { [$0] } ?? []) + nodes.flatMap(\.allTabs)
@@ -55,19 +70,22 @@ public struct FrontAMTabGroup<Tab: Hashable> {
 
     public init(identifier: String, title: String, image: UIImage? = nil,
                 replacesTopTab: Tab? = nil, children: [Tab],
-                sidebarOnly: Bool = true, allowsReordering: Bool = true) {
+                sidebarOnly: Bool = true, allowsReordering: Bool = true,
+                sidebarActions: [FrontAMTabSidebarAction] = []) {
         self.init(identifier: identifier, title: title, image: image,
                   replacesTopTab: replacesTopTab, destinationTab: nil,
                   collapsedByDefault: false,
                   nodes: children.map(FrontAMTabNode.tab),
-                  sidebarOnly: sidebarOnly, allowsReordering: allowsReordering)
+                  sidebarOnly: sidebarOnly, allowsReordering: allowsReordering,
+                  sidebarActions: sidebarActions)
     }
 
     public init(identifier: String, title: String, image: UIImage? = nil,
                 replacesTopTab: Tab? = nil, destinationTab: Tab? = nil,
                 collapsedByDefault: Bool = false,
                 nodes: [FrontAMTabNode<Tab>],
-                sidebarOnly: Bool = true, allowsReordering: Bool = true) {
+                sidebarOnly: Bool = true, allowsReordering: Bool = true,
+                sidebarActions: [FrontAMTabSidebarAction] = []) {
         self.identifier = identifier
         self.title = title
         self.image = image
@@ -77,12 +95,20 @@ public struct FrontAMTabGroup<Tab: Hashable> {
         self.nodes = nodes
         self.sidebarOnly = sidebarOnly
         self.allowsReordering = allowsReordering
+        self.sidebarActions = sidebarActions
     }
 }
 
 private final class FrontAMTabGroupContainerController: UIViewController {
     private var activeChild: UIViewController?
-    var activeNavigationController: UINavigationController? { activeChild as? UINavigationController }
+    var activeNavigationController: UINavigationController? {
+        if let nav = activeChild as? UINavigationController { return nav }
+        if let split = activeChild as? UISplitViewController {
+            let column: UISplitViewController.Column = split.isCollapsed ? .compact : .secondary
+            return split.viewController(for: column) as? UINavigationController
+        }
+        return nil
+    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -120,6 +146,7 @@ public struct FrontAMTabs<Tab: Hashable>: View {
     private let sidebarGroups: () -> [FrontAMTabGroup<Tab>]
     private let retainsHiddenTab: (Tab) -> Bool
     private let sidebarBottomView: ((EnvironmentValues) -> AnyView)?
+    private let sidebarContextMenu: ((Tab) -> UIMenu?)?
     private let onSidebarVisibilityChange: ((Bool) -> Void)?
     private let items: (EnvironmentValues) -> [FrontAMTabItem<Tab>]
 
@@ -129,6 +156,7 @@ public struct FrontAMTabs<Tab: Hashable>: View {
                 sidebarGroups: @escaping () -> [FrontAMTabGroup<Tab>] = { [] },
                 retainsHiddenTab: @escaping (Tab) -> Bool = { _ in false },
                 sidebarBottomView: ((EnvironmentValues) -> AnyView)? = nil,
+                sidebarContextMenu: ((Tab) -> UIMenu?)? = nil,
                 onSidebarVisibilityChange: ((Bool) -> Void)? = nil,
                 items: @escaping (EnvironmentValues) -> [FrontAMTabItem<Tab>]) {
         _selection = selection
@@ -139,12 +167,14 @@ public struct FrontAMTabs<Tab: Hashable>: View {
         self.sidebarGroups = sidebarGroups
         self.retainsHiddenTab = retainsHiddenTab
         self.sidebarBottomView = sidebarBottomView
+        self.sidebarContextMenu = sidebarContextMenu
         self.onSidebarVisibilityChange = onSidebarVisibilityChange
         self.items = items
     }
 
     public func makeCoordinator() -> Coordinator {
         Coordinator(selection: $selection, order: order, sidebarGroups: sidebarGroups,
+                    sidebarContextMenu: sidebarContextMenu,
                     onSidebarVisibilityChange: onSidebarVisibilityChange)
     }
 
@@ -165,6 +195,7 @@ public struct FrontAMTabs<Tab: Hashable>: View {
             sidebarGroups: sidebarGroups,
             retainsHiddenTab: retainsHiddenTab,
             sidebarBottomView: sidebarBottomView,
+            sidebarContextMenu: sidebarContextMenu,
             onSidebarVisibilityChange: onSidebarVisibilityChange,
             items: items,
             songPlaybackIndicatorsActive: songPlaybackIndicatorsActive,
@@ -182,6 +213,7 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
     let sidebarGroups: () -> [FrontAMTabGroup<Tab>]
     let retainsHiddenTab: (Tab) -> Bool
     let sidebarBottomView: ((EnvironmentValues) -> AnyView)?
+    let sidebarContextMenu: ((Tab) -> UIMenu?)?
     let onSidebarVisibilityChange: ((Bool) -> Void)?
     let items: (EnvironmentValues) -> [FrontAMTabItem<Tab>]
     let songPlaybackIndicatorsActive: Bool
@@ -189,6 +221,7 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
 
     func makeCoordinator() -> FrontAMTabs<Tab>.Coordinator {
         FrontAMTabs<Tab>.Coordinator(selection: $selection, order: order, sidebarGroups: sidebarGroups,
+                                     sidebarContextMenu: sidebarContextMenu,
                                      onSidebarVisibilityChange: onSidebarVisibilityChange)
     }
 
@@ -272,6 +305,7 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
         coordinator.selection = $selection
         coordinator.order = order
         coordinator.sidebarGroups = sidebarGroups
+        coordinator.sidebarContextMenu = sidebarContextMenu
         coordinator.onSidebarVisibilityChange = onSidebarVisibilityChange
         coordinator.updateTabBarMinimizeBehavior(for: controller)
         if UIDevice.current.userInterfaceIdiom == .pad, let sidebarBottomView {
@@ -325,9 +359,21 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
         for child in controller.children {
             if let nav = child as? UINavigationController {
                 nav.traitOverrides.userInterfaceStyle = style
-            } else if let container = child as? FrontAMTabGroupContainerController {
-                for case let nav as UINavigationController in container.children {
+            } else if let split = child as? UISplitViewController {
+                split.traitOverrides.userInterfaceStyle = style
+                for case let nav as UINavigationController in split.viewControllers {
                     nav.traitOverrides.userInterfaceStyle = style
+                }
+            } else if let container = child as? FrontAMTabGroupContainerController {
+                for containerChild in container.children {
+                    if let nav = containerChild as? UINavigationController {
+                        nav.traitOverrides.userInterfaceStyle = style
+                    } else if let split = containerChild as? UISplitViewController {
+                        split.traitOverrides.userInterfaceStyle = style
+                        for case let nav as UINavigationController in split.viewControllers {
+                            nav.traitOverrides.userInterfaceStyle = style
+                        }
+                    }
                 }
             }
         }
@@ -356,6 +402,7 @@ extension FrontAMTabs {
             let collapsedByDefault: Bool
             let nodes: [NodeSignature]
             let sidebarOnly: Bool
+            let actionIDs: [String]
 
             var allTabs: [Tab] {
                 (destinationTab.map { [$0] } ?? []) + nodes.flatMap(\.allTabs)
@@ -365,7 +412,9 @@ extension FrontAMTabs {
         fileprivate var selection: Binding<Tab>
         fileprivate var order: () -> [Tab]
         fileprivate var sidebarGroups: () -> [FrontAMTabGroup<Tab>]
+        fileprivate var sidebarContextMenu: ((Tab) -> UIMenu?)?
         fileprivate var onSidebarVisibilityChange: ((Bool) -> Void)?
+        private var sidebarActionHandlers: [String: @MainActor () -> Void] = [:]
         private(set) var builtTabs: [Tab: UITab] = [:]
         private var builtGroups: [String: UITabGroup] = [:]
         private var groupContainers: [String: FrontAMTabGroupContainerController] = [:]
@@ -385,10 +434,12 @@ extension FrontAMTabs {
 
         fileprivate init(selection: Binding<Tab>, order: @escaping () -> [Tab],
                          sidebarGroups: @escaping () -> [FrontAMTabGroup<Tab>],
+                         sidebarContextMenu: ((Tab) -> UIMenu?)?,
                          onSidebarVisibilityChange: ((Bool) -> Void)?) {
             self.selection = selection
             self.order = order
             self.sidebarGroups = sidebarGroups
+            self.sidebarContextMenu = sidebarContextMenu
             self.onSidebarVisibilityChange = onSidebarVisibilityChange
         }
 
@@ -449,7 +500,8 @@ extension FrontAMTabs {
                     case .group(let child): .group(singleGroupSignature(child))
                     }
                 },
-                sidebarOnly: spec.sidebarOnly
+                sidebarOnly: spec.sidebarOnly,
+                actionIDs: spec.sidebarActions.map(\.identifier)
             )
         }
 
@@ -547,10 +599,15 @@ extension FrontAMTabs {
         }
 
         private func navigationController(for id: Tab, tab: UITab) -> UINavigationController? {
-            if let cached = cachedGroupChildControllers[id] as? UINavigationController {
-                return cached
+            let candidate = cachedGroupChildControllers[id] ?? tab.viewController
+            if let nav = candidate as? UINavigationController {
+                return nav
             }
-            return tab.viewController as? UINavigationController
+            if let split = candidate as? UISplitViewController {
+                let column: UISplitViewController.Column = split.isCollapsed ? .compact : .secondary
+                return split.viewController(for: column) as? UINavigationController
+            }
+            return nil
         }
 
         private func scrollReselectedRootToTop(_ tab: UITab, id: Tab) -> Bool {
@@ -758,6 +815,17 @@ extension FrontAMTabs {
             return (childTabs, firstID)
         }
 
+        private func buildSidebarActions(for actions: [FrontAMTabSidebarAction]) -> [UIAction] {
+            actions.map { action in
+                sidebarActionHandlers[action.identifier] = action.handler
+                let identifier = action.identifier
+                return UIAction(title: action.title, image: action.image,
+                                identifier: UIAction.Identifier(identifier)) { [weak self] _ in
+                    self?.sidebarActionHandlers[identifier]?()
+                }
+            }
+        }
+
         private func ensureDestinationSubgroup(for spec: FrontAMTabGroup<Tab>,
                                                rootGroupID: String,
                                                usedIDs: inout Set<Tab>,
@@ -832,6 +900,7 @@ extension FrontAMTabs {
                 }
                 existing.preferredPlacement = spec.sidebarOnly ? .sidebarOnly : .movable
                 existing.allowsReordering = spec.allowsReordering
+                existing.sidebarActions = buildSidebarActions(for: spec.sidebarActions)
                 return existing
             }
 
@@ -855,6 +924,7 @@ extension FrontAMTabs {
             group.selectedChild = firstChild
             group.preferredPlacement = spec.sidebarOnly ? .sidebarOnly : .movable
             group.allowsReordering = spec.allowsReordering
+            group.sidebarActions = buildSidebarActions(for: spec.sidebarActions)
             builtGroups[spec.identifier] = group
             return group
         }
@@ -892,6 +962,13 @@ extension FrontAMTabs {
                 if let group = ensureRootGroup(for: spec, usedIDs: &usedIDs, activeGroupIDs: &activeGroupIDs) {
                     result.append(group)
                 }
+            }
+
+            // On iPad sidebar, place Search at the top (matching Apple Music); in compact bottom bars
+            // UISearchTab's `.pinned` placement still docks it to the trailing detached bubble.
+            if let searchIndex = result.firstIndex(where: { $0 is UISearchTab }), searchIndex > 0 {
+                let searchTab = result.remove(at: searchIndex)
+                result.insert(searchTab, at: 0)
             }
 
             builtGroups = builtGroups.filter { activeGroupIDs.contains($0.key) }
@@ -1037,9 +1114,29 @@ extension FrontAMTabs {
             configureSidebarItem(item, in: tabBarController)
         }
 
+        public func tabBarController(_ tabBarController: UITabBarController,
+                                     sidebar: UITabBarController.Sidebar,
+                                     contextMenuConfigurationFor tab: UITab) -> UIContextMenuConfiguration? {
+            guard let sidebarContextMenu,
+                  let id = builtTabs.first(where: { $0.value === tab || $0.value.identifier == tab.identifier })?.key,
+                  let menu = sidebarContextMenu(id) else { return nil }
+            return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { _ in menu }
+        }
+
         private func configureSidebarItem(_ item: UITabSidebarItem, in tabBarController: UITabBarController) {
             var content = item.defaultContentConfiguration()
             var background = item.defaultBackgroundConfiguration()
+            if case .action = item.content {
+                content.textProperties.color = tabBarController.view.tintColor
+                content.imageProperties.tintColor = tabBarController.view.tintColor
+                content.imageProperties.reservedLayoutSize = CGSize(
+                    width: UIListContentConfiguration.ImageProperties.standardDimension,
+                    height: 0
+                )
+                item.contentConfiguration = content
+                item.backgroundConfiguration = background
+                return
+            }
             let itemTab: UITab?
             if case .tab(let tab) = item.content {
                 itemTab = tab

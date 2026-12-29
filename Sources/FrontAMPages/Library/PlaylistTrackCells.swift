@@ -49,12 +49,17 @@ final class PlaylistTrackCell: UICollectionViewListCell {
     private let titleLabel = AccessibleTrackTitle()
     private let subtitleLabel = UILabel()
     private let wideArtistLabel = UILabel()
+    private let wideAlbumLabel = UILabel()
     private let durationLabel = UILabel()
     private let textStack = UIStackView()
     private let titleTrailingGuide = UILayoutGuide()
+    private let artistTrailingGuide = UILayoutGuide()
+    private enum LayoutMode: Equatable { case compact, wideStacked, wideTable }
     private var compactConstraints: [NSLayoutConstraint] = []
-    private var wideConstraints: [NSLayoutConstraint] = []
-    private var activeWideLayout: Bool?
+    private var wideStackedConstraints: [NSLayoutConstraint] = []
+    private var wideTableConstraints: [NSLayoutConstraint] = []
+    private var activeLayoutMode: LayoutMode?
+    private var showsWideColumns = false
     private var accessibilityLayoutEnabled = false
     private let downloadBadge = PlaylistDownloadBadgeView()
     private let moreButton = UIButton(type: .system)
@@ -154,6 +159,15 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         wideArtistLabel.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(wideArtistLabel)
 
+        wideAlbumLabel.font = .preferredFont(forTextStyle: .subheadline)
+        wideAlbumLabel.adjustsFontForContentSizeCategory = true
+        wideAlbumLabel.numberOfLines = 1
+        wideAlbumLabel.lineBreakMode = .byTruncatingTail
+        wideAlbumLabel.isAccessibilityElement = false
+        wideAlbumLabel.isHidden = true
+        wideAlbumLabel.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(wideAlbumLabel)
+
         let footnoteMetrics = UIFontMetrics(forTextStyle: .footnote)
         let baseFootnoteSize = UIFont.preferredFont(forTextStyle: .footnote).pointSize
         durationLabel.font = footnoteMetrics.scaledFont(for: .monospacedDigitSystemFont(ofSize: baseFootnoteSize, weight: .regular))
@@ -167,6 +181,7 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         contentView.addSubview(durationLabel)
 
         contentView.addLayoutGuide(titleTrailingGuide)
+        contentView.addLayoutGuide(artistTrailingGuide)
 
         textStack.axis = .vertical
         textStack.spacing = 2
@@ -257,8 +272,10 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             downloadBadge.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
         ])
 
-        let guideWidth = titleTrailingGuide.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.46)
-        guideWidth.priority = UILayoutPriority(999)
+        let titleGuideWidth = titleTrailingGuide.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.39)
+        titleGuideWidth.priority = UILayoutPriority(999)
+        let artistGuideWidth = artistTrailingGuide.widthAnchor.constraint(equalTo: contentView.widthAnchor, multiplier: 0.63)
+        artistGuideWidth.priority = UILayoutPriority(999)
 
         compactConstraints = [
             artworkContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
@@ -267,17 +284,35 @@ final class PlaylistTrackCell: UICollectionViewListCell {
             textStack.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -8),
         ]
 
-        wideConstraints = [
+        wideStackedConstraints = [
+            artworkContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 28),
+            moreButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -15),
+
+            durationLabel.trailingAnchor.constraint(equalTo: moreButton.leadingAnchor, constant: -6),
+            durationLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+
+            downloadBadge.trailingAnchor.constraint(equalTo: durationLabel.leadingAnchor, constant: -8),
+            textStack.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -12),
+        ]
+
+        wideTableConstraints = [
             artworkContainer.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 28),
             moreButton.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -15),
 
             titleTrailingGuide.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-            guideWidth,
+            titleGuideWidth,
             textStack.trailingAnchor.constraint(lessThanOrEqualTo: titleTrailingGuide.trailingAnchor, constant: -16),
+
+            artistTrailingGuide.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            artistGuideWidth,
 
             wideArtistLabel.leadingAnchor.constraint(equalTo: titleTrailingGuide.trailingAnchor),
             wideArtistLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
-            wideArtistLabel.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -12),
+            wideArtistLabel.trailingAnchor.constraint(lessThanOrEqualTo: artistTrailingGuide.trailingAnchor, constant: -16),
+
+            wideAlbumLabel.leadingAnchor.constraint(equalTo: artistTrailingGuide.trailingAnchor),
+            wideAlbumLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            wideAlbumLabel.trailingAnchor.constraint(lessThanOrEqualTo: downloadBadge.leadingAnchor, constant: -12),
 
             durationLabel.trailingAnchor.constraint(equalTo: moreButton.leadingAnchor, constant: -6),
             durationLabel.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
@@ -294,23 +329,35 @@ final class PlaylistTrackCell: UICollectionViewListCell {
 
     private func applyLayoutMode(force: Bool) {
         let isAccessibility = accessibilityLayoutEnabled || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
-        let useWide = traitCollection.horizontalSizeClass == .regular && !isAccessibility
-        guard force || activeWideLayout != useWide else { return }
-        activeWideLayout = useWide
-
-        if useWide {
-            NSLayoutConstraint.deactivate(compactConstraints)
-            NSLayoutConstraint.activate(wideConstraints)
+        let mode: LayoutMode
+        if traitCollection.horizontalSizeClass == .regular && !isAccessibility {
+            mode = showsWideColumns ? .wideTable : .wideStacked
         } else {
-            NSLayoutConstraint.deactivate(wideConstraints)
+            mode = .compact
+        }
+        guard force || activeLayoutMode != mode else { return }
+        activeLayoutMode = mode
+
+        NSLayoutConstraint.deactivate(compactConstraints)
+        NSLayoutConstraint.deactivate(wideStackedConstraints)
+        NSLayoutConstraint.deactivate(wideTableConstraints)
+        switch mode {
+        case .compact:
             NSLayoutConstraint.activate(compactConstraints)
+        case .wideStacked:
+            NSLayoutConstraint.activate(wideStackedConstraints)
+        case .wideTable:
+            NSLayoutConstraint.activate(wideTableConstraints)
         }
 
-        subtitleLabel.isHidden = useWide
-        wideArtistLabel.isHidden = !useWide
+        let isWideTable = mode == .wideTable
+        let showsDuration = mode != .compact
+        subtitleLabel.isHidden = isWideTable
+        wideArtistLabel.isHidden = !isWideTable
+        wideAlbumLabel.isHidden = !isWideTable
         let durationText = song.flatMap { formattedTrackDuration($0.duration) }
-        durationLabel.text = useWide ? durationText : nil
-        durationLabel.isHidden = !useWide || durationText == nil
+        durationLabel.text = showsDuration ? durationText : nil
+        durationLabel.isHidden = !showsDuration || durationText == nil
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
@@ -345,6 +392,7 @@ final class PlaylistTrackCell: UICollectionViewListCell {
                    samples: @escaping () -> [Float],
                    downloads: (any FrontAMDownloadSource)?,
                    accessibilityLayout: Bool,
+                   showsWideColumns: Bool = false,
                    play: @escaping () -> Bool,
                    loadAction: ArtworkLoadAction,
                    menuProvider: @escaping () -> UIMenu) {
@@ -353,6 +401,7 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         self.downloads = downloads
         self.loadAction = loadAction
         self.menuProvider = menuProvider
+        self.showsWideColumns = showsWideColumns
 
         let scale = max(1, traitCollection.displayScale)
         artworkCover.layer.cornerRadius = cornerRadius
@@ -371,6 +420,8 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         subtitleLabel.textColor = subtitleColor
         wideArtistLabel.text = secondaryText
         wideArtistLabel.textColor = subtitleColor
+        wideAlbumLabel.text = song.album
+        wideAlbumLabel.textColor = subtitleColor
         durationLabel.textColor = subtitleColor
 
         applyLayoutMode(force: true)
@@ -424,6 +475,7 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         let row = palette.rowPalette(for: state)
         subtitleLabel.textColor = row.secondary
         wideArtistLabel.textColor = row.secondary
+        wideAlbumLabel.textColor = row.secondary
         durationLabel.textColor = row.secondary
         favoriteStar.tintColor = row.icon
         moreButton.tintColor = row.icon

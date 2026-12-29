@@ -610,4 +610,70 @@ final class TabOrderTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(50))
         XCTAssertNotNil(emptyFolderVC.view.window, "Empty folder destination VC should be mounted in window")
     }
+
+    @MainActor func testPadSidebarPlacesSearchFirstAndWiresActionsAndContextMenus() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+
+        var createCount = 0
+        var contextMenuRequests: [String] = []
+
+        let home = FrontAMTabItem(id: "home", identifier: "home", title: "主页",
+                                  makeController: { UIViewController() })
+        let search = FrontAMTabItem(id: "search", identifier: "search", title: "搜索",
+                                    isSearch: true, makeController: { UIViewController() })
+        let playlist = FrontAMTabItem(id: "pl1", identifier: "pl1", title: "我的歌单",
+                                      makeController: { UIViewController() })
+        let group = FrontAMTabGroup(
+            identifier: "sidebar.playlists",
+            title: "播放列表",
+            children: ["pl1"],
+            sidebarActions: [
+                FrontAMTabSidebarAction(
+                    identifier: "sidebar.new-playlist",
+                    title: "新建播放列表",
+                    image: UIImage(systemName: "plus")
+                ) {
+                    createCount += 1
+                }
+            ]
+        )
+
+        let tabs = FrontAMTabs(
+            selection: .constant("home"),
+            order: { ["home", "search"] },
+            sidebarGroups: { [group] },
+            sidebarContextMenu: { tabID in
+                contextMenuRequests.append(tabID)
+                guard tabID == "pl1" else { return nil }
+                return UIMenu(children: [UIAction(title: "播放") { _ in }])
+            },
+            items: { _ in [home, search, playlist] }
+        )
+
+        let coordinator = tabs.makeCoordinator()
+        let controller = UITabBarController()
+        controller.mode = .tabSidebar
+        coordinator.updateItems([home, search, playlist], retaining: { _ in false })
+        coordinator.apply(["home", "search"], groups: [group], to: controller, animated: false)
+
+        // Search tab must appear before Home in iPad sidebar mode.
+        XCTAssertTrue(controller.tabs.first is UISearchTab)
+        XCTAssertEqual(controller.tabs.dropFirst().first?.identifier, "home")
+
+        // Sidebar action is attached natively to the playlists UITabGroup.
+        let playlistsGroup = try XCTUnwrap(controller.tabs.compactMap { $0 as? UITabGroup }.first(where: { $0.identifier == "sidebar.playlists" }))
+        XCTAssertEqual(playlistsGroup.sidebarActions.count, 1)
+        XCTAssertEqual(playlistsGroup.sidebarActions.first?.title, "新建播放列表")
+        playlistsGroup.sidebarActions.first?.performWithSender(nil, target: nil)
+        XCTAssertEqual(createCount, 1)
+
+        // Sidebar context menu delegate returns menu for playlist and nil for home.
+        let playlistTab = try XCTUnwrap(playlistsGroup.children.first)
+        let playlistConfig = coordinator.tabBarController(controller, sidebar: controller.sidebar, contextMenuConfigurationFor: playlistTab)
+        XCTAssertNotNil(playlistConfig)
+        let homeTab = try XCTUnwrap(controller.tabs.first(where: { $0.identifier == "home" }))
+        let homeConfig = coordinator.tabBarController(controller, sidebar: controller.sidebar, contextMenuConfigurationFor: homeTab)
+        XCTAssertNil(homeConfig)
+        XCTAssertEqual(contextMenuRequests, ["pl1", "home"])
+    }
 }

@@ -100,7 +100,8 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                 if model?.rowStyle != .trackNumber { result.topSeparatorVisibility = .hidden }
                 result.bottomSeparatorVisibility = .hidden
             case .song(let id):
-                result.topSeparatorVisibility = .automatic
+                let isFirstLibrarySong = model?.usesLibrarySongAppearance == true && id == rowPositions.first
+                result.topSeparatorVisibility = isFirstLibrarySong ? .hidden : .automatic
                 result.bottomSeparatorVisibility = .automatic
                 let isLastSong = id == rowPositions.last
                 let leading: CGFloat = (isLastSong && model?.showsAddMusicRow == false)
@@ -525,6 +526,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             samples: { [weak self] in self?.environment.songRowPlayback?.spectrumLevels() ?? [] },
             downloads: environment.libraryDownloads,
             accessibilityLayout: environment.dynamicTypeSize.isAccessibilitySize,
+            showsWideColumns: model.usesLibrarySongAppearance,
             play: { [weak self] in self?.playSong(id: id) ?? false },
             loadAction: environment.artworkLoadAction,
             menuProvider: { [weak self] in self?.menu(for: id) ?? UIMenu(children: []) }
