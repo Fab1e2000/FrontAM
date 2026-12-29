@@ -264,7 +264,7 @@ struct NowPlayingLandscapeArtworkLayout: Equatable, Sendable {
 }
 
 struct NowPlayingPadStage {
-    static let pausedArtworkScale: CGFloat = 0.72
+    static let pausedArtworkScale: CGFloat = 0.76
     static let dismissalHandleWidth: CGFloat = 60
 
     let size: CGSize
@@ -286,7 +286,7 @@ struct NowPlayingPadStage {
 
     var horizontalMargin: CGFloat {
         if allowsSplit {
-            return min(96, max(36, (size.width * 0.045).rounded()))
+            return min(84, max(32, (size.width * 0.038).rounded()))
         }
         return min(140, max(56, (size.width * 0.103).rounded()))
     }
@@ -300,8 +300,8 @@ struct NowPlayingPadStage {
     }
 
     private var landscapeColumnWidth: CGFloat {
-        let byWidth = (size.width * 0.384).rounded()
-        let byHeight = (size.height * 0.59).rounded()
+        let byWidth = (size.width * 0.388).rounded()
+        let byHeight = (size.height * 0.64).rounded()
         return min(max(300, min(byWidth, byHeight)), 620)
     }
 
@@ -311,8 +311,8 @@ struct NowPlayingPadStage {
         if !allowsSplit {
             return min(portraitContentWidth, (size.height * 0.56).rounded())
         }
-        let maxHeightFitted = max(140, size.height - (320 * controlsScale).rounded())
-        return min(landscapeColumnWidth, (size.height * 0.515).rounded(), maxHeightFitted, 620)
+        let maxHeightFitted = max(140, size.height - (296 * controlsScale).rounded())
+        return min(landscapeColumnWidth, (size.height * 0.545).rounded(), maxHeightFitted, 620)
     }
 
     func playerColumnWidth(isSplit: Bool) -> CGFloat {
@@ -320,21 +320,21 @@ struct NowPlayingPadStage {
     }
 
     var columnSpacing: CGFloat {
-        min(100, max(36, (size.width * 0.048).rounded()))
+        min(104, max(44, (size.width * 0.054).rounded()))
     }
 
     func sidePanelWidth() -> CGFloat {
         let left = playerColumnWidth(isSplit: true)
         let available = size.width - left - columnSpacing - horizontalMargin * 2
-        let balancedMax = min(760, max(560, (left * 1.35).rounded()))
+        let balancedMax = min(840, max(620, (left * 1.48).rounded()))
         return min(balancedMax, max(360, available))
     }
 
     var lyricsPrimaryFontSize: CGFloat {
         let target: CGFloat
         if allowsSplit {
-            target = min(size.height * 0.062, sidePanelWidth() * 0.086)
-            return min(max(target.rounded(), 46), 60)
+            target = min(size.height * 0.056, sidePanelWidth() * 0.072)
+            return min(max(target.rounded(), 38), 54)
         } else {
             target = min(size.height * 0.040, portraitContentWidth * 0.074)
             return min(max(target.rounded(), 42), 56)

@@ -269,6 +269,7 @@ private struct CollectionDetailContent: View {
     @State private var pendingSortedPlay = false
     @State private var isConfirmingAlbumDeletion = false
     @State private var headerScrollDistance = PlaylistScrollDistance()
+    @State private var containerSize: CGSize = .zero
     @State private var searchProjection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
 
     private var usesDefaultFavoritesStyle: Bool {
@@ -280,8 +281,18 @@ private struct CollectionDetailContent: View {
         usesDefaultFavoritesStyle || detail.route == .playlist("favorites")
     }
 
-    private var usesSplitHeader: Bool { sizeClass == .regular && !textSize.isAccessibilitySize }
-    private var usesImmersiveHeader: Bool { immersiveEnabled && !usesDefaultFavoritesStyle && !usesSplitHeader }
+    private var isRegularLandscape: Bool {
+        guard sizeClass == .regular else { return false }
+        guard containerSize.width > 0, containerSize.height > 0 else { return true }
+        return containerSize.width > containerSize.height
+    }
+    private var usesSplitHeader: Bool { isRegularLandscape && !textSize.isAccessibilitySize }
+    private var usesImmersiveHeader: Bool { immersiveEnabled && !usesDefaultFavoritesStyle && sizeClass != .regular && !usesSplitHeader }
+    private var stackedCoverSide: CGFloat {
+        if textSize.isAccessibilitySize && !usesDefaultFavoritesStyle { return 180 }
+        guard sizeClass == .regular, containerSize.width > 0 else { return 266 }
+        return min(max(266, (containerSize.width * 0.68).rounded()), 520)
+    }
 
     private var displayedArtwork: Artwork {
         if case .missing = detail.artwork, let matchingPreview { return matchingPreview.artwork }
@@ -298,6 +309,11 @@ private struct CollectionDetailContent: View {
     var body: some View {
         Group {
             if detail.kind == .album { nativeAlbumList } else { legacyList }
+        }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { _, newSize in
+            if abs(containerSize.width - newSize.width) > 0.5 || abs(containerSize.height - newSize.height) > 0.5 {
+                containerSize = newSize
+            }
         }
         .environment(\.collectionPagePalette, palette)
         .libraryTitleDisplayMode(.inline)
@@ -356,7 +372,7 @@ private struct CollectionDetailContent: View {
             showsAddMusicRow: false, pageColor: UIColor(pageBackground), scheme: colorScheme,
             rowStyle: .trackNumber, headerSeparatorInset: 20,
             scrollDistance: usesImmersiveHeader ? headerScrollDistance : nil,
-            footerContentID: "\(detail.albumReleaseDateText ?? "")\n\(summary)\n\(sizeClass == .regular)",
+            footerContentID: "\(detail.albumReleaseDateText ?? "")\n\(summary)\n\(sizeClass == .regular)\n\(usesSplitHeader)",
             onPlaySong: { _, index in songActions.play(detail.songs, index, detail.title) })
         list.allowsHeaderOverflow = usesImmersiveHeader
         list.snapsBackToHeader = usesImmersiveHeader
@@ -442,7 +458,7 @@ private struct CollectionDetailContent: View {
             lastSongSeparatorLeading: 20,
             swipeMode: .standard(animateFavoriteRemoval: detail.route == .playlist("favorites")),
             scrollDistance: (usesDefaultFavoritesStyle || usesImmersiveHeader) ? headerScrollDistance : nil,
-            footerContentID: "\(footerText)\n\(sizeClass == .regular)",
+            footerContentID: "\(footerText)\n\(sizeClass == .regular)\n\(usesSplitHeader)",
             onPlaySong: { _, index in songActions.play(shownSongs, index, detail.title) },
             onReachedEnd: (filterInput.followsPlaylistOrder && hasMoreSongs) ? onReachedEnd : nil
         )
@@ -589,9 +605,9 @@ private struct CollectionDetailContent: View {
                     .environment(\.nativeArtworkSurfaceEnabled, false)
                 }
             } else {
+                let side = stackedCoverSide
                 headerArtwork
-                    .frame(width: textSize.isAccessibilitySize && !usesDefaultFavoritesStyle ? 180 : 266,
-                           height: textSize.isAccessibilitySize && !usesDefaultFavoritesStyle ? 180 : 266)
+                    .frame(width: side, height: side)
                     .padding(.top, 13)
                     .padding(.bottom, usesDefaultFavoritesStyle ? 36 : 23)
                     .frame(maxWidth: .infinity)
@@ -646,7 +662,7 @@ private struct CollectionDetailContent: View {
 
     @ViewBuilder private var headerArtwork: some View {
         if case .favorites = detail.artwork {
-            FavoritesHeaderStar()
+            FavoritesHeaderStar(regularSide: sizeClass == .regular ? stackedCoverSide : nil)
         } else {
             ArtworkView(artwork: displayedArtwork,
                         contentID: matchingPreview?.contentID ?? detail.route.map { String(describing: $0) },
@@ -674,6 +690,7 @@ private struct FavoritesTitleHidden: ViewModifier {
 }
 
 private struct FavoritesHeaderStar: View {
+    var regularSide: CGFloat? = nil
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.playlistScrollDistance) private var playlistScrollDistance
     @State private var scrollDistance: CGFloat = 0
@@ -684,17 +701,22 @@ private struct FavoritesHeaderStar: View {
         let distance = min(max(currentDistance, 0), 490)
         let opacity = 1 - min(max(distance - 130, 0) / 360, 1)
         let blurRadius = reducesMotion ? 0 : min(max(distance - 110, 0) * 0.15, 57)
-        Color.clear.overlay(alignment: .top) {
+        let starWidth = regularSide.map { ($0 * 0.68).rounded() } ?? 241
+        let pullScaleBase = regularSide ?? 266
+        let verticalOffset: CGFloat = regularSide != nil
+            ? (reducesMotion ? 0 : distance * 0.24)
+            : (-33 + searchClearance + (reducesMotion ? 0 : distance * 0.24))
+        Color.clear.overlay(alignment: regularSide != nil ? .center : .top) {
             if opacity > 0.001 {
                 Image(systemName: "star.fill")
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 241)
+                    .frame(width: starWidth)
                     .foregroundStyle(Artwork.favoritesRed)
-                    .scaleEffect(reducesMotion ? 1 : 1 + max(-currentDistance, 0) / 266, anchor: .bottom)
+                    .scaleEffect(reducesMotion ? 1 : 1 + max(-currentDistance, 0) / pullScaleBase, anchor: .bottom)
                     .blur(radius: blurRadius)
                     .opacity(opacity)
-                    .offset(y: -33 + searchClearance + (reducesMotion ? 0 : distance * 0.24))
+                    .offset(y: verticalOffset)
                     .accessibilityHidden(true)
             }
         }

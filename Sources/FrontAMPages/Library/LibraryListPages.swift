@@ -692,27 +692,40 @@ public struct ArtistsPrimaryListView: View {
 
     public var body: some View {
         let results = LibraryArtistEntry.visible(artists, filter: state.filter, query: state.query)
-        let selectionBinding = Binding<LibraryArtistIdentity?>(
-            get: { ArtistsSplitSelection.resolve(selectedID: state.selectedArtistID, results: results)?.id },
-            set: { newValue in
-                guard let newValue else { return }
-                let changed = state.selectedArtistID != newValue
-                state.selectedArtistID = newValue
-                if changed { onSelectArtist(newValue) }
+        let activeID = ArtistsSplitSelection.resolve(selectedID: state.selectedArtistID, results: results)?.id
+        List(results) { artist in
+            let isSelected = activeID == artist.id
+            Button {
+                let changed = state.selectedArtistID != artist.id
+                state.selectedArtistID = artist.id
+                if changed { onSelectArtist(artist.id) }
+            } label: {
+                HStack(spacing: 12) {
+                    ArtistAvatar(source: artist.libraryAvatar, identity: artist.id)
+                        .frame(width: DesignTokens.Artwork.rowCoverSize, height: DesignTokens.Artwork.rowCoverSize)
+                    Text(artist.name)
+                        .font(.body)
+                        .foregroundStyle(isSelected ? .white : .primary)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background {
+                    if isSelected {
+                        Capsule().fill(Color.accentColor)
+                    }
+                }
+                .contentShape(Capsule())
+                .modifier(ArtistFavoriteGutter(isFavorite: artist.isFavorite, offset: -14))
             }
-        )
-        List(results, selection: selectionBinding) { artist in
-            HStack(spacing: 12) {
-                ArtistAvatar(source: artist.libraryAvatar, identity: artist.id)
-                    .frame(width: DesignTokens.Artwork.rowCoverSize, height: DesignTokens.Artwork.rowCoverSize)
-                    .modifier(ArtistFavoriteGutter(isFavorite: artist.isFavorite, offset: -22))
-                Text(artist.name)
-                    .lineLimit(textSize.isAccessibilitySize ? nil : 1)
-            }
-            .padding(.vertical, 3)
-            .tag(artist.id)
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            .listRowInsets(.init(top: 2, leading: 18, bottom: 2, trailing: 14))
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
         }
-        .listStyle(.sidebar)
+        .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(Color(.systemBackground))
         .contentMargins(.bottom, 96, for: .scrollContent)

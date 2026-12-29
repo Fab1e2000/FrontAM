@@ -502,11 +502,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             ? (ReferenceAirPlayButton.outputLabelHeight * scale).rounded()
             : 0
         let bottomBarPadding: CGFloat = stage.allowsSplit
-            ? max(bottomSafeArea + 18, (34 * scale).rounded()) + externalOutputExtraPadding
+            ? max(bottomSafeArea + 12, (24 * scale).rounded()) + externalOutputExtraPadding
             : max(bottomSafeArea + 28, min(52, (stage.size.height * 0.036).rounded()))
         let landscapeBottomBarFootprint = (48 * scale).rounded() + bottomBarPadding
         let landscapeAvailableColumnHeight = stage.size.height - landscapeBottomBarFootprint
-        let landscapeArtworkSide = min(artworkSide, max(120, landscapeAvailableColumnHeight - (236 * scale).rounded()))
+        let landscapeArtworkSide = min(artworkSide, max(120, landscapeAvailableColumnHeight - (220 * scale).rounded()))
         let portraitGaps = stage.portraitControlGaps
         let landscapeGaps = stage.landscapeControlGaps
         let compactThumbSide = stage.portraitCompactThumbnailSide
@@ -732,13 +732,13 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         residentQueuePage(for: song, wide: true, collapseDistance: 0,
                                           usesCompactPadHeader: true, usesVerticalSlide: false,
                                           extraBottomInset: landscapeBottomBarFootprint)
-                            .padding(.top, usesImmersiveArtwork ? 36 : 48)
+                            .padding(.top, usesImmersiveArtwork ? 28 : 34)
                         residentAppleMusicLyricsPage(for: song, wide: true,
                                                      bottomExtension: landscapeBottomBarFootprint,
                                                      usesVerticalSlide: false,
                                                      lyricsFontScale: stage.lyricsFontScale,
                                                      allowsAutoHidingControls: false)
-                            .padding(.top, usesImmersiveArtwork ? 36 : 48)
+                            .padding(.top, usesImmersiveArtwork ? 28 : 34)
                             .padding(.trailing, lyricsTrailingClearance)
                     }
                     .frame(width: sideWidth)
@@ -767,7 +767,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                             .animation(animatesPageChanges ? .smooth(duration: 0.48) : nil, value: player.isPlaying)
                             .modifier(artworkTransition)
                             .environment(\.playerArtworkTransitionTargetVisible, true)
-                            .padding(.bottom, (18 * scale).rounded())
+                            .padding(.bottom, (14 * scale).rounded())
                         }
 
                         HStack(spacing: (12 * scale).rounded()) {
@@ -784,7 +784,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                                 .fixedSize()
                                 .padding(.trailing, -13 * scale)
                         }
-                        .padding(.bottom, (14 * scale).rounded())
+                        .padding(.bottom, (10 * scale).rounded())
 
                         NowPlayingProgressControl(song: displayedSong)
                             .padding(.bottom, landscapeGaps.afterProgress)
@@ -795,7 +795,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                         NowPlayingVolumeControl(isInterfaceHidden: false)
                             .frame(height: (40 * scale).rounded())
                     }
-                    .padding(.bottom, landscapeBottomBarFootprint + (10 * scale).rounded())
+                    .padding(.bottom, landscapeBottomBarFootprint + (4 * scale).rounded())
                     .frame(width: columnWidth)
                     .frame(maxHeight: .infinity, alignment: .bottom)
                     .environment(\.nowPlayingLayout, columnLayout)

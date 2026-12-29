@@ -63,10 +63,9 @@ public struct LibraryArtistDetailView: View {
             } else if layout == .grid {
                 LibraryCollectionGrid(rowSpacing: 16, alignment: isEmbeddedInSplit ? .leading : .center) {
                     ForEach(albums) { album in
-                        Button { openAlbum(album) } label: {
+                        CollectionCardLink(item: displayAlbum(album)) {
                             AlbumCard(item: displayAlbum(album))
                         }
-                        .buttonStyle(.plain)
                     }
                 }
                 .listRowInsets(.init(top: 0, leading: margin, bottom: 0, trailing: margin))
@@ -168,24 +167,22 @@ public struct LibraryArtistDetailView: View {
     private func displayAlbum(_ album: LibraryShelfItem) -> LibraryShelfItem {
         var item = album
         item.subtitle = album.year.map(yearLabel)
+        item.route = albumRoute(for: album)
         return item
     }
 
     private func yearLabel(_ year: Int) -> String { pageText("\(year.formatted(.number.grouping(.never)))年") }
 
-    private func albumPreview(_ album: LibraryShelfItem) -> LibraryNavigationPreview {
+    private func albumRoute(for album: LibraryShelfItem) -> LibraryRoute {
         let offline = album.sourceOwnerID == nil && isCatalogAlbum(album.id)
-        let route: LibraryRoute
-        if downloadedOnly { route = .downloadedAlbum(album.id) }
-        else { route = offline ? .libraryArtistAlbum(artist.id, album.id) : .album(album.id) }
-        return .init(route: route, ownerID: album.sourceOwnerID, title: album.title,
-                     subtitle: album.subtitle, artwork: album.artwork, albumBackdrop: album.albumBackdrop,
-                     artworkProvider: loadArtwork.provider)
+        if downloadedOnly { return .downloadedAlbum(album.id) }
+        return offline ? .libraryArtistAlbum(artist.id, album.id) : .album(album.id)
     }
 
-    private func openAlbum(_ album: LibraryShelfItem) {
-        let preview = albumPreview(album)
-        openRoute(preview.route, preview: preview)
+    private func albumPreview(_ album: LibraryShelfItem) -> LibraryNavigationPreview {
+        .init(route: albumRoute(for: album), ownerID: album.sourceOwnerID, title: album.title,
+              subtitle: album.subtitle, artwork: album.artwork, albumBackdrop: album.albumBackdrop,
+              artworkProvider: loadArtwork.provider)
     }
 
     public init(artist: LibraryArtistEntry,

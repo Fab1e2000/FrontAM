@@ -113,6 +113,8 @@ extension UIView {
 extension View {
     public func libraryHostedAppearance(_ environment: EnvironmentValues) -> some View {
         self.environment(\.colorScheme, environment.colorScheme)
+            .environment(\.horizontalSizeClass, environment.horizontalSizeClass)
+            .environment(\.verticalSizeClass, environment.verticalSizeClass)
             .environment(\.locale, environment.locale)
             .environment(\.dynamicTypeSize, environment.dynamicTypeSize)
             .environment(\.artworkLoadAction, environment.artworkLoadAction)

@@ -150,8 +150,10 @@ private struct FeaturedRibbonLayer: View {
             .offset(y: metrics.parallaxOffset)
             .blur(radius: metrics.blurRadius)
             .opacity(metrics.opacity)
+            .padding(.bottom, 2) // Keep animated Metal edge safely inside the bottom fade during zoom and fractional heights.
             .overlay {
                 CollectionHeaderGradient(color: backdrop.color)
+                    .padding(.bottom, -2)
             }
             .background(backdrop.color)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.45), value: backdrop)

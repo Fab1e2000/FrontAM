@@ -26,7 +26,7 @@ struct PadNowPlayingLayoutTests {
                 #expect(stage.artworkSide(isSplit: true) >= 380)
                 #expect(stage.splitTotalWidth <= size.width)
                 #expect(stage.immersiveLeftBleedWidth(leadingSafeArea: 0) > stage.playerColumnWidth(isSplit: true))
-                #expect((46...60).contains(stage.lyricsPrimaryFontSize))
+                #expect((38...54).contains(stage.lyricsPrimaryFontSize))
                 if size.width == 1194 {
                     #expect(stage.controlsScale == 1)
                 } else if size.width == 1366 {
@@ -79,8 +79,8 @@ struct PadNowPlayingLayoutTests {
             #expect(stage != nil)
             if let stage {
                 #expect(stage.allowsSplit)
-                #expect(stage.artworkSide(isSplit: true) + 320 * stage.controlsScale <= size.height)
-                #expect(stage.artworkSide(isSplit: false) + 320 * stage.controlsScale <= size.height)
+                #expect(stage.artworkSide(isSplit: true) + 296 * stage.controlsScale <= size.height)
+                #expect(stage.artworkSide(isSplit: false) + 296 * stage.controlsScale <= size.height)
                 #expect(stage.splitTotalWidth <= size.width)
             }
         }
@@ -102,7 +102,7 @@ struct PadNowPlayingLayoutTests {
             #expect(stage.allowsSplit)
             #expect(stage.splitTotalWidth > 1350)
             #expect(stage.splitTotalWidth < size.width * 0.85)
-            #expect(stage.sidePanelWidth() <= stage.playerColumnWidth(isSplit: true) * 1.35 + 1)
+            #expect(stage.sidePanelWidth() <= stage.playerColumnWidth(isSplit: true) * 1.48 + 1)
             #expect(stage.artworkSide(isSplit: true) >= 590)
             #expect(stage.columnSpacing >= 85)
             #expect(stage.lyricsPrimaryFontSize >= 50)

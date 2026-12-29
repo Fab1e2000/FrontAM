@@ -228,6 +228,19 @@ struct NowPlayingQueueList: UIViewRepresentable {
     final class EdgeFadedListCell: UICollectionViewListCell {
         var isAutoplayHeading = false
         var usesRoundedLiftStyle = false
+        var showsBottomDivider = false {
+            didSet { updateBottomDividerVisibility() }
+        }
+        var dividerLeadingInset: CGFloat = 0 {
+            didSet {
+                if dividerLeadingInset != oldValue { setNeedsLayout() }
+            }
+        }
+        var dividerTrailingInset: CGFloat = 0 {
+            didSet {
+                if dividerTrailingInset != oldValue { setNeedsLayout() }
+            }
+        }
         weak var edgeFadeCollectionView: EdgeFadedCollectionView?
         var contentRevision: UInt64?
         var isAnimatingTrackTransition = false
@@ -237,6 +250,31 @@ struct NowPlayingQueueList: UIViewRepresentable {
         private(set) var isLifted = false
 
         private var landing: Task<Void, Never>?
+        private let bottomDivider: UIView = {
+            let view = UIView()
+            view.backgroundColor = UIColor.white.withAlphaComponent(0.12)
+            view.isUserInteractionEnabled = false
+            view.isHidden = true
+            return view
+        }()
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            addSubview(bottomDivider)
+        }
+
+        required init?(coder: NSCoder) {
+            super.init(coder: coder)
+            addSubview(bottomDivider)
+        }
+
+        private func updateBottomDividerVisibility() {
+            let hidden = !showsBottomDivider || isLifted
+            if bottomDivider.isHidden != hidden {
+                bottomDivider.isHidden = hidden
+                if !hidden { setNeedsLayout() }
+            }
+        }
 
         override func updateConfiguration(using state: UICellConfigurationState) {
             super.updateConfiguration(using: state)
@@ -265,6 +303,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
         private func setLifted(_ lifted: Bool) {
             guard lifted != isLifted else { return }
             isLifted = lifted
+            updateBottomDividerVisibility()
             if lifted {
                 edgeFadeCollectionView?.clearEdgeMasks(for: self)
                 var background = UIBackgroundConfiguration.clear()
@@ -309,7 +348,25 @@ struct NowPlayingQueueList: UIViewRepresentable {
             contentView.transform = .identity
             contentView.alpha = 1
             contentRevision = nil
+            showsBottomDivider = false
             edgeFadeCollectionView?.clearEdgeMasks(for: self)
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            guard !bottomDivider.isHidden else { return }
+            let scale = max(1, window?.screen.scale ?? traitCollection.displayScale)
+            let thickness = 1 / scale
+            let width = max(0, bounds.width - dividerLeadingInset - dividerTrailingInset)
+            bottomDivider.frame = CGRect(
+                x: dividerLeadingInset,
+                y: bounds.height - thickness,
+                width: width,
+                height: thickness
+            )
+            if subviews.last !== bottomDivider {
+                bringSubviewToFront(bottomDivider)
+            }
         }
 
         override func layoutSublayers(of layer: CALayer) {
@@ -522,7 +579,10 @@ struct NowPlayingQueueList: UIViewRepresentable {
             bottomFadeHeight: CGFloat = NowPlayingQueueList.bottomFadeHeight
         ) -> EdgeFadeMetrics {
             let fadeTopEnd = fadeTop + topFadeHeight
-            let fadeBottomEnd = bottomEnd ?? bounds.maxY
+            let defaultBottomEnd = extraBottomInset > 0
+                ? max(fadeTop, bounds.maxY - max(0, extraBottomInset - 8))
+                : bounds.maxY
+            let fadeBottomEnd = bottomEnd ?? defaultBottomEnd
             let fadeBottomStart = fadeBottomEnd - bottomFadeHeight
             let viewportRect = CGRect(
                 x: bounds.minX - 64,
@@ -1109,10 +1169,13 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     dataSource.apply(snapshot, animatingDifferences: true) { [weak self] in
                         guard let self, self.snapshotApplicationCount == application else { return }
                         self.snapshotTargetOffset = nil
+                        self.refreshVisibleDividers()
                     }
+                    refreshVisibleDividers()
                 } else {
                     UIView.performWithoutAnimation {
                         dataSource.apply(snapshot, animatingDifferences: false)
+                        refreshVisibleDividers()
                         if let collectionView, !returnsToQueue {
                             if staysInHistory, let target = snapshotTargetOffset {
                                 collectionView.layoutIfNeeded()
@@ -1388,6 +1451,11 @@ struct NowPlayingQueueList: UIViewRepresentable {
             )
             (cell as? EdgeFadedListCell)?.isAutoplayHeading = item == .autoplayHeading
             (cell as? EdgeFadedListCell)?.usesRoundedLiftStyle = latest.usesCompactPadHeader
+            if let listCell = cell as? EdgeFadedListCell {
+                listCell.dividerLeadingInset = inset + 48 + 12
+                listCell.dividerTrailingInset = inset
+                listCell.showsBottomDivider = shouldShowBottomDivider(for: item, in: latest.queueItems)
+            }
             cell.configurationUpdateHandler = nil
             if case .track = item {
                 cell.automaticallyUpdatesBackgroundConfiguration = false
@@ -1643,12 +1711,36 @@ struct NowPlayingQueueList: UIViewRepresentable {
             latest.onMove(IndexSet(integer: source), after ? adjacent + 1 : adjacent)
         }
 
+        private func shouldShowBottomDivider(for item: Item, in queueItems: [Item]) -> Bool {
+            guard latest?.usesCompactPadHeader == true, case .track = item else { return false }
+            guard let index = queueItems.firstIndex(of: item) else { return false }
+            let nextIndex = queueItems.index(after: index)
+            guard queueItems.indices.contains(nextIndex), case .track = queueItems[nextIndex] else {
+                return false
+            }
+            return true
+        }
+
+        private func refreshVisibleDividers() {
+            guard let collectionView, let dataSource, let latest else { return }
+            let queueItems = dataSource.snapshot().itemIdentifiers(inSection: .queue)
+            let inset = latest.horizontalInset
+            for indexPath in collectionView.indexPathsForVisibleItems {
+                guard let cell = collectionView.cellForItem(at: indexPath) as? EdgeFadedListCell,
+                      let item = dataSource.itemIdentifier(for: indexPath) else { continue }
+                cell.dividerLeadingInset = inset + 48 + 12
+                cell.dividerTrailingInset = inset
+                cell.showsBottomDivider = shouldShowBottomDivider(for: item, in: queueItems)
+            }
+        }
+
         private func didReorder(
             _ transaction: NSDiffableDataSourceTransaction<Section, Item>
         ) {
             cancelPrefetches()
             currentItemIdentifiers = transaction.finalSnapshot.itemIdentifiers
             nativeOrderMatches = currentItemIdentifiers == requestedItemIdentifiers
+            refreshVisibleDividers()
             guard let section = transaction.sectionTransactions.first(where: { $0.sectionIdentifier == .queue }) else { return }
             for change in section.difference.inferringMoves() {
                 guard case let .remove(source, .track(id), destination?) = change else { continue }

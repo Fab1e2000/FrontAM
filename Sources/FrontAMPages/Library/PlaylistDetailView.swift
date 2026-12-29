@@ -46,8 +46,17 @@ public struct PlaylistDetailView: View {
                 && containerGeometry.size.width >= 500)
         )
     }
-    private var usesSplitHeader: Bool { (sizeClass == .regular || isCompactLandscape) && !textSize.isAccessibilitySize }
-    private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && !usesSplitHeader }
+    private var isRegularLandscape: Bool {
+        guard sizeClass == .regular else { return false }
+        guard containerGeometry.size.width > 0, containerGeometry.size.height > 0 else { return true }
+        return containerGeometry.size.width > containerGeometry.size.height
+    }
+    private var usesSplitHeader: Bool { (isRegularLandscape || isCompactLandscape) && !textSize.isAccessibilitySize }
+    private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && sizeClass != .regular && !usesSplitHeader }
+    private var stackedCoverSide: CGFloat {
+        guard sizeClass == .regular, containerGeometry.size.width > 0 else { return Self.coverSize }
+        return min(max(Self.coverSize, (containerGeometry.size.width * 0.68).rounded()), 520)
+    }
     @Environment(\.dailyRecommendationByline) private var featuredByline
     @Environment(\.dailyRecommendationPalette) private var dailyPalette
     private var isDailyRecommendation: Bool { featuredByline != nil && !isHotChart && featuredStyle == nil }
@@ -658,13 +667,14 @@ public struct PlaylistDetailView: View {
                                 .padding(.trailing, -horizontalSafeArea.trailing)
                         }
                 } else if let side = featuredStyle.heroSquareSize {
+                    let effectiveSide = sizeClass == .regular ? max(side, stackedCoverSide) : side
                     FeaturedSquareHeroArtwork(
-                        side: side,
+                        side: effectiveSide,
                         pageBackground: featuredStyle.backdrop.color,
                         content: featuredStyle.headerArtwork
                     )
-                    .padding(.top, -8)
-                    .padding(.bottom, 6)
+                    .padding(.top, sizeClass == .regular ? Self.coverTopInset : -8)
+                    .padding(.bottom, sizeClass == .regular ? 22 : 6)
                     .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
                 } else {
                     ImmersiveCollectionHeaderArtwork(
@@ -703,6 +713,7 @@ public struct PlaylistDetailView: View {
                 }
                 .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
             } else {
+                let coverSide = stackedCoverSide
                 LibraryArtworkSurface(content: Group {
                     if matchingPreview?.usesPlaceholderCover == true {
                         Rectangle().fill(.white.opacity(0.14))
@@ -714,7 +725,7 @@ public struct PlaylistDetailView: View {
                         detailArtwork(playlist)
                     }
                 }.environment(\.nativeArtworkSurfaceEnabled, false), cornerRadius: DesignTokens.Radius.detailCover, isZoomAlignmentTarget: true)
-                    .frame(width: Self.coverSize, height: Self.coverSize)
+                    .frame(width: coverSide, height: coverSide)
                     .detailCoverShadow(on: pageBackground, coverSize: externalArtwork == nil ? coverSize : nil)
                     .padding(.top, Self.coverTopInset)
                     .padding(.bottom, 22)
