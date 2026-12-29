@@ -246,24 +246,23 @@ private struct PlayerQualityInformation: View {
 
     private var details: some View {
         VStack(spacing: 0) {
-            PlayerQualitySymbol(kind: quality.kind)
-                .fill(LinearGradient(colors: [.primary.opacity(0.5), Color(red: 1, green: 0.35, blue: 0.43)],
-                                     startPoint: .leading, endPoint: .trailing))
-                .frame(width: symbolWidth, height: symbolWidth * 2 / 3)
+            PlayerQualitySymbol()
+                .fill(.secondary)
+                .frame(width: symbolWidth, height: symbolWidth / PlayerQualitySymbol.aspectRatio)
                 .accessibilityHidden(true)
-                .padding(.top, 36)
-                .padding(.bottom, 30)
+                .padding(.top, 52)
+                .padding(.bottom, 39)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 8) {
                 Text(quality.title).font(.system(size: titleSize, weight: .semibold))
                 if let detail = quality.detail {
-                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                    Text(detail).font(.system(size: titleSize, weight: .regular)).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity, minHeight: 24, alignment: .leading)
             .multilineTextAlignment(.leading)
-            .padding(.horizontal, 24)
-            .padding(.bottom, 22)
+            .padding(.horizontal, 30)
+            .padding(.bottom, 20)
 
             if canOpenSettings {
                 if usesVerticalButtons {
@@ -367,26 +366,24 @@ private struct PlayerQualityDialogButton: UIViewRepresentable {
 struct NowPlayingAudioQualityBadge: View {
     let quality: PlayerAudioQuality
     @Environment(\.nowPlayingControlScale) private var controlScale
-    @ScaledMetric(relativeTo: .caption2) private var fontSize = 12
+    @ScaledMetric(relativeTo: .caption2) private var fontSize = 11
     @ScaledMetric(relativeTo: .caption2) private var symbolWidth = 15
-    @ScaledMetric(relativeTo: .caption2) private var lineHeight = 18
+    @ScaledMetric(relativeTo: .caption2) private var lineHeight = 18.5
 
     var body: some View {
         let s = controlScale
         HStack(spacing: 4 * s) {
-            PlayerQualitySymbol(kind: quality.kind)
-                .frame(width: symbolWidth * s, height: symbolWidth * s * 2 / 3)
-                .id(quality.kind)
-                .transition(.opacity)
+            PlayerQualitySymbol()
+                .frame(width: symbolWidth * s, height: symbolWidth * s / PlayerQualitySymbol.aspectRatio)
             Text(quality.title)
                 .font(.system(size: fontSize * s, weight: .medium))
                 .contentTransition(.opacity)
         }
         .nowPlayingPlusLighter(NowPlayingVisualHierarchy.audioQualityTextOpacity)
-        .padding(.horizontal, 6 * s)
+        .padding(.horizontal, 7 * s)
         .frame(minHeight: lineHeight * s)
         .background {
-            RoundedRectangle(cornerRadius: 4 * s)
+            RoundedRectangle(cornerRadius: 4.5 * s)
                 .fill(.white.opacity(NowPlayingVisualHierarchy.audioQualityBackgroundOpacity))
                 .blendMode(.plusLighter)
         }
@@ -394,30 +391,63 @@ struct NowPlayingAudioQualityBadge: View {
     }
 }
 
-/// 声柱图标组，画在 24×16 网格上；音质越高，声柱越多越密。
+/// 复刻 Apple Music 无损 / 高解析度无损三波交错徽标（196×105 矢量网格，180° 中心对称）。
 private struct PlayerQualitySymbol: Shape {
-    let kind: PlayerAudioQuality.Kind
+    static let gridWidth: CGFloat = 196
+    static let gridHeight: CGFloat = 105
+    static let aspectRatio: CGFloat = gridWidth / gridHeight
 
     func path(in rect: CGRect) -> Path {
         var path = Path()
-        func capsule(_ frame: CGRect) {
-            let radius = min(frame.width, frame.height) / 2
-            path.addRoundedRect(in: frame, cornerSize: CGSize(width: radius, height: radius))
+        let width = Self.gridWidth
+        let height = Self.gridHeight
+
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: x, y: y)
         }
-        func bars(_ heights: [CGFloat], width: CGFloat, gap: CGFloat) {
-            let total = CGFloat(heights.count) * width + CGFloat(heights.count - 1) * gap
-            var x = (24 - total) / 2
-            for value in heights {
-                let height = max(width, value * 14)
-                capsule(CGRect(x: x, y: 8 - height / 2, width: width, height: height))
-                x += width + gap
-            }
+        func rotated(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: width - x, y: height - y)
         }
-        switch kind {
-        case .lossless: bars([0.28, 0.6, 1, 0.46, 0.82, 0.56, 0.28], width: 1.9, gap: 1.5)
-        case .hiRes: bars([0.2, 0.45, 0.75, 1, 0.5, 0.88, 0.66, 0.4, 0.2], width: 1.45, gap: 1.15)
+        func addOuterWave(transform p: (CGFloat, CGFloat) -> CGPoint) {
+            path.move(to: p(31.0, 0.0))
+            path.addCurve(to: p(69.0, 52.5), control1: p(49.5, 0.0), control2: p(59.5, 24.0))
+            path.addCurve(to: p(92.0, 94.5), control1: p(78.5, 80.5), control2: p(84.5, 94.5))
+            path.addCurve(to: p(99.6, 92.2), control1: p(95.2, 94.5), control2: p(97.8, 93.8))
+            path.addLine(to: p(103.8, 98.5))
+            path.addCurve(to: p(89.0, 105.0), control1: p(99.4, 102.8), control2: p(94.8, 105.0))
+            path.addCurve(to: p(51.5, 52.5), control1: p(70.5, 105.0), control2: p(61.5, 81.0))
+            path.addCurve(to: p(47.0, 42.0), control1: p(49.5, 47.2), control2: p(48.2, 44.2))
+            path.addCurve(to: p(44.5, 60.2), control1: p(45.8, 48.0), control2: p(45.0, 54.5))
+            path.addCurve(to: p(38.0, 59.8), control1: p(43.9, 63.6), control2: p(38.6, 63.5))
+            path.addCurve(to: p(43.5, 29.5), control1: p(39.4, 48.0), control2: p(41.2, 38.0))
+            path.addCurve(to: p(28.5, 9.8), control1: p(38.5, 18.0), control2: p(34.5, 9.8))
+            path.addCurve(to: p(6.8, 60.2), control1: p(17.5, 9.8), control2: p(10.5, 34.5))
+            path.addCurve(to: p(0.0, 59.8), control1: p(6.2, 63.7), control2: p(0.6, 63.6))
+            path.addCurve(to: p(31.0, 0.0), control1: p(3.5, 30.5), control2: p(13.0, 0.0))
+            path.closeSubpath()
         }
+
+        // 左波（含中波左起笔）
+        addOuterWave(transform: point)
+
+        // 中波主体（180° 自对称）
+        path.move(to: point(69.0, 0.0))
+        path.addCurve(to: point(106.5, 52.5), control1: point(87.5, 0.0), control2: point(97.0, 24.0))
+        path.addCurve(to: point(129.5, 94.5), control1: point(116.0, 80.5), control2: point(122.0, 94.5))
+        path.addCurve(to: point(137.1, 92.2), control1: point(132.7, 94.5), control2: point(135.3, 93.8))
+        path.addLine(to: point(141.3, 98.5))
+        path.addCurve(to: point(127.0, 105.0), control1: point(136.9, 102.8), control2: point(132.3, 105.0))
+        path.addCurve(to: point(89.5, 52.5), control1: point(108.5, 105.0), control2: point(99.0, 81.0))
+        path.addCurve(to: point(66.5, 10.5), control1: point(80.0, 24.5), control2: point(74.0, 10.5))
+        path.addCurve(to: point(58.9, 12.8), control1: point(63.3, 10.5), control2: point(60.7, 11.2))
+        path.addLine(to: point(54.7, 6.5))
+        path.addCurve(to: point(69.0, 0.0), control1: point(59.1, 2.2), control2: point(63.7, 0.0))
+        path.closeSubpath()
+
+        // 右波（左波的 180° 中心对称，含中波右收笔）
+        addOuterWave(transform: rotated)
+
         return path.applying(CGAffineTransform(translationX: rect.minX, y: rect.minY)
-            .scaledBy(x: rect.width / 24, y: rect.height / 16))
+            .scaledBy(x: rect.width / width, y: rect.height / height))
     }
 }
