@@ -805,12 +805,21 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .overlay(alignment: .topTrailing) {
                     if hasLandscapeTopRightLyricsAccessory {
-                        VStack(spacing: (12 * scale).rounded()) {
+                        Group {
                             if showsLandscapeSingAlong, let singAlong = playerActions?.singAlong {
-                                singAlongButton(for: displayedSong, model: singAlong, expansionAlignment: .topTrailing)
-                                    .zIndex(1)
-                            }
-                            if showsLandscapeLyricsOptions {
+                                NowPlayingSingAlongButton(
+                                    model: singAlong,
+                                    track: displayedSong,
+                                    expansionAlignment: .topTrailing,
+                                    belowSpacing: (12 * scale).rounded(),
+                                    onPressingChange: { isPressingSingAlong = $0 },
+                                    onInteraction: { registerAppleMusicControlsActivity() }
+                                ) {
+                                    if showsLandscapeLyricsOptions {
+                                        lyricsOptionsButton
+                                    }
+                                }
+                            } else if showsLandscapeLyricsOptions {
                                 lyricsOptionsButton
                             }
                         }

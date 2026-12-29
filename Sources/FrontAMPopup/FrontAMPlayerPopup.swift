@@ -521,11 +521,11 @@ private struct MiniPlayerTitle: View {
     @Environment(\.popupBarPlacement) private var placement
     @ScaledMetric(relativeTo: .footnote) private var titleSize = 13.0
     @ScaledMetric(relativeTo: .caption) private var artistSize = 12.0
-    @ScaledMetric(relativeTo: .footnote) private var padTitleSize = 14.0
-    @ScaledMetric(relativeTo: .caption) private var padArtistSize = 12.5
+    @ScaledMetric(relativeTo: .subheadline) private var padTitleSize = 15.0
+    @ScaledMetric(relativeTo: .footnote) private var padArtistSize = 14.0
     @ScaledMetric(relativeTo: .footnote) private var compactHeight = 18.0
     @ScaledMetric(relativeTo: .footnote) private var regularHeight = 36.0
-    @ScaledMetric(relativeTo: .footnote) private var padHeight = 38.0
+    @ScaledMetric(relativeTo: .subheadline) private var padHeight = 40.0
 
     var body: some View {
         let compact = !isPadBar && placement == .inline
@@ -539,14 +539,14 @@ private struct MiniPlayerTitle: View {
         } artist: { song, _ in
             Text(song.artists)
                 .font(.system(size: isPadBar ? padArtistSize : artistSize))
-                .foregroundStyle(isPadBar ? .secondary : .primary)
+                .foregroundStyle(isPadBar ? AnyShapeStyle(.primary.opacity(0.76)) : AnyShapeStyle(.primary))
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: compact ? 0 : nil)
                 .opacity(compact ? 0 : 1)
                 .accessibilityHidden(compact)
         }
-        .padding(.leading, isPadBar ? 0 : 8)
+        .padding(.leading, isPadBar ? 2 : 8)
         .frame(height: height)
     }
 }
@@ -580,9 +580,9 @@ private struct PadMiniPlayerLeadingControls: View {
     private var controlConfiguration: ControlConfiguration {
         ControlConfiguration(
             metrics: ControlMetrics(
-                hitSize: 38,
-                playSymbolSize: 19,
-                skipSymbolSize: 34,
+                hitSize: 42,
+                playSymbolSize: 31,
+                skipSymbolSize: 49,
                 hitSlop: 8
             ),
             style: ControlStyle(
@@ -598,13 +598,13 @@ private struct PadMiniPlayerLeadingControls: View {
 
     var body: some View {
         let configuration = controlConfiguration
-        HStack(spacing: 2) {
+        HStack(spacing: 3) {
             if showsModeToggles {
                 Button(action: player.toggleShuffle) {
                     Image(systemName: "shuffle")
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 14.5, weight: .medium))
                         .foregroundStyle(player.isShuffled ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-                        .frame(width: 34, height: 40)
+                        .frame(width: 36, height: 42)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -644,9 +644,9 @@ private struct PadMiniPlayerLeadingControls: View {
             if showsModeToggles {
                 Button(action: player.cycleRepeatMode) {
                     Image(systemName: player.repeatMode.systemImage)
-                        .font(.system(size: 14, weight: .medium))
+                        .font(.system(size: 14.5, weight: .medium))
                         .foregroundStyle(player.repeatMode != .off ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.secondary))
-                        .frame(width: 34, height: 40)
+                        .frame(width: 36, height: 42)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -656,6 +656,7 @@ private struct PadMiniPlayerLeadingControls: View {
                 .accessibilityIdentifier("mini.repeat")
             }
         }
+        .padding(.leading, showsModeToggles ? 2 : 0)
         .tint(.primary)
         .foregroundStyle(.primary)
         .opacity(hasTrack ? 1 : 0.3)
@@ -671,17 +672,23 @@ private struct PadMiniPlayerTrailingControls: View {
     private var hasTrack: Bool { track != nil }
 
     var body: some View {
-        HStack(spacing: 2) {
-            MiniPlayerTrackMenuButton(track: track, iconSize: 16, buttonWidth: 36, buttonHeight: 40)
+        HStack(spacing: 6) {
+            MiniPlayerTrackMenuButton(
+                track: track,
+                iconSize: 19,
+                iconWeight: .bold,
+                buttonWidth: 42,
+                buttonHeight: 42
+            )
 
             if showsPageShortcuts {
                 Button {
                     openPage(.lyrics)
                 } label: {
                     Image(systemName: "quote.bubble")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(.primary)
-                        .frame(width: 36, height: 40)
+                        .frame(width: 42, height: 42)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -693,9 +700,9 @@ private struct PadMiniPlayerTrailingControls: View {
                     openPage(.queue)
                 } label: {
                     Image(systemName: "list.bullet")
-                        .font(.system(size: 16, weight: .medium))
+                        .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(.primary)
-                        .frame(width: 36, height: 40)
+                        .frame(width: 42, height: 42)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -704,6 +711,7 @@ private struct PadMiniPlayerTrailingControls: View {
                 .accessibilityIdentifier("mini.queue")
             }
         }
+        .padding(.trailing, showsPageShortcuts ? 8 : 2)
         .tint(.primary)
         .foregroundStyle(.primary)
         .disabled(!hasTrack)

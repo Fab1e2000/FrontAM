@@ -354,4 +354,72 @@ final class PlayerSingAlongTests: XCTestCase {
         XCTAssertTrue(touchView.gestureRecognizers?.contains(where: { $0 is UILongPressGestureRecognizer }) == true)
         XCTAssertTrue(pressingEvents.isEmpty)
     }
+
+    func testLandscapeBelowAccessoryYieldsSpaceWhenSingAlongExpands() {
+        let model = PlayerSingAlong()
+        model.isAvailable = { _ in true }
+        var belowFrames: [CGRect] = []
+        let spacing: CGFloat = 12
+        let diameter = NowPlayingSingAlongButton<EmptyView>.visualDiameter
+
+        struct AccessoryProbe: View {
+            let model: PlayerSingAlong
+            let track: PlayerTrack
+            let spacing: CGFloat
+            let onFrame: (CGRect) -> Void
+
+            var body: some View {
+                ZStack(alignment: .topTrailing) {
+                    Color.clear
+                    NowPlayingSingAlongButton(
+                        model: model,
+                        track: track,
+                        expansionAlignment: .topTrailing,
+                        belowSpacing: spacing
+                    ) {
+                        Color.clear
+                            .frame(width: 38, height: 38)
+                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("probe")) } action: {
+                                onFrame($0)
+                            }
+                    }
+                }
+                .frame(width: 240, height: 320)
+                .coordinateSpace(name: "probe")
+            }
+        }
+
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 240, height: 320)) as! UIWindow
+        let host = UIHostingController(rootView: AccessoryProbe(
+            model: model,
+            track: track,
+            spacing: spacing,
+            onFrame: { belowFrames.append($0) }
+        ))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        func pump(_ duration: TimeInterval) {
+            host.view.layoutIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(duration))
+            host.view.layoutIfNeeded()
+        }
+
+        pump(0.08)
+        let offY = belowFrames.last?.minY ?? -1
+        XCTAssertEqual(offY, diameter + spacing, accuracy: 1.0)
+
+        // Enabling sing-along stretches capsule to 2x height, pushing below accessory down by +diameter.
+        model.syncState(isEnabled: true, vocalLevel: 0.4)
+        pump(0.95)
+        let onY = belowFrames.last?.minY ?? -1
+        XCTAssertEqual(onY, diameter * 2 + spacing, accuracy: 1.0)
+
+        // Adjusting vocal level expands capsule to 4x height, pushing below accessory down to 4*diameter + spacing.
+        model.isAdjusting = true
+        pump(0.35)
+        let adjustingY = belowFrames.last?.minY ?? -1
+        XCTAssertEqual(adjustingY, diameter * 4 + spacing, accuracy: 1.0)
+    }
 }

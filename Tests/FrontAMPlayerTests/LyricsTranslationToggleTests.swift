@@ -1365,4 +1365,244 @@ struct LyricsTranslationToggleTests {
         #expect(pronunciationEnabled == true)
         #expect(button.currentIsActive == true)
     }
+
+    @Test("iPad landscape multi-line Chinese lyrics self-size without clipping or cramped spacing")
+    func iPadLandscapeMultiLineChineseLyricsSelfSizeWithoutClipping() throws {
+        let stage = try #require(NowPlayingPadStage(size: CGSize(width: 1133, height: 744)))
+        let sideWidth = stage.sidePanelWidth()
+        let scale = stage.controlsScale
+        let lyricsTrailingClearance: CGFloat = (52 * scale).rounded()
+        let viewportWidth = sideWidth - lyricsTrailingClearance
+        let viewportHeight: CGFloat = 744 - 48
+        let fontScale = stage.lyricsFontScale
+
+        let baseTexts = [
+            "谁在说回忆时刻总要用那歌声镌刻",
+            "此时或喜或愁 感受如何",
+            "绿灯亮里放这一首歌 就鼓起勇气往前走",
+            "请相信你前路会有 更触动感受",
+            "未来终究会到来这首歌 别再为此忧愁",
+            "我会在这里停留 在歌声里等你回头",
+            "此时此刻",
+            "短句一"
+        ]
+        let sampleTexts = (0..<48).map { baseTexts[$0 % baseTexts.count] }
+        let untimedLines = sampleTexts.enumerated().map { index, text in
+            PlayerLyricLine(id: index, time: Double(index) * 4, text: text)
+        }
+        let timedLines = sampleTexts.enumerated().map { index, text in
+            let base = Double(index) * 4
+            let words = text.enumerated().map { offset, ch in
+                PlayerLyricWord(text: String(ch), start: base + Double(offset) * 0.15, end: base + Double(offset + 1) * 0.15)
+            }
+            return PlayerLyricLine(id: index, time: base, text: text, words: words)
+        }
+
+        struct Harness: View {
+            let lyrics: PlayerLyrics
+            let activeID: Int?
+            let isActive: Bool
+            let fontScale: CGFloat
+            let width: CGFloat
+            let height: CGFloat
+            let pronunciation: LyricLanguage?
+            var body: some View {
+                AppleMusicLocalLyricsView(
+                    lyrics: lyrics,
+                    activeID: activeID,
+                    bottomOverlayHeight: 72,
+                    isActive: isActive,
+                    isInterfaceHidden: .constant(false),
+                    onSeek: { _ in },
+                    topOverlayHeight: 0,
+                    fontScale: fontScale,
+                    isPlaying: true
+                )
+                .frame(width: width, height: height)
+                .environment(\.nowPlayingLayout, ReferenceNowPlayingLayout(columnWidth: width, height: height))
+                .environment(\.lyricOptions, LyricOptions(
+                    language: .chinese,
+                    showsPronunciation: pronunciation != nil,
+                    hasTranslation: false,
+                    toggle: {}
+                ))
+            }
+        }
+
+        func pump(_ duration: TimeInterval) {
+            RunLoop.main.run(until: Date().addingTimeInterval(duration))
+        }
+
+        func findTable(in view: UIView) -> NativeLyricsScrollView? {
+            if let table = view as? NativeLyricsScrollView { return table }
+            for sub in view.subviews {
+                if let found = findTable(in: sub) { return found }
+            }
+            return nil
+        }
+
+        var mismatches: [String] = []
+
+        for (label, lines) in [("untimed", untimedLines), ("timed", timedLines)] {
+            let lyrics = PlayerLyrics(lines: lines)
+            let window = UIWindow(frame: CGRect(x: 0, y: 0, width: viewportWidth + 100, height: viewportHeight + 100))
+            let host = UIHostingController(rootView: Harness(
+                lyrics: lyrics,
+                activeID: 0,
+                isActive: false,
+                fontScale: fontScale,
+                width: viewportWidth,
+                height: viewportHeight,
+                pronunciation: nil
+            ))
+            host.view.frame = CGRect(x: 0, y: 0, width: viewportWidth, height: viewportHeight)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            host.view.layoutIfNeeded()
+            pump(0.05)
+
+            host.rootView = Harness(
+                lyrics: lyrics,
+                activeID: 0,
+                isActive: true,
+                fontScale: fontScale,
+                width: viewportWidth,
+                height: viewportHeight,
+                pronunciation: nil
+            )
+            host.view.layoutIfNeeded()
+            pump(0.1)
+
+            let table = try #require(findTable(in: host.view))
+            for active in stride(from: 1, through: 35, by: 1) {
+                host.rootView = Harness(
+                    lyrics: lyrics,
+                    activeID: active,
+                    isActive: true,
+                    fontScale: fontScale,
+                    width: viewportWidth,
+                    height: viewportHeight,
+                    pronunciation: nil
+                )
+                pump(0.03)
+            }
+            pump(0.35)
+
+            for y in stride(from: CGFloat(2500), through: 0, by: -180) {
+                table.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                table.layoutIfNeeded()
+                pump(0.02)
+            }
+            for y in stride(from: CGFloat(0), through: 2500, by: 180) {
+                table.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                table.layoutIfNeeded()
+                pump(0.02)
+                for cell in table.visibleRows {
+                    guard let row = table.indexPath(for: cell)?.row, let contentHost = cell.contentHost else { continue }
+                    let hostFit = contentHost.systemLayoutSizeFitting(
+                        CGSize(width: table.bounds.width, height: UIView.layoutFittingCompressedSize.height),
+                        withHorizontalFittingPriority: .required,
+                        verticalFittingPriority: .fittingSizeLevel
+                    )
+                    if abs(cell.bounds.height - hostFit.height) > 2.0 {
+                        mismatches.append("[\(label) y=\(y)] row \(row) [\(sampleTexts[row])]: cellH=\(cell.bounds.height) hostH=\(contentHost.bounds.height) hostFitH=\(hostFit.height)")
+                    }
+                }
+            }
+
+            // Toggle pronunciation on and off, then scroll again to verify repeated lines resize cleanly.
+            for pron: LyricLanguage? in [.chinese, nil] {
+                host.rootView = Harness(
+                    lyrics: lyrics,
+                    activeID: 12,
+                    isActive: true,
+                    fontScale: fontScale,
+                    width: viewportWidth,
+                    height: viewportHeight,
+                    pronunciation: pron
+                )
+                pump(0.15)
+                if let motion = table.translationOpacityMotion {
+                    table.stepTranslationOpacityMotion(now: motion.startTime + 1.25)
+                }
+                pump(0.05)
+                for y in stride(from: CGFloat(0), through: 1800, by: 220) {
+                    table.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                    table.layoutIfNeeded()
+                    pump(0.02)
+                    for cell in table.visibleRows {
+                        guard let row = table.indexPath(for: cell)?.row, let contentHost = cell.contentHost else { continue }
+                        let hostFit = contentHost.systemLayoutSizeFitting(
+                            CGSize(width: table.bounds.width, height: UIView.layoutFittingCompressedSize.height),
+                            withHorizontalFittingPriority: .required,
+                            verticalFittingPriority: .fittingSizeLevel
+                        )
+                        if abs(cell.bounds.height - hostFit.height) > 2.0 {
+                            mismatches.append("[\(label) pron=\(pron != nil) y=\(y)] row \(row): cellH=\(cell.bounds.height) hostFitH=\(hostFit.height)")
+                        }
+                    }
+                }
+            }
+        }
+        #expect(mismatches.isEmpty, "Found \(mismatches.count) mismatches:\n\(mismatches.prefix(15).joined(separator: "\n"))")
+    }
+
+    @Test("Lyric cells remain unclipped vertically so press highlight outset and glow are never cut at top")
+    func lyricCellsKeepOverflowUnclippedForPressHighlightAndFadeOut() throws {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 540, height: 700))
+        let container = UIView(frame: window.bounds)
+        window.addSubview(container)
+        window.makeKeyAndVisible()
+
+        let table = NativeLyricsScrollView(frame: CGRect(x: 0, y: 0, width: 540, height: 700), style: .plain)
+        container.addSubview(table)
+        let lines = [
+            PlayerLyricLine(id: 0, time: 0, text: "第一行歌词测试"),
+            PlayerLyricLine(id: 1, time: 4, text: "请相信你前路会有 更触动感受"),
+            PlayerLyricLine(id: 2, time: 8, text: "未来终究会到来这首歌 别再为此忧愁")
+        ]
+        table.update(NativeLyricsScrollContent(
+            lyrics: PlayerLyrics(lines: lines),
+            activeID: 0,
+            bottomOverlayHeight: 72,
+            topOverlayHeight: 0,
+            hasSeparateControls: false,
+            isActive: true,
+            isPageVisible: true,
+            isPlaying: true,
+            isInterfaceHidden: .constant(false),
+            onSeek: { _ in },
+            fontSize: 46,
+            translationFontSize: 27,
+            showsTranslation: false,
+            onInterfaceInteraction: nil,
+            onUserInteractionChange: nil,
+            foreground: .white,
+            reducesMotion: false,
+            increasedContrast: false,
+            rowGeometry: LyricsRowGeometry()
+        ))
+        table.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+
+        let visible = table.visibleRows
+        #expect(!visible.isEmpty)
+        for cell in visible {
+            #expect(cell.clipsToBounds == false)
+            #expect(cell.layer.masksToBounds == false)
+            #expect(cell.contentView.clipsToBounds == false)
+            #expect(cell.contentHost?.clipsToBounds == false)
+        }
+
+        // Trigger a tap seek animation and verify cells still remain unclipped.
+        table.performSeek(row: 1)
+        table.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.08))
+        for cell in table.visibleRows {
+            #expect(cell.clipsToBounds == false)
+            #expect(cell.layer.masksToBounds == false)
+            #expect(cell.contentView.clipsToBounds == false)
+            #expect(cell.contentHost?.clipsToBounds == false)
+        }
+    }
 }

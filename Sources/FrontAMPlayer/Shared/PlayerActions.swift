@@ -156,13 +156,21 @@ extension EnvironmentValues {
 public struct MiniPlayerTrackMenuButton: View {
     public let track: PlayerTrack?
     public var iconSize: CGFloat = 16
+    public var iconWeight: Font.Weight = .semibold
     public var buttonWidth: CGFloat = 36
     public var buttonHeight: CGFloat = 40
     @Environment(PlayerActions.self) private var actions: PlayerActions?
 
-    public init(track: PlayerTrack?, iconSize: CGFloat = 16, buttonWidth: CGFloat = 36, buttonHeight: CGFloat = 40) {
+    public init(
+        track: PlayerTrack?,
+        iconSize: CGFloat = 16,
+        iconWeight: Font.Weight = .semibold,
+        buttonWidth: CGFloat = 36,
+        buttonHeight: CGFloat = 40
+    ) {
         self.track = track
         self.iconSize = iconSize
+        self.iconWeight = iconWeight
         self.buttonWidth = buttonWidth
         self.buttonHeight = buttonHeight
     }
@@ -189,7 +197,7 @@ public struct MiniPlayerTrackMenuButton: View {
 
     private var menuIcon: some View {
         Image(systemName: "ellipsis")
-            .font(.system(size: iconSize, weight: .semibold))
+            .font(.system(size: iconSize, weight: iconWeight))
             .foregroundStyle(.primary)
             .frame(width: buttonWidth, height: buttonHeight)
             .contentShape(.rect)

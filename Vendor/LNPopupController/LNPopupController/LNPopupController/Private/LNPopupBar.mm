@@ -22,7 +22,7 @@ static const CGFloat LNPopupBarHeightFloating = 58.0;
 static const CGFloat LNPopupBarHeightFloatingCompact = 48.0;
 static const CGFloat LNPopupBarHeightFloatingCatalyst = 70.0;
 static const CGFloat LNPopupBarHeightFloatingCompactCatalyst = 70.0;
-static const CGFloat LNPopupBarFloatingPadImageWidth = 44.0;
+static const CGFloat LNPopupBarFloatingPadImageWidth = 45.0;
 static const CGFloat LNPopupBarFloatingPadWidthLimitLegacy = 954.0;
 static const CGFloat LNPopupBarFloatingPadWidthLimitModern = 700;
 static const CGFloat LNPopupBarFloatingPadWidthLimitCatalyst = 910;
@@ -2118,8 +2118,8 @@ BOOL _LNRectEqualToRectWithinTolerance(CGRect rect1, CGRect rect2, CGFloat toler
 - (void)_layoutTitles
 {
 	UIEdgeInsets titleInsets = [self contentInsetsIncludingImage:YES];
-	// Custom compact titles keep their resting inset inside the swipe viewport.
-	if(_titlesController.hasSwiftUITitles && _resolvedIsFloating && _resolvedIsCompact && !self.imageView.isHidden)
+	// Custom floating titles keep their resting inset inside the swipe viewport.
+	if(_titlesController.hasSwiftUITitles && _resolvedIsFloating && !self.imageView.isHidden)
 	{
 		if([UIView userInterfaceLayoutDirectionForSemanticContentAttribute:self.semanticContentAttribute] == UIUserInterfaceLayoutDirectionLeftToRight)
 			titleInsets.left -= 8;
@@ -2248,6 +2248,11 @@ static CGSize LNMakeSizeWithAspectRatioInsideSize(CGSize aspectRatio, CGSize siz
 	if(_resolvedIsFloating && (_resolvedIsCompact == NO || LNPopupBar.isCatalystApp) && self.isWidePad == YES)
 	{
 		maxImageDimension = __LNPopupScaledFloat(LNPopupBarFloatingPadImageWidth, self.traitCollection);
+		_imageView.cornerRadius = 8;
+	}
+	else
+	{
+		_imageView.cornerRadius = 6;
 	}
 	
 	CGSize imageViewSize = [self _imageViewSizeWithMaxWidth:maxImageDimension maxHeight:maxImageDimension];

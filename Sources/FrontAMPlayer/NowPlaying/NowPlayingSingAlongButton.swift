@@ -1,16 +1,18 @@
 import SwiftUI
 import UIKit
 
-/// 歌词页右下角的跟唱按钮：关闭时是圆形按钮，开启后变成竖向的人声音量滑块，按住或拖动时放大。
-struct NowPlayingSingAlongButton: View {
+/// 歌词页的跟唱按钮：关闭时是圆形按钮，开启后变成竖向的人声音量滑块，按住或拖动时放大。
+struct NowPlayingSingAlongButton<BelowAccessory: View>: View {
     @Environment(\.nowPlayingControlScale) private var controlScale
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     let model: PlayerSingAlong
     let track: PlayerTrack
     var expansionAlignment: Alignment = .bottomTrailing
+    var belowSpacing: CGFloat = 0
     var onPressingChange: (Bool) -> Void = { _ in }
     var onInteraction: () -> Void = {}
+    private let belowAccessory: BelowAccessory?
 
     @State private var isPressing = false
     @State private var didAdjust = false
@@ -23,18 +25,40 @@ struct NowPlayingSingAlongButton: View {
     /// 播放器页面会清掉外部 withAnimation，所以逐段动画通过 animation(_:value:) 挂在按钮自身上。
     @State private var appearanceAnimation: Animation?
 
-    static let visualDiameter: CGFloat = 38
-    static let hitDiameter: CGFloat = 44
-    private static let holdDelay: Duration = .milliseconds(260)
-    private static let dragThreshold: CGFloat = 6
+    static var visualDiameter: CGFloat { 38 }
+    static var hitDiameter: CGFloat { 44 }
+    private static var holdDelay: Duration { .milliseconds(260) }
+    private static var dragThreshold: CGFloat { 6 }
+
+    init(
+        model: PlayerSingAlong,
+        track: PlayerTrack,
+        expansionAlignment: Alignment = .bottomTrailing,
+        belowSpacing: CGFloat = 0,
+        onPressingChange: @escaping (Bool) -> Void = { _ in },
+        onInteraction: @escaping () -> Void = {},
+        @ViewBuilder belowAccessory: () -> BelowAccessory
+    ) {
+        self.model = model
+        self.track = track
+        self.expansionAlignment = expansionAlignment
+        self.belowSpacing = belowSpacing
+        self.onPressingChange = onPressingChange
+        self.onInteraction = onInteraction
+        self.belowAccessory = belowAccessory()
+    }
 
     var body: some View {
         let diameter = Self.visualDiameter * controlScale
         let expanded = appearance.isSettledOn && model.isAdjusting
         let size = Self.capsuleSize(diameter: diameter, heightUnits: appearance.heightUnits, isExpanded: expanded)
         let fill = appearance.isSettledOn ? model.vocalLevel : appearance.fill
-        Color.clear
-            .frame(width: diameter, height: diameter)
+        let expansionAnimation: Animation = reducesMotion
+            ? .easeInOut(duration: 0.15)
+            : .spring(response: 0.3, dampingFraction: 0.74)
+        let anchorHeight = belowAccessory == nil ? diameter : size.height
+        let control = Color.clear
+            .frame(width: diameter, height: anchorHeight)
             .overlay(alignment: expansionAlignment) {
                 capsule(size: size, diameter: diameter, expanded: expanded, fill: fill)
                     .frame(width: size.width, height: size.height)
@@ -54,21 +78,34 @@ struct NowPlayingSingAlongButton: View {
                         )
                     }
             }
-            .animation(reducesMotion ? .easeInOut(duration: 0.15) : .spring(response: 0.3, dampingFraction: 0.74),
-                       value: expanded)
+            .animation(expansionAnimation, value: expanded)
             .animation(appearanceAnimation, value: appearance)
-            .onAppear {
-                transitionTask?.cancel()
-                appearanceAnimation = nil
-                appearance = model.isEnabled ? .on : .off
+
+        Group {
+            if let belowAccessory {
+                VStack(alignment: .trailing, spacing: belowSpacing) {
+                    control
+                        .zIndex(1)
+                    belowAccessory
+                }
+                .animation(expansionAnimation, value: expanded)
+                .animation(appearanceAnimation, value: appearance.heightUnits)
+            } else {
+                control
             }
-            .onChange(of: model.isEnabled) { _, enabled in
-                runTransition(enabled: enabled)
-            }
-            .onDisappear {
-                transitionTask?.cancel()
-                finishPress(cancelled: true)
-            }
+        }
+        .onAppear {
+            transitionTask?.cancel()
+            appearanceAnimation = nil
+            appearance = model.isEnabled ? .on : .off
+        }
+        .onChange(of: model.isEnabled) { _, enabled in
+            runTransition(enabled: enabled)
+        }
+        .onDisappear {
+            transitionTask?.cancel()
+            finishPress(cancelled: true)
+        }
     }
 
     static func capsuleSize(diameter: CGFloat, heightUnits: CGFloat, isExpanded: Bool) -> CGSize {
@@ -242,6 +279,24 @@ struct NowPlayingSingAlongButton: View {
         UIImpactFeedbackGenerator(style: .light).impactOccurred()
         model.setEnabled(!model.isEnabled, for: track)
         onInteraction()
+    }
+}
+
+extension NowPlayingSingAlongButton where BelowAccessory == EmptyView {
+    init(
+        model: PlayerSingAlong,
+        track: PlayerTrack,
+        expansionAlignment: Alignment = .bottomTrailing,
+        onPressingChange: @escaping (Bool) -> Void = { _ in },
+        onInteraction: @escaping () -> Void = {}
+    ) {
+        self.model = model
+        self.track = track
+        self.expansionAlignment = expansionAlignment
+        self.belowSpacing = 0
+        self.onPressingChange = onPressingChange
+        self.onInteraction = onInteraction
+        self.belowAccessory = nil
     }
 }
 
@@ -451,8 +506,8 @@ private struct SingAlongTouchSurface: UIViewRepresentable {
         override func accessibilityDecrement() { onAdjust?(-0.1) }
 
         override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-            let extraX = max(0, (NowPlayingSingAlongButton.hitDiameter - bounds.width) / 2)
-            let extraY = max(0, (NowPlayingSingAlongButton.hitDiameter - bounds.height) / 2)
+            let extraX = max(0, (NowPlayingSingAlongButton<EmptyView>.hitDiameter - bounds.width) / 2)
+            let extraY = max(0, (NowPlayingSingAlongButton<EmptyView>.hitDiameter - bounds.height) / 2)
             return bounds.insetBy(dx: -extraX, dy: -extraY).contains(point)
         }
 

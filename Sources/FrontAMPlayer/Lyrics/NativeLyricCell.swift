@@ -646,6 +646,7 @@ private final class TimedTokenClock {
 private struct LiveTimedPronouncedLyricsText: View {
     let readings: [LyricPronunciation]
     let fontSize: CGFloat
+    let showsReadings: Bool
     let appearance: LyricsRowAppearance
     let syncKey: TimedTokenClock.SyncKey
     let tokenClock: TimedTokenClock
@@ -654,7 +655,7 @@ private struct LiveTimedPronouncedLyricsText: View {
         PronouncedLyricsText(
             tokens: readings,
             fontSize: fontSize,
-            expanded: appearance.showsReadings,
+            expanded: showsReadings,
             progress: appearance.readingProgress
         ) { slotIndex, text, words, tokenFontSize, _ in
             let isReading = !slotIndex.isMultiple(of: 2)
@@ -684,14 +685,16 @@ private struct LiveTimedPronouncedLyricsText: View {
 }
 
 private struct UntimedPronouncedLyricsText: View {
-    let appearance: LyricsRowAppearance
+    let readings: [LyricPronunciation]
     let fontSize: CGFloat
+    let showsReadings: Bool
+    let appearance: LyricsRowAppearance
 
     var body: some View {
         PronouncedLyricsText(
-            tokens: appearance.readings,
+            tokens: readings,
             fontSize: fontSize,
-            expanded: appearance.showsReadings,
+            expanded: showsReadings,
             progress: appearance.readingProgress
         ) { _, text, _, _, _ in
             text
@@ -815,6 +818,7 @@ private struct TimedLyricsLineText: View {
                 LiveTimedPronouncedLyricsText(
                     readings: readings,
                     fontSize: fontSize,
+                    showsReadings: appearance.showsReadings,
                     appearance: appearance,
                     syncKey: syncKey,
                     tokenClock: tokenClock
@@ -919,8 +923,10 @@ struct LocalLyricsRow: View {
                             ))
                         } else if !appearance.readings.isEmpty {
                             UntimedPronouncedLyricsText(
-                                appearance: appearance,
-                                fontSize: fontSize
+                                readings: appearance.readings,
+                                fontSize: fontSize,
+                                showsReadings: appearance.showsReadings,
+                                appearance: appearance
                             )
                         } else {
                             Text(verbatim: line.text).font(.system(size: fontSize, weight: .bold))
@@ -991,7 +997,15 @@ nonisolated private struct LyricsFocusBlur: ViewModifier, Animatable {
     }
 }
 
+private final class UnclippedLyricCellLayer: CALayer {
+    override var masksToBounds: Bool {
+        get { super.masksToBounds }
+        set { super.masksToBounds = false }
+    }
+}
+
 final class NativeLyricCell: UITableViewCell {
+    override class var layerClass: AnyClass { UnclippedLyricCellLayer.self }
     static let reuseIdentifier = "NativeLyricCell"
     static let horizontalBleed = NativeLyricsScrollView.horizontalBleed
     let appearance = LyricsRowAppearance()
@@ -1011,11 +1025,17 @@ final class NativeLyricCell: UITableViewCell {
     }
     private var hostedRowKey: HostedRowKey?
 
+    override var clipsToBounds: Bool {
+        get { super.clipsToBounds }
+        set { super.clipsToBounds = false }
+    }
+
     override init(style: UITableViewCell.CellStyle, reuseIdentifier: String?) {
         super.init(style: style, reuseIdentifier: reuseIdentifier)
         backgroundColor = .clear
         contentView.backgroundColor = .clear
-        clipsToBounds = false
+        super.clipsToBounds = false
+        layer.masksToBounds = false
         contentView.clipsToBounds = false
         selectionStyle = .none
         isAccessibilityElement = false
@@ -1226,6 +1246,10 @@ final class NativeLyricCell: UITableViewCell {
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if super.clipsToBounds { super.clipsToBounds = false }
+        if layer.masksToBounds { layer.masksToBounds = false }
+        if contentView.clipsToBounds { contentView.clipsToBounds = false }
+        if contentHost?.clipsToBounds == true { contentHost?.clipsToBounds = false }
         contentHost?.isHidden = contentShouldBeHidden
         needsFadeTargetDiscovery = true
         if abs(bounds.height - lastLayoutHeight) > 0.5 {
@@ -1248,8 +1272,9 @@ final class NativeLyricCell: UITableViewCell {
             return
         }
         let effectiveHeight = bounds.height + fadingTranslationOverflowHeight
+        let topBleed: CGFloat = 16
         if !presentation, pendingOffsetY == nil,
-           viewportTop >= fade.topEnd, viewportTop + effectiveHeight <= fade.bottomStart {
+           viewportTop - topBleed >= fade.topEnd, viewportTop + effectiveHeight <= fade.bottomStart {
             guard hasActiveEdgeMask || layer.mask is LyricsEdgeMaskLayer else { return }
             clearAllEdgeMasks()
             hasActiveEdgeMask = false
