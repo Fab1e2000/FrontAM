@@ -400,6 +400,8 @@ final class TabOrderTests: XCTestCase {
         }
 
         XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .pad), .never)
+        XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .pad, horizontalSizeClass: .regular), .never)
+        XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .pad, horizontalSizeClass: .compact), .onScrollDown)
         XCTAssertEqual(FrontAMTabs<String>.preferredTabBarMinimizeBehavior(for: .phone), .onScrollDown)
     }
 

@@ -148,8 +148,11 @@ public struct FrontAMTabs<Tab: Hashable>: View {
                     onSidebarVisibilityChange: onSidebarVisibilityChange)
     }
 
-    static func preferredTabBarMinimizeBehavior(for idiom: UIUserInterfaceIdiom) -> UITabBarController.MinimizeBehavior {
-        idiom == .pad ? .never : .onScrollDown
+    static func preferredTabBarMinimizeBehavior(
+        for idiom: UIUserInterfaceIdiom,
+        horizontalSizeClass: UIUserInterfaceSizeClass = .unspecified
+    ) -> UITabBarController.MinimizeBehavior {
+        idiom == .pad && horizontalSizeClass != .compact ? .never : .onScrollDown
     }
 
     public var body: some View {
@@ -189,8 +192,11 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
                                      onSidebarVisibilityChange: onSidebarVisibilityChange)
     }
 
-    static func preferredTabBarMinimizeBehavior(for idiom: UIUserInterfaceIdiom) -> UITabBarController.MinimizeBehavior {
-        FrontAMTabs<Tab>.preferredTabBarMinimizeBehavior(for: idiom)
+    static func preferredTabBarMinimizeBehavior(
+        for idiom: UIUserInterfaceIdiom,
+        horizontalSizeClass: UIUserInterfaceSizeClass = .unspecified
+    ) -> UITabBarController.MinimizeBehavior {
+        FrontAMTabs<Tab>.preferredTabBarMinimizeBehavior(for: idiom, horizontalSizeClass: horizontalSizeClass)
     }
 
     func makeUIViewController(context: Context) -> UITabBarController {
@@ -203,7 +209,7 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
         controller.delegate = coordinator
         controller.mode = .tabSidebar
         controller.sidebar.delegate = coordinator
-        controller.tabBarMinimizeBehavior = Self.preferredTabBarMinimizeBehavior(for: UIDevice.current.userInterfaceIdiom)
+        coordinator.updateTabBarMinimizeBehavior(for: controller)
         if let customizationIdentifier {
             controller.customizationIdentifier = customizationIdentifier
         }
@@ -244,12 +250,14 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
             Self.applySelectedItemAppearance(style, to: controller.tabBar)
         }
         controller.registerForTraitChanges([UITraitHorizontalSizeClass.self]) { [weak coordinator] (controller: UITabBarController, _) in
+            coordinator?.updateTabBarMinimizeBehavior(for: controller)
             coordinator?.reportSidebarVisibility(of: controller)
             coordinator?.handleCompactFallbackIfNeeded(in: controller)
         }
         updateAppearance(of: controller, coordinator: coordinator)
         DispatchQueue.main.async { [weak coordinator, weak controller] in
             guard let coordinator, let controller else { return }
+            coordinator.updateTabBarMinimizeBehavior(for: controller)
             coordinator.reportSidebarVisibility(of: controller)
             coordinator.handleCompactFallbackIfNeeded(in: controller)
         }
@@ -265,6 +273,7 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
         coordinator.order = order
         coordinator.sidebarGroups = sidebarGroups
         coordinator.onSidebarVisibilityChange = onSidebarVisibilityChange
+        coordinator.updateTabBarMinimizeBehavior(for: controller)
         if UIDevice.current.userInterfaceIdiom == .pad, let sidebarBottomView {
             coordinator.installSidebarBottomView(sidebarBottomView(environment), in: controller)
         }
@@ -396,6 +405,16 @@ extension FrontAMTabs {
             host.sizingOptions = [.intrinsicContentSize]
             sidebarBottomHostingController = host
             controller.sidebar.bottomBarView = host.view
+        }
+
+        fileprivate func updateTabBarMinimizeBehavior(for controller: UITabBarController) {
+            let desired = FrontAMTabs<Tab>.preferredTabBarMinimizeBehavior(
+                for: UIDevice.current.userInterfaceIdiom,
+                horizontalSizeClass: controller.traitCollection.horizontalSizeClass
+            )
+            if controller.tabBarMinimizeBehavior != desired {
+                controller.tabBarMinimizeBehavior = desired
+            }
         }
 
         fileprivate func reportSidebarVisibility(of controller: UITabBarController) {
