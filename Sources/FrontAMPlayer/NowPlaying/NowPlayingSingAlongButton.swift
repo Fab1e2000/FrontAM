@@ -8,6 +8,7 @@ struct NowPlayingSingAlongButton: View {
 
     let model: PlayerSingAlong
     let track: PlayerTrack
+    var expansionAlignment: Alignment = .bottomTrailing
     var onPressingChange: (Bool) -> Void = { _ in }
     var onInteraction: () -> Void = {}
 
@@ -34,7 +35,7 @@ struct NowPlayingSingAlongButton: View {
         let fill = appearance.isSettledOn ? model.vocalLevel : appearance.fill
         Color.clear
             .frame(width: diameter, height: diameter)
-            .overlay(alignment: .bottomTrailing) {
+            .overlay(alignment: expansionAlignment) {
                 capsule(size: size, diameter: diameter, expanded: expanded, fill: fill)
                     .frame(width: size.width, height: size.height)
                     .accessibilityHidden(true)

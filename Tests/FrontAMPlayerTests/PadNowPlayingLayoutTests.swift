@@ -9,17 +9,24 @@ struct PadNowPlayingLayoutTests {
         #expect(NowPlayingPadStage(size: CGSize(width: 402, height: 874)) == nil)
     }
 
-    @Test("Landscape 11-inch and 13-inch iPad use generous split proportions")
+    @Test("Landscape 11-inch and 13-inch iPad use constant column width and generous split proportions")
     func landscapeSplitProportions() {
-        for size in [CGSize(width: 1194, height: 834), CGSize(width: 1366, height: 1024)] {
+        for size in [
+            CGSize(width: 1158, height: 756),
+            CGSize(width: 1194, height: 834),
+            CGSize(width: 1366, height: 1024)
+        ] {
             let stage = NowPlayingPadStage(size: size)
             #expect(stage != nil)
             if let stage {
                 #expect(stage.allowsSplit)
-                #expect(stage.artworkSide(isSplit: true) >= 410)
+                // Landscape invariant: player column width & artwork size stay identical between artwork and split pages.
+                #expect(stage.playerColumnWidth(isSplit: false) == stage.playerColumnWidth(isSplit: true))
+                #expect(stage.artworkSide(isSplit: false) == stage.artworkSide(isSplit: true))
+                #expect(stage.artworkSide(isSplit: true) >= 380)
                 #expect(stage.splitTotalWidth <= size.width)
                 #expect(stage.immersiveLeftBleedWidth(leadingSafeArea: 0) > stage.playerColumnWidth(isSplit: true))
-                #expect((42...48).contains(stage.lyricsPrimaryFontSize))
+                #expect((46...60).contains(stage.lyricsPrimaryFontSize))
                 if size.width == 1194 {
                     #expect(stage.controlsScale == 1)
                 } else if size.width == 1366 {
@@ -29,16 +36,26 @@ struct PadNowPlayingLayoutTests {
         }
     }
 
-    @Test("Portrait iPad stays single-column with large ~85% cover")
+    @Test("Portrait iPad stays single-column with ~80% column width, proportional thumbnail, and centered transport rhythm")
     func portraitStaysSingleColumn() {
-        let stage = NowPlayingPadStage(size: CGSize(width: 834, height: 1210))
-        #expect(stage != nil)
-        if let stage {
-            #expect(!stage.allowsSplit)
-            #expect(stage.portraitContentWidth <= 834)
-            #expect(stage.artworkSide(isSplit: false) >= 680)
-            #expect(stage.lyricsPrimaryFontSize >= 40)
-            #expect(stage.controlsScale == 1)
+        for size in [CGSize(width: 756, height: 1158), CGSize(width: 834, height: 1210)] {
+            let stage = NowPlayingPadStage(size: size)
+            #expect(stage != nil)
+            if let stage {
+                #expect(!stage.allowsSplit)
+                #expect(stage.portraitContentWidth <= size.width)
+                #expect(stage.portraitContentWidth >= size.width * 0.76)
+                #expect(stage.portraitContentWidth <= size.width * 0.84)
+                #expect(stage.artworkSide(isSplit: false) == stage.portraitContentWidth)
+                #expect((60...76).contains(stage.portraitCompactThumbnailSide))
+                #expect(stage.lyricsPrimaryFontSize >= 42)
+                #expect(stage.controlsScale == 1)
+                // Transport row sits vertically centered between progress track (+66) and volume track (+48).
+                let gaps = stage.portraitControlGaps
+                let progressToTransport = 66 + gaps.afterProgress
+                let transportToVolume = 48 + gaps.afterTransport
+                #expect(abs(progressToTransport - transportToVolume) <= 1)
+            }
         }
     }
 
@@ -51,7 +68,7 @@ struct PadNowPlayingLayoutTests {
             #expect(stage.controlsScale == 1)
             #expect(stage.portraitContentWidth <= 1024)
             #expect(stage.artworkSide(isSplit: false) >= 750)
-            #expect(stage.artworkSide(isSplit: false) <= 860)
+            #expect(stage.artworkSide(isSplit: false) <= 820)
         }
     }
 
@@ -62,8 +79,8 @@ struct PadNowPlayingLayoutTests {
             #expect(stage != nil)
             if let stage {
                 #expect(stage.allowsSplit)
-                #expect(stage.artworkSide(isSplit: true) + 360 * stage.controlsScale <= size.height)
-                #expect(stage.artworkSide(isSplit: false) + 360 * stage.controlsScale <= size.height)
+                #expect(stage.artworkSide(isSplit: true) + 320 * stage.controlsScale <= size.height)
+                #expect(stage.artworkSide(isSplit: false) + 320 * stage.controlsScale <= size.height)
                 #expect(stage.splitTotalWidth <= size.width)
             }
         }
@@ -85,9 +102,9 @@ struct PadNowPlayingLayoutTests {
             #expect(stage.allowsSplit)
             #expect(stage.splitTotalWidth > 1350)
             #expect(stage.splitTotalWidth < size.width * 0.85)
-            #expect(stage.sidePanelWidth() <= stage.playerColumnWidth(isSplit: true) * 1.25)
+            #expect(stage.sidePanelWidth() <= stage.playerColumnWidth(isSplit: true) * 1.35 + 1)
             #expect(stage.artworkSide(isSplit: true) >= 590)
-            #expect(stage.columnSpacing >= 100)
+            #expect(stage.columnSpacing >= 85)
             #expect(stage.lyricsPrimaryFontSize >= 50)
             #expect(stage.controlsScale >= 1.35)
         }
@@ -97,6 +114,7 @@ struct PadNowPlayingLayoutTests {
     func landscapeSplitAnchorsSidePanelCoordinate() {
         for size in [
             CGSize(width: 860, height: 580),
+            CGSize(width: 1158, height: 756),
             CGSize(width: 1194, height: 834),
             CGSize(width: 1366, height: 1024),
             CGSize(width: 1920, height: 1200)
@@ -108,10 +126,11 @@ struct PadNowPlayingLayoutTests {
 
             let centeredMinX = stage.playerColumnMinX(isSplit: false)
             let centeredWidth = stage.playerColumnWidth(isSplit: false)
-            #expect(abs((centeredMinX + centeredWidth / 2) - size.width / 2) < 0.001)
+            #expect(abs((centeredMinX + centeredWidth / 2) - size.width / 2) <= 1.0)
 
             let splitPlayerMinX = stage.playerColumnMinX(isSplit: true)
             let splitPlayerWidth = stage.playerColumnWidth(isSplit: true)
+            #expect(splitPlayerWidth == centeredWidth)
             let sideMinX = stage.splitSidePanelMinX
             let sideWidth = stage.sidePanelWidth()
 

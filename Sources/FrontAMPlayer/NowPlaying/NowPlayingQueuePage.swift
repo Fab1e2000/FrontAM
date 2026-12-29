@@ -14,16 +14,21 @@ struct NowPlayingQueuePage: View {
     var showsSongHeader = true
     var landscapeHeaderHeight: CGFloat = 0
     var usesCompactPadHeader = false
+    var extraBottomInset: CGFloat = 0
     let onScroll: (CGFloat) -> Void
     var headerOffset: QueueHeaderOffset?
     var onViewportHeightChange: (CGFloat) -> Void = { _ in }
 
+    static let padHorizontalInset: CGFloat = 16
     static let songHeaderHeight = NowPlayingSongHeader.topInset + NowPlayingSongHeader.referenceHeight
         + NowPlayingSongHeader.bottomSpacing
 
     var body: some View {
         let expanded = !layout.hasSeparateControls && headerOffset?.isReordering == true
         let inset = Self.bottomContentInset(layout: layout, controlsOverflow: controlsOverflow)
+        let horizontalInset: CGFloat = usesCompactPadHeader
+            ? Self.padHorizontalInset
+            : (layout.hasSeparateControls ? 0 : ReferenceNowPlayingLayout.horizontalInset)
         NowPlayingQueueList(
             entries: visualsActive ? player.upcomingQueueEntries : [],
             version: player.upcomingQueueVersion,
@@ -35,7 +40,8 @@ struct NowPlayingQueuePage: View {
             showsSongHeader: showsSongHeader,
             usesCompactPadHeader: usesCompactPadHeader,
             headerHeight: layout.hasSeparateControls ? landscapeHeaderHeight : Self.songHeaderHeight,
-            horizontalInset: layout.hasSeparateControls ? 0 : ReferenceNowPlayingLayout.horizontalInset,
+            horizontalInset: horizontalInset,
+            extraBottomInset: extraBottomInset,
             onPlay: { player.playFromQueue(at: $0) },
             onMove: { player.moveUpcomingQueueItems(fromOffsets: $0, toOffset: $1) },
             onScroll: onScroll,
@@ -209,10 +215,12 @@ struct NowPlayingQueueModeControls: View {
 }
 
 struct NowPlayingPadQueueModeControls: View {
+    @Environment(\.nowPlayingControlScale) private var controlScale
     @Environment(PlayerState.self) private var player
 
     var body: some View {
-        HStack(spacing: 10) {
+        let s = controlScale
+        HStack(spacing: (12 * s).rounded()) {
             pillButton(
                 systemImage: "infinity",
                 isSelected: player.isAutomaticContinuationEnabled && player.canAutomaticallyContinue,
@@ -238,7 +246,8 @@ struct NowPlayingPadQueueModeControls: View {
         accessibilityLabel: String,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
+        let s = controlScale
+        return Button(action: action) {
             Group {
                 if isSelected {
                     ZStack {
@@ -261,8 +270,8 @@ struct NowPlayingPadQueueModeControls: View {
                 }
             }
             .contentTransition(.symbolEffect(.replace.downUp.wholeSymbol))
-            .font(.system(size: 16, weight: .semibold))
-            .frame(width: 54, height: 32)
+            .font(.system(size: (17 * s).rounded(), weight: .semibold))
+            .frame(width: (72 * s).rounded(), height: (38 * s).rounded())
             .opacity(isEnabled ? 1 : 0.25)
             .frame(height: 44)
             .contentShape(.capsule)

@@ -264,6 +264,9 @@ struct NowPlayingLandscapeArtworkLayout: Equatable, Sendable {
 }
 
 struct NowPlayingPadStage {
+    static let pausedArtworkScale: CGFloat = 0.72
+    static let dismissalHandleWidth: CGFloat = 60
+
     let size: CGSize
 
     init?(size: CGSize) {
@@ -275,54 +278,67 @@ struct NowPlayingPadStage {
         size.width >= 860 && size.width > size.height
     }
 
-    func artworkSide(isSplit: Bool) -> CGFloat {
-        if !allowsSplit {
-            return min(size.width - max(112, size.width * 0.15), size.height * 0.59, 860)
-        }
-        let maxHeightFitted = max(140, size.height - 360 * controlsScale)
-        if isSplit {
-            return min(size.height * 0.50, size.width * 0.37, maxHeightFitted, 680)
-        }
-        return min(size.height * 0.52, size.width * 0.44, maxHeightFitted, 700)
-    }
-
     var controlsScale: CGFloat {
         guard allowsSplit else { return 1 }
         let raw = min(size.width / 1194, size.height / 834)
         return min(max(raw, 1), 1.40)
     }
 
-    func playerColumnWidth(isSplit: Bool) -> CGFloat {
-        max(300, artworkSide(isSplit: isSplit))
+    var horizontalMargin: CGFloat {
+        if allowsSplit {
+            return min(96, max(36, (size.width * 0.045).rounded()))
+        }
+        return min(140, max(56, (size.width * 0.103).rounded()))
     }
 
     var portraitContentWidth: CGFloat {
-        playerColumnWidth(isSplit: false)
+        min(max(300, size.width - horizontalMargin * 2), 820)
+    }
+
+    var portraitCompactThumbnailSide: CGFloat {
+        min(76, max(60, (portraitContentWidth * 0.12).rounded()))
+    }
+
+    private var landscapeColumnWidth: CGFloat {
+        let byWidth = (size.width * 0.384).rounded()
+        let byHeight = (size.height * 0.59).rounded()
+        return min(max(300, min(byWidth, byHeight)), 620)
+    }
+
+    /// Landscape uses the exact same artwork size in single-column and split-column so switching
+    /// pages glides horizontally without stretching or compressing controls.
+    func artworkSide(isSplit: Bool) -> CGFloat {
+        if !allowsSplit {
+            return min(portraitContentWidth, (size.height * 0.56).rounded())
+        }
+        let maxHeightFitted = max(140, size.height - (320 * controlsScale).rounded())
+        return min(landscapeColumnWidth, (size.height * 0.515).rounded(), maxHeightFitted, 620)
+    }
+
+    func playerColumnWidth(isSplit: Bool) -> CGFloat {
+        allowsSplit ? landscapeColumnWidth : portraitContentWidth
     }
 
     var columnSpacing: CGFloat {
-        min(120, max(48, size.width * 0.062))
-    }
-
-    var horizontalMargin: CGFloat {
-        min(140, max(44, size.width * 0.055))
+        min(100, max(36, (size.width * 0.048).rounded()))
     }
 
     func sidePanelWidth() -> CGFloat {
         let left = playerColumnWidth(isSplit: true)
         let available = size.width - left - columnSpacing - horizontalMargin * 2
-        let balancedMax = min(740, max(560, (left * 1.22).rounded()))
-        return min(balancedMax, max(380, available))
+        let balancedMax = min(760, max(560, (left * 1.35).rounded()))
+        return min(balancedMax, max(360, available))
     }
 
     var lyricsPrimaryFontSize: CGFloat {
         let target: CGFloat
         if allowsSplit {
-            target = min(size.height * 0.050, sidePanelWidth() * 0.075)
+            target = min(size.height * 0.062, sidePanelWidth() * 0.086)
+            return min(max(target.rounded(), 46), 60)
         } else {
-            target = min(size.height * 0.036, portraitContentWidth * 0.062)
+            target = min(size.height * 0.040, portraitContentWidth * 0.074)
+            return min(max(target.rounded(), 42), 56)
         }
-        return min(max(target.rounded(), allowsSplit ? 42 : 40), 54)
     }
 
     var lyricsFontScale: CGFloat {
@@ -334,22 +350,46 @@ struct NowPlayingPadStage {
     }
 
     var splitContentMinX: CGFloat {
-        max(horizontalMargin, (size.width - splitTotalWidth) / 2)
+        max(horizontalMargin, ((size.width - splitTotalWidth) / 2).rounded())
+    }
+
+    var splitTrailingMargin: CGFloat {
+        max(horizontalMargin, size.width - (splitContentMinX + splitTotalWidth))
     }
 
     func playerColumnMinX(isSplit: Bool) -> CGFloat {
         if allowsSplit && isSplit {
             return splitContentMinX
         }
-        return (size.width - playerColumnWidth(isSplit: false)) / 2
+        return ((size.width - playerColumnWidth(isSplit: false)) / 2).rounded()
     }
 
     var splitSidePanelMinX: CGFloat {
         splitContentMinX + playerColumnWidth(isSplit: true) + columnSpacing
     }
 
+    /// Vertical gaps that place the 5-button transport row strictly centered between
+    /// the progress track and volume track in portrait.
+    var portraitControlGaps: (afterProgress: CGFloat, afterTransport: CGFloat, afterVolume: CGFloat) {
+        let centerGap = min(104, max(68, (size.height * 0.085).rounded()))
+        let afterProgress = max(6, centerGap - 66)
+        let afterTransport = max(14, centerGap - 48)
+        let afterVolume = max(12, min(28, (size.height * 0.022).rounded()))
+        return (afterProgress, afterTransport, afterVolume)
+    }
+
+    /// Vertical gaps that keep the 5-button transport row centered between the progress track
+    /// and volume track in landscape.
+    var landscapeControlGaps: (afterProgress: CGFloat, afterTransport: CGFloat) {
+        let s = controlsScale
+        let centerGap = min(76 * s, max(52 * s, (size.height * 0.078).rounded()))
+        let afterProgress = max(0, (centerGap - 34 - 28 * s).rounded())
+        let afterTransport = max(4, (centerGap - 48 * s).rounded())
+        return (afterProgress, afterTransport)
+    }
+
     func immersiveLeftBleedWidth(leadingSafeArea: CGFloat) -> CGFloat {
-        max(0, leadingSafeArea) + horizontalMargin + playerColumnWidth(isSplit: true) + columnSpacing * 0.85
+        max(0, leadingSafeArea) + splitContentMinX + playerColumnWidth(isSplit: true) + columnSpacing * 0.85
     }
 }
 

@@ -133,13 +133,13 @@ struct NowPlayingPadBottomBar: View {
                         .frame(width: 44 * s, height: 44 * s)
                         .padding(.leading, -10 * s)
                     Spacer(minLength: 24 * s)
-                    HStack(spacing: 20 * s) {
+                    HStack(spacing: 18 * s) {
                         padPageButton(page: .lyrics, systemImage: "quote.bubble", accessibilityLabel: playerText("歌词"))
                             .disabled(!hasLyrics && page != .lyrics)
                             .opacity(hasLyrics || page == .lyrics ? 1 : 0.32)
                         padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
                     }
-                    .padding(.trailing, -6 * s)
+                    .padding(.trailing, -10 * s)
                 }
                 .frame(width: splitTotalWidth)
             } else {
@@ -156,7 +156,7 @@ struct NowPlayingPadBottomBar: View {
                     Spacer()
                     padPageButton(page: .queue, systemImage: "list.bullet", accessibilityLabel: playerText("继续播放"))
                 }
-                .frame(width: min(columnWidth, 240 * s))
+                .frame(width: min(columnWidth, 272 * s))
             }
         }
         .frame(height: 48 * s)
@@ -184,8 +184,8 @@ struct NowPlayingPadBottomBar: View {
                             .symbolVariant(.fill)
                             .fontWeight(.medium)
                             .scaledToFit()
-                            .frame(width: (destination == .queue ? 20 : 21) * s,
-                                   height: (destination == .queue ? 15 : 21.5) * s)
+                            .frame(width: (destination == .queue ? 21 : 22) * s,
+                                   height: (destination == .queue ? 15.5 : 22) * s)
                             .blendMode(.destinationOut)
                     }
                     .compositingGroup()
@@ -197,8 +197,8 @@ struct NowPlayingPadBottomBar: View {
                         .symbolVariant(.none)
                         .fontWeight(.medium)
                         .scaledToFit()
-                        .frame(width: (destination == .queue ? 20 : 21) * s,
-                               height: (destination == .queue ? 15 : 21.5) * s)
+                        .frame(width: (destination == .queue ? 21 : 22) * s,
+                               height: (destination == .queue ? 15.5 : 22) * s)
                         .frame(width: 44 * s, height: 44 * s)
                         .nowPlayingPlusLighter(NowPlayingVisualHierarchy.bottomButtonUnselectedOpacity)
                 }

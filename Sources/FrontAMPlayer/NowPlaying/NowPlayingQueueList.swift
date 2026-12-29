@@ -40,6 +40,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
     var usesCompactPadHeader = false
     let headerHeight: CGFloat
     let horizontalInset: CGFloat
+    var extraBottomInset: CGFloat = 0
     let onPlay: (Int) -> Void
     let onMove: (IndexSet, Int) -> Void
     let onScroll: (CGFloat) -> Void
@@ -130,7 +131,8 @@ struct NowPlayingQueueList: UIViewRepresentable {
         collectionView.backgroundColor = .clear
         collectionView.contentInsetAdjustmentBehavior = .never
         collectionView.contentInset.top = NowPlayingSongHeader.lift
-        collectionView.contentInset.bottom = Self.bottomFadeHeight
+        collectionView.contentInset.bottom = extraBottomInset + Self.bottomFadeHeight
+        collectionView.extraBottomInset = extraBottomInset
         collectionView.contentOffset.y = -collectionView.contentInset.top
         collectionView.topEdgeEffect.isHidden = true
         collectionView.bottomEdgeEffect.isHidden = true
@@ -145,6 +147,11 @@ struct NowPlayingQueueList: UIViewRepresentable {
 
     func updateUIView(_ container: OverflowContainer, context: Context) {
         if container.overflow != horizontalInset { container.overflow = horizontalInset }
+        if let faded = container.collectionView as? EdgeFadedCollectionView,
+           faded.extraBottomInset != extraBottomInset {
+            faded.extraBottomInset = extraBottomInset
+            faded.setNeedsLayout()
+        }
         context.coordinator.update(with: self)
     }
 
@@ -220,6 +227,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
     @objc(FrontAMEdgeFadedListCell)
     final class EdgeFadedListCell: UICollectionViewListCell {
         var isAutoplayHeading = false
+        var usesRoundedLiftStyle = false
         weak var edgeFadeCollectionView: EdgeFadedCollectionView?
         var contentRevision: UInt64?
         var isAnimatingTrackTransition = false
@@ -260,7 +268,15 @@ struct NowPlayingQueueList: UIViewRepresentable {
             if lifted {
                 edgeFadeCollectionView?.clearEdgeMasks(for: self)
                 var background = UIBackgroundConfiguration.clear()
-                background.customView = LiftedRowMaterial()
+                let material = LiftedRowMaterial()
+                if usesRoundedLiftStyle {
+                    material.layer.cornerRadius = 12
+                    material.layer.cornerCurve = .continuous
+                    material.clipsToBounds = true
+                    background.cornerRadius = 12
+                    background.backgroundInsets = NSDirectionalEdgeInsets(top: 0, leading: 6, bottom: 0, trailing: 6)
+                }
+                background.customView = material
                 background.shadowProperties.opacity = 0.07
                 background.shadowProperties.radius = 10
                 background.shadowProperties.offset = CGSize(width: 0, height: 2)
@@ -339,6 +355,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
         var historyHeader: UICollectionViewListCell? { header(in: .history) }
         var historyHeight: CGFloat = 0
         var songHeaderHeight: CGFloat = 0
+        var extraBottomInset: CGFloat = 0
         var queueRestOffset: CGFloat { historyHeight - adjustedContentInset.top }
 
         private func header(in section: Coordinator.Section) -> UICollectionViewListCell? {
@@ -362,12 +379,15 @@ struct NowPlayingQueueList: UIViewRepresentable {
             super.layoutSubviews()
             // Give even an empty queue enough room for its header to pin above the empty state.
             let spaceToPinQueueHeader = bounds.height + queueRestOffset + songHeaderHeight - contentSize.height
-            let bottom = max(NowPlayingQueueList.bottomFadeHeight, spaceToPinQueueHeader)
+            let bottom = max(extraBottomInset + NowPlayingQueueList.bottomFadeHeight, spaceToPinQueueHeader)
             if contentInset.bottom != bottom { contentInset.bottom = bottom }
+            let indicatorBottom = extraBottomInset > 0
+                ? extraBottomInset + 12
+                : NowPlayingQueueList.bottomFadeHeight
             let insets = UIEdgeInsets(
                 top: max(0, topFadeStart(inHistory: bounds.minY < queueRestOffset) - bounds.minY)
                     + NowPlayingQueueList.topFadeHeight,
-                left: 0, bottom: NowPlayingQueueList.bottomFadeHeight, right: 0
+                left: 0, bottom: indicatorBottom, right: 0
             )
             if verticalScrollIndicatorInsets != insets { verticalScrollIndicatorInsets = insets }
             updateEdgeMasks()
@@ -1367,6 +1387,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 top: 0, leading: 0, bottom: 0, trailing: inset + 1.5
             )
             (cell as? EdgeFadedListCell)?.isAutoplayHeading = item == .autoplayHeading
+            (cell as? EdgeFadedListCell)?.usesRoundedLiftStyle = latest.usesCompactPadHeader
             cell.configurationUpdateHandler = nil
             if case .track = item {
                 cell.automaticallyUpdatesBackgroundConfiguration = false

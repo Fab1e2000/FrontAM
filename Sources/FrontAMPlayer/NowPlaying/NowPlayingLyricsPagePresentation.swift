@@ -44,7 +44,9 @@ struct NowPlayingPagePresentation: ViewModifier {
         } else if usesVerticalSlide {
             selection == .artwork && change == nil ? 0.95 : 0.9
         } else {
-            0.97
+            // Avoid scaling live Gaussian-blurred iPad lyric cells during crossfade so unfocused rows
+            // never shimmer or force per-frame offscreen re-rasterization.
+            page == .lyrics ? 1 : 0.98
         }
         let spatialAnimation: Animation? = if !animates {
             nil

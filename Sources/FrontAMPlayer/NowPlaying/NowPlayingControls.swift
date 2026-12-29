@@ -786,8 +786,8 @@ struct NowPlayingPadTransportControls: View {
         return ControlConfiguration(
             metrics: ControlMetrics(
                 hitSize: hitSize,
-                playSymbolSize: 33 * s,
-                skipSymbolSize: 60 * s,
+                playSymbolSize: 36 * s,
+                skipSymbolSize: 66 * s,
                 hitSlop: 8
             ),
             style: ControlStyle(
@@ -811,59 +811,63 @@ struct NowPlayingPadTransportControls: View {
         let skipConfiguration = transportConfiguration(hitSize: 52 * s, scale: s)
         let playPauseConfiguration = transportConfiguration(hitSize: 56 * s, scale: s)
 
-        HStack(spacing: 0) {
-            modeButton(
-                systemImage: "shuffle",
-                isSelected: player.isShuffled,
-                accessibilityLabel: playerText("随机播放")
-            ) {
-                player.toggleShuffle()
-            }
+        GeometryReader { proxy in
+            let w = min(proxy.size.width, 412 * s)
+            let centerX = proxy.size.width / 2
+            let centerY = proxy.size.height / 2
+            // Inner skip-to-play distance is ~1.4x outer mode-to-skip distance, matching Apple Music iPad hierarchy.
+            let innerOffset = (w * 0.26).rounded()
+            let outerOffset = (w * 0.445).rounded()
+            ZStack {
+                modeButton(
+                    systemImage: "shuffle",
+                    isSelected: player.isShuffled,
+                    accessibilityLabel: playerText("随机播放")
+                ) {
+                    player.toggleShuffle()
+                }
+                .position(x: centerX - outerOffset, y: centerY)
 
-            Spacer(minLength: 8 * s)
+                NowPlayingMelismaSkipButton(
+                    direction: .previous,
+                    isEnabled: true,
+                    configuration: skipConfiguration,
+                    reducesMotion: accessibilityReduceMotion
+                ) {
+                    player.previous()
+                }
+                .position(x: centerX - innerOffset, y: centerY)
 
-            NowPlayingMelismaSkipButton(
-                direction: .previous,
-                isEnabled: true,
-                configuration: skipConfiguration,
-                reducesMotion: accessibilityReduceMotion
-            ) {
-                player.previous()
-            }
+                NowPlayingMelismaPlayPauseButton(
+                    isPlaying: player.isPlaying,
+                    isEnabled: true,
+                    configuration: playPauseConfiguration,
+                    reducesMotion: accessibilityReduceMotion
+                ) {
+                    player.togglePlayback()
+                }
+                .position(x: centerX, y: centerY)
 
-            Spacer(minLength: 8 * s)
+                NowPlayingMelismaSkipButton(
+                    direction: .next,
+                    isEnabled: player.canPlayNext,
+                    configuration: skipConfiguration,
+                    reducesMotion: accessibilityReduceMotion
+                ) {
+                    player.next()
+                }
+                .position(x: centerX + innerOffset, y: centerY)
 
-            NowPlayingMelismaPlayPauseButton(
-                isPlaying: player.isPlaying,
-                isEnabled: true,
-                configuration: playPauseConfiguration,
-                reducesMotion: accessibilityReduceMotion
-            ) {
-                player.togglePlayback()
-            }
-
-            Spacer(minLength: 8 * s)
-
-            NowPlayingMelismaSkipButton(
-                direction: .next,
-                isEnabled: player.canPlayNext,
-                configuration: skipConfiguration,
-                reducesMotion: accessibilityReduceMotion
-            ) {
-                player.next()
-            }
-
-            Spacer(minLength: 8 * s)
-
-            modeButton(
-                systemImage: player.repeatMode.systemImage,
-                isSelected: player.repeatMode != .off,
-                accessibilityLabel: player.repeatMode.accessibilityTitle
-            ) {
-                player.cycleRepeatMode()
+                modeButton(
+                    systemImage: player.repeatMode.systemImage,
+                    isSelected: player.repeatMode != .off,
+                    accessibilityLabel: player.repeatMode.accessibilityTitle
+                ) {
+                    player.cycleRepeatMode()
+                }
+                .position(x: centerX + outerOffset, y: centerY)
             }
         }
-        .frame(maxWidth: 380 * s)
         .frame(maxWidth: .infinity)
         .frame(height: 56 * s)
     }
