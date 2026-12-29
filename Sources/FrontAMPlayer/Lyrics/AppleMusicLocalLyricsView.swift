@@ -9,6 +9,7 @@ struct AppleMusicLocalLyricsView: View {
     let topOverlayHeight: CGFloat
     let isActive: Bool
     let isPageVisible: Bool
+    var prewarmsLayout: Bool = false
     var isPlaying: Bool = true
     var isScrubbing: Bool = false
     var timelineAnchor: PlayerTimelineAnchor = .zero
@@ -31,7 +32,7 @@ struct AppleMusicLocalLyricsView: View {
     @State private var rowGeometry: LyricsRowGeometry
 
     init(lyrics: PlayerLyrics, activeID: Int?, bottomOverlayHeight: CGFloat,
-         isActive: Bool, isPageVisible: Bool? = nil, isInterfaceHidden: Binding<Bool>, onSeek: @escaping (Double) -> Void,
+         isActive: Bool, isPageVisible: Bool? = nil, prewarmsLayout: Bool = false, isInterfaceHidden: Binding<Bool>, onSeek: @escaping (Double) -> Void,
          topOverlayHeight: CGFloat = 0, fixedFontSize: CGFloat? = nil,
          fontScale: CGFloat = 1,
          foreground: Color = .white, showsTranslation: Bool = false,
@@ -47,6 +48,7 @@ struct AppleMusicLocalLyricsView: View {
         self.topOverlayHeight = topOverlayHeight
         self.isActive = isActive
         self.isPageVisible = isPageVisible ?? isActive
+        self.prewarmsLayout = prewarmsLayout
         self.isPlaying = isPlaying
         self.isScrubbing = isScrubbing
         self.timelineAnchor = timelineAnchor
@@ -79,6 +81,7 @@ struct AppleMusicLocalLyricsView: View {
             lyrics: lyrics, activeID: activeID, bottomOverlayHeight: bottomOverlayHeight,
             topOverlayHeight: topOverlayHeight, hasSeparateControls: layout.hasSeparateControls,
             isActive: isActive, isPageVisible: isPageVisible,
+            prewarmsLayout: prewarmsLayout,
             isPlaying: isPlaying,
             isScrubbing: isScrubbing,
             timelineAnchor: timelineAnchor,
@@ -105,6 +108,7 @@ struct NativeLyricsScrollContent: UIViewRepresentable {
     let hasSeparateControls: Bool
     let isActive: Bool
     let isPageVisible: Bool
+    var prewarmsLayout: Bool = false
     var isPlaying: Bool = true
     var isScrubbing: Bool = false
     var timelineAnchor: PlayerTimelineAnchor = .zero
@@ -404,10 +408,13 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
     func isInHiddenControlsZone(_ locationInTable: CGPoint) -> Bool {
         guard let input, visualHeight > 0, input.bottomOverlayHeight > 0 else { return false }
         let viewportY = locationInTable.y - contentOffset.y - Self.viewportOverscan
-        // The landscape lyric viewport begins below the song header at 28% of the screen.
-        let revealTop = input.hasSeparateControls ? visualHeight * NowPlayingColumns.lyricsMidpointFraction
+        // Phone landscape lyrics start below the song header with a slim 50pt bottom bar;
+        // iPhone portrait and iPad portrait reserve the full bottom controls height.
+        let usesLandscapeMidpointZone = input.hasSeparateControls && input.bottomOverlayHeight < 120
+        let revealTop = usesLandscapeMidpointZone
+            ? visualHeight * NowPlayingColumns.lyricsMidpointFraction
             : max(visualHeight - input.bottomOverlayHeight, 1)
-        guard input.hasSeparateControls || !browsing else { return false }
+        guard usesLandscapeMidpointZone || !browsing else { return false }
         return viewportY >= revealTop && viewportY <= visualHeight
     }
 
@@ -444,6 +451,40 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             if wasActive { stop() }
             wasActive = false
             if !value.isPageVisible { wasPageVisible = false }
+            if value.prewarmsLayout, replaced, bounds.width > 0, bounds.height > 0 {
+                pronunciationGeneration &+= 1
+                stop()
+                cancelAllAnimations()
+                pronunciationCache.removeAll()
+                readingHeightCache.removeAll()
+                pronunciation = value.pronunciation
+                sourceLines = value.lyrics.lines
+                let display = Self.displayLayout(from: sourceLines)
+                renderedLines = display.lines
+                renderedFontSize = value.fontSize
+                renderedTranslationFontSize = value.translationFontSize
+                renderedShowsTranslation = value.showsTranslation
+                renderedForeground = value.foreground
+                lineIndices = display.indices
+                interludeIntervals = display.interludeIntervals
+                let initialRow = activeRowIndex(for: value.activeID, updatingSuppression: false)
+                expandedInterludeRow = desiredExpandedInterludeRow(for: initialRow)
+                lastVisualSize = .zero
+                focusedIndex = nil
+                hasAlignedLayout = false
+                holdsTranslationAnchor = false
+                browsing = false
+                needsFocus = true
+                value.rowGeometry.reset()
+                reloadData()
+                updateMetricsIfNeeded()
+                updateAppearances(activeIndex: initialRow, animated: false)
+                updateFade(animated: false)
+                UIView.performWithoutAnimation {
+                    align(to: initialRow, cascade: false)
+                }
+                hasAppliedLyricsInput = true
+            }
             return
         }
         if replaced {

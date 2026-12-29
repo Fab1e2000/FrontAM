@@ -93,7 +93,7 @@ public struct LibraryArtistDetailView: View {
         .listStyle(.plain)
         .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .libraryTitleDisplayMode(.inline)
-        .librarySearchable(text: $albumQuery, prompt: pageText("搜索专辑"), enabled: isEmbeddedInSplit, usesStackedPlacement: true, alwaysVisible: isEmbeddedInSplit)
+        .librarySearchable(text: $albumQuery, prompt: pageText("搜索专辑"), enabled: isEmbeddedInSplit && (!artist.albums.isEmpty || !albumQuery.isEmpty), usesStackedPlacement: true, alwaysVisible: isEmbeddedInSplit)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button(artist.isFavorite ? pageText("取消喜爱") : pageText("喜爱"), systemImage: artist.isFavorite ? "star.fill" : "star") {

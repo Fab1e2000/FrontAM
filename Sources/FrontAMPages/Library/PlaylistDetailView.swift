@@ -39,23 +39,31 @@ public struct PlaylistDetailView: View {
     @Environment(\.featuredPlaylistDetailStyle) private var featuredStyle
     private var hasFeaturedHeader: Bool { isHotChart || featuredByline != nil || featuredStyle != nil }
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
+    private var effectiveContainerSize: CGSize {
+        if containerGeometry.size.width > 0, containerGeometry.size.height > 0 {
+            return containerGeometry.size
+        }
+        return initialDetailContainerSize(chrome: chrome)
+    }
     private var isCompactLandscape: Bool {
-        sizeClass == .compact && (
+        let size = effectiveContainerSize
+        return sizeClass == .compact && (
             verticalSizeClass == .compact
-            || (containerGeometry.size.width > containerGeometry.size.height
-                && containerGeometry.size.width >= 500)
+            || (size.width > size.height && size.width >= 500)
         )
     }
     private var isRegularLandscape: Bool {
         guard sizeClass == .regular else { return false }
-        guard containerGeometry.size.width > 0, containerGeometry.size.height > 0 else { return true }
-        return containerGeometry.size.width > containerGeometry.size.height
+        let size = effectiveContainerSize
+        guard size.width > 0, size.height > 0 else { return true }
+        return size.width > size.height
     }
     private var usesSplitHeader: Bool { (isRegularLandscape || isCompactLandscape) && !textSize.isAccessibilitySize }
     private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && sizeClass != .regular && !usesSplitHeader }
     private var stackedCoverSide: CGFloat {
-        guard sizeClass == .regular, containerGeometry.size.width > 0 else { return Self.coverSize }
-        return min(max(Self.coverSize, (containerGeometry.size.width * 0.68).rounded()), 520)
+        let width = effectiveContainerSize.width
+        guard sizeClass == .regular, width > 0 else { return Self.coverSize }
+        return min(max(Self.coverSize, (width * 0.68).rounded()), 520)
     }
     @Environment(\.dailyRecommendationByline) private var featuredByline
     @Environment(\.dailyRecommendationPalette) private var dailyPalette
@@ -479,34 +487,38 @@ public struct PlaylistDetailView: View {
         return HStack(alignment: .bottom, spacing: headerSpacing) {
             Group {
                 if let featuredStyle {
-                    if let ribbonAction = featuredStyle.featuredRibbonAction {
-                        HomeRibbonBackdrop(
-                            action: ribbonAction,
-                            palette: featuredStyle.featuredRibbonPalette,
+                    LibraryArtworkSurface(
+                        content: Group {
+                            if let ribbonAction = featuredStyle.featuredRibbonAction {
+                                HomeRibbonBackdrop(
+                                    action: ribbonAction,
+                                    palette: featuredStyle.featuredRibbonPalette,
+                                    isActive: scenePhase != .background
+                                )
+                                .overlay {
+                                    Text(playlist.title)
+                                        .font(.title2.bold())
+                                        .foregroundStyle(.white)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.horizontal, 16)
+                                        .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
+                                }
+                            } else {
+                                featuredStyle.headerArtwork
+                                    .frame(width: coverSide, height: coverSide)
+                                    .clipped()
+                            }
+                        },
+                        cornerRadius: DesignTokens.Radius.detailCover,
+                        isZoomAlignmentTarget: true
+                    )
+                } else if hasFeaturedHeader {
+                    LibraryArtworkSurface(
+                        content: HomeRibbonBackdrop(
+                            action: isHotChart ? .hotSongs : .dailySongs,
+                            palette: isHotChart ? nil : dailyPalette,
                             isActive: scenePhase != .background
                         )
-                            .overlay {
-                                Text(playlist.title)
-                                    .font(.title2.bold())
-                                    .foregroundStyle(.white)
-                                    .multilineTextAlignment(.center)
-                                    .padding(.horizontal, 16)
-                                    .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
-                            }
-                            .frame(width: coverSide, height: coverSide)
-                            .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover, style: .continuous))
-                    } else {
-                        featuredStyle.headerArtwork
-                            .frame(width: coverSide, height: coverSide)
-                            .clipped()
-                            .clipShape(.rect(cornerRadius: DesignTokens.Radius.detailCover))
-                    }
-                } else if hasFeaturedHeader {
-                    HomeRibbonBackdrop(
-                        action: isHotChart ? .hotSongs : .dailySongs,
-                        palette: isHotChart ? nil : dailyPalette,
-                        isActive: scenePhase != .background
-                    )
                         .overlay {
                             Text(isHotChart ? HomeQuickAction.hotSongs.title : playlist.title)
                                 .font(.title2.bold())
@@ -514,9 +526,10 @@ public struct PlaylistDetailView: View {
                                 .multilineTextAlignment(.center)
                                 .padding(.horizontal, 16)
                                 .shadow(color: .black.opacity(0.18), radius: 8, y: 2)
-                        }
-                        .frame(width: coverSide, height: coverSide)
-                        .clipShape(RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover, style: .continuous))
+                        },
+                        cornerRadius: DesignTokens.Radius.detailCover,
+                        isZoomAlignmentTarget: true
+                    )
                 } else {
                     LibraryArtworkSurface(content: Group {
                         if matchingPreview?.usesPlaceholderCover == true {
@@ -1190,7 +1203,11 @@ private struct PlaylistDetailSearch: ViewModifier {
     let enabled: Bool
     @Environment(\.horizontalSizeClass) private var sizeClass
     func body(content: Content) -> some View {
-        content.librarySearchable(text: $query, prompt: pageText("搜索"), enabled: enabled && sizeClass != .regular)
+        content
+            .librarySearchable(text: $query, prompt: pageText("搜索"), enabled: enabled && sizeClass != .regular)
+            .onChange(of: sizeClass) { _, current in
+                if current == .regular && !query.isEmpty { query = "" }
+            }
     }
 }
 

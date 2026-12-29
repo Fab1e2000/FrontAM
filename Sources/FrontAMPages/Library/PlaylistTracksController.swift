@@ -175,7 +175,8 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
                 content.textProperties.color = .label
                 content.textProperties.font = UIFontMetrics(forTextStyle: .subheadline)
                     .scaledFont(for: .systemFont(ofSize: 15, weight: .semibold))
-                content.directionalLayoutMargins = .init(top: path.section == 1 ? 8 : 18, leading: 20, bottom: 6, trailing: 20)
+                let horizontalMargin: CGFloat = collection.traitCollection.horizontalSizeClass == .regular ? 28 : 20
+                content.directionalLayoutMargins = .init(top: path.section == 1 ? 8 : 18, leading: horizontalMargin, bottom: 6, trailing: horizontalMargin)
                 cell.contentConfiguration = content
                 cell.backgroundConfiguration = .clear()
                 cell.isAccessibilityElement = true
@@ -549,8 +550,9 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
             let content = self.hosted(NativeAlbumRowContent(song: song, secondary: row.secondaryColor, icon: row.iconColor, play: { [weak self] in
                 _ = self?.playSong(id: id)
             }))
+            let leadingMargin: CGFloat = albumCell.traitCollection.horizontalSizeClass == .regular ? 28 : 20
             albumCell.contentConfiguration = UIHostingConfiguration { content }
-                .margins(.all, 0).margins(.leading, 20).margins(.trailing, 2)
+                .margins(.all, 0).margins(.leading, leadingMargin).margins(.trailing, 2)
         }
         cell.more.menu = UIMenu(children: [UIDeferredMenuElement.uncached { [weak self] completion in
             completion(self?.menu(for: id).children ?? [])

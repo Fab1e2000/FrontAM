@@ -1,5 +1,4 @@
 import FrontAMCore
-import FrontAMCore
 import SwiftUI
 import UIKit
 
@@ -122,6 +121,8 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         splitViewController = split
 
         let host = FrontAMSplitHostController(splitViewController: split)
+        host.title = primaryTitle
+        host.navigationItem.backButtonTitle = primaryTitle
         splitHostController = host
 
         let outerNav = UINavigationController(rootViewController: host)
@@ -236,14 +237,20 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         guard let coordinator = navigationController.transitionCoordinator else { return }
         coordinator.notifyWhenInteractionChanges { [weak self, weak navigationController] context in
             guard context.isCancelled, let navigationController else { return }
-            let active = (context.viewController(forKey: .from) as? FrontAMNavigationPage<Route>)
-                ?? (navigationController.topViewController as? FrontAMNavigationPage<Route>)
+            let targetVC = context.viewController(forKey: .from) ?? navigationController.topViewController
+            if let host = self?.splitHostController {
+                navigationController.setNavigationBarHidden(targetVC === host, animated: false)
+            }
+            let active = targetVC as? FrontAMNavigationPage<Route>
             self?.updateColorScheme(active?.chrome)
         }
         coordinator.animate(alongsideTransition: nil) { [weak self, weak navigationController] context in
             guard context.isCancelled, let navigationController else { return }
-            if let host = self?.splitHostController, navigationController.topViewController === host {
-                navigationController.setNavigationBarHidden(true, animated: false)
+            if let host = self?.splitHostController {
+                let hidesBar = navigationController.topViewController === host
+                if navigationController.isNavigationBarHidden != hidesBar {
+                    navigationController.setNavigationBarHidden(hidesBar, animated: false)
+                }
             }
             self?.updateColorScheme((navigationController.topViewController as? FrontAMNavigationPage<Route>)?.chrome)
         }
@@ -260,12 +267,12 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
         // An interrupted zoom can finish its incoming transition while UIKit is starting the pop.
         // Resolve the displayed page after this navigation callback has unwound.
         Task { @MainActor [weak self, weak navigationController, weak viewController] in
-            guard let navigationController, let page = viewController as? FrontAMNavigationPage<Route>,
-                  navigationController.topViewController === page else { return }
+            guard let navigationController, let viewController,
+                  navigationController.topViewController === viewController else { return }
             if let destination = navigationController.transitionCoordinator?.viewController(forKey: .to),
-               destination !== page,
+               destination !== viewController,
                navigationController.viewControllers.contains(where: { $0 === destination }) { return }
-            self?.displayedChrome = page.chrome
+            self?.displayedChrome = (viewController as? FrontAMNavigationPage<Route>)?.chrome
         }
         for case let page as FrontAMNavigationPage<Route> in navigationController.viewControllers {
             page.chrome.isActive = page === viewController
@@ -280,7 +287,7 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
     }
 }
 
-private final class FrontAMSplitHostController: UIViewController {
+final class FrontAMSplitHostController: UIViewController {
     let splitController: UISplitViewController
 
     init(splitViewController: UISplitViewController) {
@@ -299,6 +306,16 @@ private final class FrontAMSplitHostController: UIViewController {
         splitController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(splitController.view)
         splitController.didMove(toParent: self)
+    }
+
+    func visibleColumnNavigationControllers() -> [UINavigationController] {
+        if splitController.isCollapsed {
+            return [splitController.viewController(for: .compact) as? UINavigationController].compactMap { $0 }
+        }
+        return [
+            splitController.viewController(for: .primary) as? UINavigationController,
+            splitController.viewController(for: .secondary) as? UINavigationController
+        ].compactMap { $0 }
     }
 }
 

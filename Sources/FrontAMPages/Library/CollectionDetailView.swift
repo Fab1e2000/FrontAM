@@ -242,6 +242,23 @@ public struct CollectionDetailView: View {
     }
 }
 
+@MainActor
+func initialDetailContainerSize(chrome: FrontAMNavigationChrome?) -> CGSize {
+    if let size = chrome?.controller?.viewIfLoaded?.bounds.size, size.width > 0, size.height > 0 {
+        return size
+    }
+    if let size = chrome?.controller?.navigationController?.viewIfLoaded?.bounds.size, size.width > 0, size.height > 0 {
+        return size
+    }
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    let activeScene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+    if let window = activeScene?.windows.first(where: \.isKeyWindow) ?? activeScene?.windows.first {
+        let size = window.bounds.size
+        if size.width > 0, size.height > 0 { return size }
+    }
+    return .zero
+}
+
 private struct CollectionDetailContent: View {
     @State private var coverSize: CGSize?
     let detail: CollectionDetail
@@ -263,6 +280,7 @@ private struct CollectionDetailContent: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reducesMotion
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
+    @Environment(\.libraryNavigationChrome) private var chrome
     @ScaledMetric(relativeTo: .subheadline) private var albumFooterFontSize: CGFloat = 15
     @State private var query = ""
     @State private var sort = DetailSort.order
@@ -281,17 +299,24 @@ private struct CollectionDetailContent: View {
         usesDefaultFavoritesStyle || detail.route == .playlist("favorites")
     }
 
+    private var effectiveContainerSize: CGSize {
+        if containerSize.width > 0, containerSize.height > 0 { return containerSize }
+        return initialDetailContainerSize(chrome: chrome)
+    }
+
     private var isRegularLandscape: Bool {
         guard sizeClass == .regular else { return false }
-        guard containerSize.width > 0, containerSize.height > 0 else { return true }
-        return containerSize.width > containerSize.height
+        let size = effectiveContainerSize
+        guard size.width > 0, size.height > 0 else { return true }
+        return size.width > size.height
     }
     private var usesSplitHeader: Bool { isRegularLandscape && !textSize.isAccessibilitySize }
     private var usesImmersiveHeader: Bool { immersiveEnabled && !usesDefaultFavoritesStyle && sizeClass != .regular && !usesSplitHeader }
     private var stackedCoverSide: CGFloat {
         if textSize.isAccessibilitySize && !usesDefaultFavoritesStyle { return 180 }
-        guard sizeClass == .regular, containerSize.width > 0 else { return 266 }
-        return min(max(266, (containerSize.width * 0.68).rounded()), 520)
+        let width = effectiveContainerSize.width
+        guard sizeClass == .regular, width > 0 else { return 266 }
+        return min(max(266, (width * 0.68).rounded()), 520)
     }
 
     private var displayedArtwork: Artwork {
@@ -390,7 +415,7 @@ private struct CollectionDetailContent: View {
         .font(.system(size: albumFooterFontSize))
         .foregroundStyle(palette.secondaryColor)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 20)
+        .padding(.horizontal, usesSplitHeader ? 28 : 20)
         .padding(.top, detail.albumReleaseDateText == nil ? 20 : 17)
         .padding(.bottom, sizeClass == .regular ? 96 : 32)
     }
@@ -447,7 +472,7 @@ private struct CollectionDetailContent: View {
                 .font(.subheadline)
                 .foregroundStyle(palette.secondaryColor)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 20)
+                .padding(.horizontal, usesSplitHeader ? 28 : 20)
                 .padding(.top, 20)
                 .padding(.bottom, sizeClass == .regular ? 96 : 32)),
             showsAddMusicRow: false,
@@ -532,19 +557,23 @@ private struct CollectionDetailContent: View {
         return HStack(alignment: .bottom, spacing: 32) {
             Group {
                 if case .favorites = detail.artwork {
-                    RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover)
-                        .fill(Artwork.favoritesBackground)
-                        .overlay {
-                            Image(systemName: "star.fill")
-                                .resizable()
-                                .scaledToFit()
-                                .frame(width: 140)
-                                .foregroundStyle(Artwork.favoritesRed)
-                        }
-                        .frame(width: coverSide, height: coverSide)
-                        .detailCoverShadow(on: pageBackground)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(pageText("喜爱歌曲"))
+                    LibraryArtworkSurface(
+                        content: RoundedRectangle(cornerRadius: DesignTokens.Radius.detailCover)
+                            .fill(Artwork.favoritesBackground)
+                            .overlay {
+                                Image(systemName: "star.fill")
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 140)
+                                    .foregroundStyle(Artwork.favoritesRed)
+                            },
+                        cornerRadius: DesignTokens.Radius.detailCover,
+                        isZoomAlignmentTarget: true
+                    )
+                    .frame(width: coverSide, height: coverSide)
+                    .detailCoverShadow(on: pageBackground)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(pageText("喜爱歌曲"))
                 } else {
                     headerArtwork
                         .frame(width: coverSide, height: coverSide)

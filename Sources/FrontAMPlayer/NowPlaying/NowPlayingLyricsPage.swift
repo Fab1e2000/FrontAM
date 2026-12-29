@@ -30,6 +30,7 @@ struct NowPlayingLyricsPage: View {
     let errorMessage: String?
     let isActive: Bool
     let isPageVisible: Bool
+    let prewarmsLayout: Bool
     let presentation: NowPlayingLyricsPresentation
     let isInterfaceHidden: Bool
     @Environment(PlayerState.self) private var player
@@ -55,6 +56,7 @@ struct NowPlayingLyricsPage: View {
         errorMessage: String?,
         isActive: Bool = true,
         isPageVisible: Bool? = nil,
+        prewarmsLayout: Bool = false,
         presentation: NowPlayingLyricsPresentation = .portrait,
         isInterfaceHidden: Bool = false,
         artworkNamespace: Namespace.ID,
@@ -74,6 +76,7 @@ struct NowPlayingLyricsPage: View {
         self.errorMessage = errorMessage
         self.isActive = isActive
         self.isPageVisible = isPageVisible ?? isActive
+        self.prewarmsLayout = prewarmsLayout
         self.presentation = presentation
         self.isInterfaceHidden = isInterfaceHidden
         self.artworkNamespace = artworkNamespace
@@ -126,8 +129,8 @@ struct NowPlayingLyricsPage: View {
             if let lyrics {
                 if lyrics.isTimed {
                     let _ = lastActiveLineID
-                    let liveAnchor = isActive ? player.presentedProgressTimeline : .zero
-                    let resolvedActiveID = isActive
+                    let liveAnchor = (isActive || prewarmsLayout) ? player.presentedProgressTimeline : .zero
+                    let resolvedActiveID = (isActive || prewarmsLayout)
                         ? LyricLineObserver.resolveLine(
                             lyrics: lyrics,
                             anchor: liveAnchor,
@@ -139,6 +142,7 @@ struct NowPlayingLyricsPage: View {
                         bottomOverlayHeight: appleMusicBottomOverlayHeight,
                         isActive: isActive,
                         isPageVisible: isPageVisible,
+                        prewarmsLayout: prewarmsLayout,
                         isInterfaceHidden: Binding(get: { isInterfaceHidden }, set: { onInterfaceVisibilityChange?(!$0) }),
                         onSeek: { player.seekPresentedProgress(to: $0) },
                         topOverlayHeight: sharedSongHeaderInset - lyricsContentSpacing,

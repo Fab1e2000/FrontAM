@@ -327,11 +327,21 @@ final class PlaylistTrackCell: UICollectionViewListCell {
         }
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let previousMode = activeLayoutMode
+        applyLayoutMode(force: false)
+        if activeLayoutMode != previousMode {
+            super.layoutSubviews()
+        }
+    }
+
     private func applyLayoutMode(force: Bool) {
         let isAccessibility = accessibilityLayoutEnabled || traitCollection.preferredContentSizeCategory.isAccessibilityCategory
+        let hasWideColumnWidth = bounds.width == 0 || bounds.width >= 580
         let mode: LayoutMode
         if traitCollection.horizontalSizeClass == .regular && !isAccessibility {
-            mode = showsWideColumns ? .wideTable : .wideStacked
+            mode = (showsWideColumns && hasWideColumnWidth) ? .wideTable : .wideStacked
         } else {
             mode = .compact
         }
@@ -837,6 +847,9 @@ private final class PlaylistDownloadBadgeView: UIView {
 }
 
 final class PlaylistAddMusicCell: UICollectionViewListCell {
+    private var iconLeadingConstraint: NSLayoutConstraint?
+    private var labelTrailingConstraint: NSLayoutConstraint?
+
     override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .clear
@@ -864,8 +877,14 @@ final class PlaylistAddMusicCell: UICollectionViewListCell {
         label.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(label)
 
+        let horizontalMargin: CGFloat = traitCollection.horizontalSizeClass == .regular ? 28 : 20
+        let iconLeading = iconBox.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: horizontalMargin)
+        let labelTrailing = label.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -horizontalMargin)
+        iconLeadingConstraint = iconLeading
+        labelTrailingConstraint = labelTrailing
+
         NSLayoutConstraint.activate([
-            iconBox.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 20),
+            iconLeading,
             iconBox.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 4),
             iconBox.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -4),
             iconBox.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
@@ -876,11 +895,17 @@ final class PlaylistAddMusicCell: UICollectionViewListCell {
             plusIcon.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
 
             label.leadingAnchor.constraint(equalTo: iconBox.trailingAnchor, constant: 12),
-            label.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor, constant: -20),
+            labelTrailing,
             label.centerYAnchor.constraint(equalTo: iconBox.centerYAnchor),
             label.topAnchor.constraint(greaterThanOrEqualTo: contentView.topAnchor, constant: 4),
             label.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -4),
         ])
+
+        registerForTraitChanges([UITraitHorizontalSizeClass.self]) { [weak self] (_: PlaylistAddMusicCell, traits: UITraitCollection) in
+            let margin: CGFloat = traits.horizontalSizeClass == .regular ? 28 : 20
+            self?.iconLeadingConstraint?.constant = margin
+            self?.labelTrailingConstraint?.constant = -margin
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }

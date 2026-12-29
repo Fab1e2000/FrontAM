@@ -7,6 +7,7 @@ struct NowPlayingArtworkBackdrop: View {
     var trackID: String? = nil
     let nextArtworkURL: URL?
     var showsLyrics: Bool = false
+    var pausesAmbientMotion: Bool = false
     var ignoresSafeArea = true
     var onFrameChange: ((CGRect) -> Void)? = nil
     var onPaletteChange: ((NowPlayingBackdropPalette?) -> Void)? = nil
@@ -25,6 +26,7 @@ struct NowPlayingArtworkBackdrop: View {
         trackID: String? = nil,
         nextArtworkURL: URL? = nil,
         showsLyrics: Bool = false,
+        pausesAmbientMotion: Bool = false,
         ignoresSafeArea: Bool = true,
         onFrameChange: ((CGRect) -> Void)? = nil,
         onPaletteChange: ((NowPlayingBackdropPalette?) -> Void)? = nil
@@ -33,6 +35,7 @@ struct NowPlayingArtworkBackdrop: View {
         self.trackID = trackID
         self.nextArtworkURL = nextArtworkURL
         self.showsLyrics = showsLyrics
+        self.pausesAmbientMotion = pausesAmbientMotion
         _renderedTrackID = State(initialValue: trackID)
         self.ignoresSafeArea = ignoresSafeArea
         self.onFrameChange = onFrameChange
@@ -126,6 +129,7 @@ struct NowPlayingArtworkBackdrop: View {
 
     private func mesh(for palette: NowPlayingBackdropPalette) -> some View {
         NowPlayingMeshBackdrop(palette: palette, animates: animatesGradient,
+                               pausesMotion: pausesAmbientMotion,
                                showsLyrics: showsLyrics)
     }
 
@@ -142,6 +146,7 @@ struct NowPlayingArtworkBackdrop: View {
 private struct NowPlayingMeshBackdrop: View {
     let palette: NowPlayingBackdropPalette
     let animates: Bool
+    var pausesMotion: Bool = false
     let showsLyrics: Bool
 
     private static let modeTransitionDuration: TimeInterval = 0.55
@@ -151,14 +156,19 @@ private struct NowPlayingMeshBackdrop: View {
     @State private var transitionTargetMix: Float
     @State private var transitionStartElapsed: TimeInterval?
 
-    init(palette: NowPlayingBackdropPalette, animates: Bool, showsLyrics: Bool) {
+    init(palette: NowPlayingBackdropPalette, animates: Bool, pausesMotion: Bool = false, showsLyrics: Bool) {
         self.palette = palette
         self.animates = animates
+        self.pausesMotion = pausesMotion
         self.showsLyrics = showsLyrics
         let initial: Float = showsLyrics ? 1 : 0
         _transitionFromMix = State(initialValue: initial)
         _transitionTargetMix = State(initialValue: initial)
         _transitionStartElapsed = State(initialValue: nil)
+    }
+
+    private var runsTimeline: Bool {
+        animates && !pausesMotion
     }
 
     private func currentLyricsMix(at elapsed: TimeInterval) -> Float {
@@ -171,7 +181,7 @@ private struct NowPlayingMeshBackdrop: View {
     }
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !animates)) { tick in
+        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !runsTimeline)) { tick in
             let elapsed = clock.elapsed(at: tick.date)
             let lyricsMix = currentLyricsMix(at: elapsed)
             MeshGradient(
@@ -181,9 +191,11 @@ private struct NowPlayingMeshBackdrop: View {
                 colors: palette.frame(at: elapsed, lyricsMix: lyricsMix).map(\.color)
             )
         }
-        .onAppear { clock.setActive(animates) }
+        .onAppear { clock.setActive(runsTimeline) }
+        .onChange(of: runsTimeline) { _, running in
+            clock.setActive(running)
+        }
         .onChange(of: animates) { _, active in
-            clock.setActive(active)
             if !active {
                 let snapped: Float = showsLyrics ? 1 : 0
                 transitionFromMix = snapped

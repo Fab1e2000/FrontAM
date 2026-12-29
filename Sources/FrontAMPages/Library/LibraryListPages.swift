@@ -731,12 +731,21 @@ public struct ArtistsPrimaryListView: View {
         .contentMargins(.bottom, 96, for: .scrollContent)
         .overlay {
             if results.isEmpty {
-                artistsEmptyStateView(query: state.query, filter: state.filter, downloadedOnly: downloadedOnly)
+                artistsEmptyStateView(
+                    query: state.query,
+                    filter: state.filter,
+                    downloadedOnly: downloadedOnly,
+                    clearSearch: { state.query = "" },
+                    showAll: {
+                        state.query = ""
+                        state.filter = .all
+                    }
+                )
             }
         }
         .libraryNavigationTitle(pageText("艺人"))
         .libraryTitleDisplayMode(.large)
-        .librarySearchable(text: $state.query, prompt: pageText("搜索艺人"), usesStackedPlacement: true, alwaysVisible: true)
+        .librarySearchable(text: $state.query, prompt: pageText("搜索艺人"), enabled: !artists.isEmpty || !state.query.isEmpty, usesStackedPlacement: true, alwaysVisible: true)
         .toolbar {
             if !downloadedOnly {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -800,10 +809,29 @@ public struct ArtistsSecondaryDetailView: View {
 }
 
 @ViewBuilder
-private func artistsEmptyStateView(query: String, filter: LibraryFilter, downloadedOnly: Bool = false) -> some View {
+private func artistsEmptyStateView(
+    query: String,
+    filter: LibraryFilter,
+    downloadedOnly: Bool = false,
+    clearSearch: (() -> Void)? = nil,
+    showAll: (() -> Void)? = nil
+) -> some View {
     let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
     if !term.isEmpty {
-        ContentUnavailableView.search(text: term)
+        ContentUnavailableView {
+            Label(pageText("没有找到结果"), systemImage: "magnifyingglass")
+        } description: {
+            Text(pageText("没有符合“\(term)”的艺人。"))
+        } actions: {
+            if let clearSearch {
+                Button(pageText("清除搜索"), action: clearSearch)
+                    .accessibilityIdentifier("library.empty.clear-search")
+            }
+            if filter != .all, !downloadedOnly, let showAll {
+                Button(pageText("显示全部"), action: showAll)
+                    .accessibilityIdentifier("library.empty.show-all")
+            }
+        }
     } else if downloadedOnly {
         ContentUnavailableView {
             Label(pageText("下载音乐以供离线收听"), systemImage: "icloud.and.arrow.down")
@@ -813,8 +841,26 @@ private func artistsEmptyStateView(query: String, filter: LibraryFilter, downloa
     } else {
         switch filter {
         case .all: ContentUnavailableView(pageText("暂无艺人"), systemImage: "music.microphone")
-        case .favorites: ContentUnavailableView(pageText("暂无喜爱的艺人"), systemImage: "star")
-        case .downloaded: ContentUnavailableView(pageText("暂无已下载的艺人"), systemImage: "arrow.down.circle")
+        case .favorites:
+            ContentUnavailableView {
+                Label(pageText("暂无喜爱的艺人"), systemImage: "star")
+            } description: {
+                Text(pageText("将艺人加入喜爱后，会显示在这里。"))
+            } actions: {
+                if let showAll {
+                    Button(pageText("显示全部"), action: showAll)
+                        .accessibilityIdentifier("library.empty.show-all")
+                }
+            }
+        case .downloaded:
+            ContentUnavailableView {
+                Label(pageText("暂无已下载的艺人"), systemImage: "arrow.down.circle")
+            } actions: {
+                if let showAll {
+                    Button(pageText("显示全部"), action: showAll)
+                        .accessibilityIdentifier("library.empty.show-all")
+                }
+            }
         }
     }
 }
@@ -848,7 +894,16 @@ public struct ArtistsListView: View {
         .contentMargins(.bottom, sizeClass == .regular ? 96 : 0, for: .scrollContent)
         .overlay {
             if results.isEmpty {
-                artistsEmptyStateView(query: query, filter: filter, downloadedOnly: downloadedOnly)
+                artistsEmptyStateView(
+                    query: query,
+                    filter: filter,
+                    downloadedOnly: downloadedOnly,
+                    clearSearch: { query = "" },
+                    showAll: {
+                        query = ""
+                        filter = .all
+                    }
+                )
             }
         }
         .libraryNavigationTitle(pageText("艺人"))

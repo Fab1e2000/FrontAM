@@ -329,8 +329,10 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
         Self.applySelectedItemAppearance(style, to: controller.tabBar)
         if let colorScheme {
             controller.view.traitOverrides.userInterfaceStyle = UIUserInterfaceStyle(colorScheme)
+            coordinator.sidebarBottomHostingController?.overrideUserInterfaceStyle = UIUserInterfaceStyle(colorScheme)
         } else {
             controller.view.traitOverrides.remove(UITraitUserInterfaceStyle.self)
+            coordinator.sidebarBottomHostingController?.overrideUserInterfaceStyle = .unspecified
         }
     }
 
@@ -353,29 +355,29 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
         }
     }
 
+    private static func applyInterfaceStyle(_ style: UIUserInterfaceStyle, to child: UIViewController) {
+        if let nav = child as? UINavigationController {
+            nav.traitOverrides.userInterfaceStyle = style
+            if let host = nav.viewControllers.first as? FrontAMSplitHostController {
+                applyInterfaceStyle(style, to: host.splitController)
+            }
+        } else if let split = child as? UISplitViewController {
+            split.traitOverrides.userInterfaceStyle = style
+            for case let nav as UINavigationController in split.viewControllers {
+                nav.traitOverrides.userInterfaceStyle = style
+            }
+        } else if let container = child as? FrontAMTabGroupContainerController {
+            for containerChild in container.children {
+                applyInterfaceStyle(style, to: containerChild)
+            }
+        }
+    }
+
     private static func updatePageInheritance(in controller: UITabBarController) {
         // Each navigation stack retains page appearance when UIKit animates the chrome.
         let style = controller.traitCollection.userInterfaceStyle
         for child in controller.children {
-            if let nav = child as? UINavigationController {
-                nav.traitOverrides.userInterfaceStyle = style
-            } else if let split = child as? UISplitViewController {
-                split.traitOverrides.userInterfaceStyle = style
-                for case let nav as UINavigationController in split.viewControllers {
-                    nav.traitOverrides.userInterfaceStyle = style
-                }
-            } else if let container = child as? FrontAMTabGroupContainerController {
-                for containerChild in container.children {
-                    if let nav = containerChild as? UINavigationController {
-                        nav.traitOverrides.userInterfaceStyle = style
-                    } else if let split = containerChild as? UISplitViewController {
-                        split.traitOverrides.userInterfaceStyle = style
-                        for case let nav as UINavigationController in split.viewControllers {
-                            nav.traitOverrides.userInterfaceStyle = style
-                        }
-                    }
-                }
-            }
+            applyInterfaceStyle(style, to: child)
         }
     }
 }
@@ -420,7 +422,7 @@ extension FrontAMTabs {
         private var groupContainers: [String: FrontAMTabGroupContainerController] = [:]
         private var tabToGroupID: [Tab: String] = [:]
         private var cachedGroupChildControllers: [Tab: UIViewController] = [:]
-        private var sidebarBottomHostingController: UIHostingController<AnyView>?
+        fileprivate var sidebarBottomHostingController: UIHostingController<AnyView>?
         private var lastReportedSidebarVisible: Bool?
         fileprivate var appliedOrder: [Tab] = []
         fileprivate var appliedGroups: [GroupSignature] = []
@@ -610,6 +612,19 @@ extension FrontAMTabs {
             return nil
         }
 
+        private func scrollRootControllerToTop(_ vc: UIViewController?) -> Bool {
+            guard let scroll = vc?.contentScrollView(for: .top),
+                  scroll.isScrollEnabled else { return false }
+            if scroll.isDragging || scroll.isDecelerating || scroll.isScrollAnimating {
+                scroll.stopScrollingAndZooming()
+            }
+            let top = -scroll.adjustedContentInset.top
+            guard scroll.contentOffset.y > top else { return false }
+            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top),
+                                    animated: scroll.window != nil && !UIAccessibility.isReduceMotionEnabled)
+            return true
+        }
+
         private func scrollReselectedRootToTop(_ tab: UITab, id: Tab) -> Bool {
             guard let nav = navigationController(for: id, tab: tab),
                   nav.transitionCoordinator == nil else { return false }
@@ -620,16 +635,18 @@ extension FrontAMTabs {
                 }
                 return false
             }
-            guard let scroll = nav.topViewController?.contentScrollView(for: .top),
-                  scroll.isScrollEnabled else { return false }
-            if scroll.isDragging || scroll.isDecelerating || scroll.isScrollAnimating {
-                scroll.stopScrollingAndZooming()
+            if let host = nav.topViewController as? FrontAMSplitHostController {
+                var didScroll = false
+                for columnNav in host.visibleColumnNavigationControllers() {
+                    if columnNav.viewControllers.count > 1 {
+                        columnNav.popToRootViewController(animated: true)
+                    } else if scrollRootControllerToTop(columnNav.topViewController) {
+                        didScroll = true
+                    }
+                }
+                return didScroll
             }
-            let top = -scroll.adjustedContentInset.top
-            guard scroll.contentOffset.y > top else { return false }
-            scroll.setContentOffset(CGPoint(x: scroll.contentOffset.x, y: top),
-                                    animated: scroll.window != nil && !UIAccessibility.isReduceMotionEnabled)
-            return true
+            return scrollRootControllerToTop(nav.topViewController)
         }
 
         fileprivate func handleCompactFallbackIfNeeded(in controller: UITabBarController, asyncSelectionUpdate: Bool = false) {

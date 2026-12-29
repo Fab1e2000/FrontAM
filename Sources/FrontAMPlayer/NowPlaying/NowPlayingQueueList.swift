@@ -112,9 +112,10 @@ struct NowPlayingQueueList: UIViewRepresentable {
                 layoutEnvironment: environment
             )
             if identifier == .queue {
+                let estimatedHeight: CGFloat = coordinator?.latest?.usesCompactPadHeader == true ? 56 : 102
                 let queueHeader = NSCollectionLayoutBoundarySupplementaryItem(
                     layoutSize: .init(widthDimension: .fractionalWidth(1),
-                                      heightDimension: .estimated(100)),
+                                      heightDimension: .estimated(estimatedHeight)),
                     elementKind: UICollectionView.elementKindSectionHeader,
                     alignment: .top
                 )
@@ -133,6 +134,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
         collectionView.contentInset.top = NowPlayingSongHeader.lift
         collectionView.contentInset.bottom = extraBottomInset + Self.bottomFadeHeight
         collectionView.extraBottomInset = extraBottomInset
+        collectionView.stableQueueHeaderHeight = usesCompactPadHeader ? 56 : 102
         collectionView.contentOffset.y = -collectionView.contentInset.top
         collectionView.topEdgeEffect.isHidden = true
         collectionView.bottomEdgeEffect.isHidden = true
@@ -431,6 +433,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
 
         private let maskedCells = NSHashTable<UICollectionViewCell>.weakObjects()
         private var isUpdatingEdgeMasks = false
+        var stableQueueHeaderHeight: CGFloat = 0
 
         override func layoutSubviews() {
             super.layoutSubviews()
@@ -438,12 +441,16 @@ struct NowPlayingQueueList: UIViewRepresentable {
             let spaceToPinQueueHeader = bounds.height + queueRestOffset + songHeaderHeight - contentSize.height
             let bottom = max(extraBottomInset + NowPlayingQueueList.bottomFadeHeight, spaceToPinQueueHeader)
             if contentInset.bottom != bottom { contentInset.bottom = bottom }
+            if let header = queueHeader, header.bounds.height > 0,
+               abs(header.bounds.height - stableQueueHeaderHeight) > 0.5 {
+                stableQueueHeaderHeight = header.bounds.height
+            }
+            let indicatorTop = adjustedContentInset.top + stableQueueHeaderHeight + NowPlayingQueueList.topFadeHeight
             let indicatorBottom = extraBottomInset > 0
                 ? extraBottomInset + 12
                 : NowPlayingQueueList.bottomFadeHeight
             let insets = UIEdgeInsets(
-                top: max(0, topFadeStart(inHistory: bounds.minY < queueRestOffset) - bounds.minY)
-                    + NowPlayingQueueList.topFadeHeight,
+                top: indicatorTop,
                 left: 0, bottom: indicatorBottom, right: 0
             )
             if verticalScrollIndicatorInsets != insets { verticalScrollIndicatorInsets = insets }
@@ -1833,7 +1840,7 @@ struct NowPlayingQueueList: UIViewRepresentable {
         private static let collapseFeedbackDeadzone: CGFloat = 6
 
         // Positions are relative to Continue Playing.
-        private struct HistoryStops {
+        struct HistoryStops {
             static let triggerDistance: CGFloat = 96
             static let minFlickDisplacement: CGFloat = 24
             static let flickVelocity: CGFloat = 0.35
@@ -1858,10 +1865,14 @@ struct NowPlayingQueueList: UIViewRepresentable {
                                velocity: CGFloat) -> CGFloat? {
                 let movingDeeper = velocity < 0 && projected < offset
                 if start >= -Self.restTolerance {
+                    if velocity > 0 && projected >= 0 { return nil }
                     guard min(offset, projected) < 0 else { return nil }
                     // Returning from within the queue lands here. A new drag from rest can reveal History.
                     if start > Self.restTolerance { return 0 }
-                    if projected < rest, movingDeeper || offset <= rest { return nil }
+                    // Already at or past History's top edge (e.g. 1-item history rubber-banding)
+                    // or flicking hard into/past it: let UIKit's native bounce/deceleration settle cleanly.
+                    if offset <= rest { return nil }
+                    if projected <= rest, movingDeeper { return nil }
                     let flickReveal = movingDeeper && velocity <= -Self.flickVelocity
                         && offset <= -Self.minFlickDisplacement && projected <= revealThreshold
                     let reveal = offset <= revealThreshold
@@ -1870,7 +1881,10 @@ struct NowPlayingQueueList: UIViewRepresentable {
                     return reveal ? rest : 0
                 }
 
-                // The gesture that exits History ends at Continue Playing, even if the finger passed it.
+                // If the user already dragged past Continue Playing with upward momentum
+                // (common with a 1-item history), let the scroll continue smoothly instead of yanking back.
+                if offset > Self.restTolerance && velocity > 0 { return nil }
+                // The gesture that exits History ends at Continue Playing when released inside History.
                 if offset >= 0 || projected >= 0 { return 0 }
                 let returning = velocity > 0 && projected > offset
                 // Below the boundary magnet zone, allow free scrolling and stopping anywhere in History.

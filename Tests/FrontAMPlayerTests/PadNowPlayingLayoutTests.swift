@@ -140,4 +140,23 @@ struct PadNowPlayingLayoutTests {
             #expect(sideMinX + sideWidth <= size.width - stage.horizontalMargin + 0.001)
         }
     }
+
+    @Test("One-item history flicks do not fight rubber-band bounce or yank backward past Continue Playing")
+    @MainActor
+    func oneItemHistoryStopsAvoidJumpOnStrongFlicks() {
+        let stops = NowPlayingQueueList.Coordinator.HistoryStops(height: 112, readableHeight: 600)
+        #expect(stops.rest == -112)
+        #expect(stops.revealThreshold == -96)
+
+        // Flicking hard down into 1-item history lets UIKit decelerate/bounce smoothly to rest.
+        #expect(stops.releaseTarget(from: 0, at: -30, projected: -112, velocity: -2.5) == nil)
+        // Rubber-banding past the top of 1-item history does not fight UIKit's native spring.
+        #expect(stops.releaseTarget(from: 0, at: -125, projected: -112, velocity: -1.0) == nil)
+        // Upward flick from Continue Playing with tiny negative touch jitter continues into queue.
+        #expect(stops.releaseTarget(from: 0, at: -2, projected: 80, velocity: 1.4) == nil)
+        // Exiting 1-item history after finger already crossed past Continue Playing does not yank back to 0.
+        #expect(stops.releaseTarget(from: -112, at: 24, projected: 420, velocity: 2.5) == nil)
+        // Exiting 1-item history while still inside history stops cleanly at Continue Playing.
+        #expect(stops.releaseTarget(from: -112, at: -20, projected: 80, velocity: 1.5) == 0)
+    }
 }
