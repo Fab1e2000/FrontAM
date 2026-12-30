@@ -676,4 +676,35 @@ final class TabOrderTests: XCTestCase {
         XCTAssertNil(homeConfig)
         XCTAssertEqual(contextMenuRequests, ["pl1", "home"])
     }
+
+    @MainActor func testSidebarBottomViewIgnoresSafeAreaRegionsAndKeepsStableHeight() throws {
+        let home = FrontAMTabItem(id: "home", identifier: "home", title: "主页",
+                                  makeController: { UIViewController() })
+        let tabs = FrontAMTabs(selection: .constant("home"), order: { ["home"] }) { _ in [home] }
+        let coordinator = tabs.makeCoordinator()
+        let controller = UITabBarController()
+        controller.mode = .tabSidebar
+
+        let footer = AnyView(
+            Color.clear
+                .frame(maxWidth: .infinity, minHeight: 56, maxHeight: 56)
+        )
+        coordinator.installSidebarBottomView(footer, in: controller)
+
+        let host = try XCTUnwrap(coordinator.sidebarBottomHostingController)
+        XCTAssertTrue(controller.sidebar.bottomBarView === host.view)
+        XCTAssertEqual(host.safeAreaRegions, [])
+
+        host.view.frame = CGRect(x: 0, y: 0, width: 280, height: 56)
+        host.view.layoutIfNeeded()
+        let baselineHeight = host.view.intrinsicContentSize.height
+
+        host.additionalSafeAreaInsets = UIEdgeInsets(top: 0, left: 0, bottom: 320, right: 0)
+        host.view.setNeedsLayout()
+        host.view.layoutIfNeeded()
+        let heightWithKeyboardSafeArea = host.view.intrinsicContentSize.height
+
+        XCTAssertEqual(baselineHeight, 56, accuracy: 1)
+        XCTAssertEqual(heightWithKeyboardSafeArea, baselineHeight, accuracy: 1)
+    }
 }

@@ -448,7 +448,7 @@ extension FrontAMTabs {
         private var groupContainers: [String: FrontAMTabGroupContainerController] = [:]
         private var tabToGroupID: [Tab: String] = [:]
         private var cachedGroupChildControllers: [Tab: UIViewController] = [:]
-        fileprivate var sidebarBottomHostingController: UIHostingController<AnyView>?
+        var sidebarBottomHostingController: UIHostingController<AnyView>?
         private var lastReportedSidebarVisible: Bool?
         fileprivate var appliedOrder: [Tab] = []
         fileprivate var appliedGroups: [GroupSignature] = []
@@ -472,7 +472,7 @@ extension FrontAMTabs {
             self.onSidebarVisibilityChange = onSidebarVisibilityChange
         }
 
-        fileprivate func installSidebarBottomView(_ view: AnyView, in controller: UITabBarController) {
+        func installSidebarBottomView(_ view: AnyView, in controller: UITabBarController) {
             if let existing = sidebarBottomHostingController {
                 existing.rootView = view
                 if controller.sidebar.bottomBarView !== existing.view {
@@ -482,6 +482,7 @@ extension FrontAMTabs {
             }
             let host = UIHostingController(rootView: view)
             host.view.backgroundColor = .clear
+            host.safeAreaRegions = []
             host.sizingOptions = [.intrinsicContentSize]
             sidebarBottomHostingController = host
             controller.sidebar.bottomBarView = host.view
