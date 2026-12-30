@@ -216,4 +216,76 @@ struct MiniPlayerLayoutTests {
 
         host.dismissPopupBar(animated: false)
     }
+
+    @Test("iPad regular window ignores stale inline flag from prior compact minimization")
+    func iPadRegularIgnoresStaleInlineFlag() {
+        #expect(MiniPlayerLayoutMode.resolve(
+            horizontalSizeClass: .regular,
+            idiom: .pad,
+            isInline: true,
+            effectiveContentWidth: 700,
+            fallbackBarWidth: 1024
+        ) == .padWide)
+        #expect(MiniPlayerLayoutMode.resolve(
+            horizontalSizeClass: .regular,
+            idiom: .pad,
+            isInline: true,
+            effectiveContentWidth: 500,
+            fallbackBarWidth: 680
+        ) == .padNarrow)
+    }
+
+    @Test("PopupBarLayoutMetrics ignores effectiveContentWidth measured under a different horizontalSizeClass")
+    func layoutMetricsIgnoresStaleSizeClassWidth() {
+        let metrics = PopupBarLayoutMetrics()
+        metrics.effectiveContentWidth = 340
+        metrics.effectiveContentWidthSizeClass = .compact
+
+        #expect(metrics.effectiveContentWidth(for: .compact) == 340)
+        #expect(metrics.effectiveContentWidth(for: .regular) == 0)
+
+        metrics.effectiveContentWidth = 700
+        metrics.effectiveContentWidthSizeClass = .regular
+        #expect(metrics.effectiveContentWidth(for: .regular) == 700)
+        #expect(metrics.effectiveContentWidth(for: .compact) == 0)
+    }
+
+    @Test("LNPopupBar resets inline environment trait when iPad tab bar widens from compact to regular")
+    func popupBarResetsInlineEnvironmentOnPadWidening() {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+        let tabs = UITabBarController()
+        tabs.mode = .tabSidebar
+        tabs.setTabs([
+            UITab(title: "Home", image: UIImage(systemName: "house"), identifier: "home") { _ in UIViewController() },
+        ], animated: false)
+        tabs.traitOverrides.horizontalSizeClass = .compact
+
+        let content = UIViewController()
+        content.popupItem.title = "Song"
+
+        let window = UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 844)
+        window.rootViewController = tabs
+        window.makeKeyAndVisible()
+        tabs.view.layoutIfNeeded()
+
+        tabs.presentPopupBar(with: content, animated: false)
+        tabs.view.layoutIfNeeded()
+        tabs.popupBar.traitOverrides[LNPopupBar.EnvironmentTrait.self] = .inline
+        content.traitOverrides[LNPopupBar.EnvironmentTrait.self] = .inline
+        tabs.popupBar.layoutIfNeeded()
+        #expect(tabs.popupBar.traitCollection.popupBarEnvironment == .inline)
+
+        window.frame = CGRect(x: 0, y: 0, width: 1024, height: 768)
+        tabs.traitOverrides.horizontalSizeClass = .regular
+        tabs.view.frame = window.bounds
+        tabs.view.setNeedsLayout()
+        tabs.view.layoutIfNeeded()
+        tabs.popupBar.setNeedsLayout()
+        tabs.popupBar.layoutIfNeeded()
+
+        #expect(tabs.popupBar.traitCollection.popupBarEnvironment == .regular)
+
+        tabs.dismissPopupBar(animated: false)
+    }
 }

@@ -259,6 +259,7 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
                 controller.setTabs(resolved, animated: false)
                 coordinator.appliedOrder = order
                 coordinator.appliedGroups = FrontAMTabs<Tab>.Coordinator.groupSignature(groups)
+                coordinator.lastAppliedHorizontalSizeClass = controller.traitCollection.horizontalSizeClass
                 let allTabs = FrontAMTabs<Tab>.Coordinator.flattenSelectableTabs(controller.tabs)
                 if let target = coordinator.builtTabs[selection],
                    allTabs.contains(where: { $0 === target && !$0.isHidden }) {
@@ -284,8 +285,11 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
         }
         controller.registerForTraitChanges([UITraitHorizontalSizeClass.self]) { [weak coordinator] (controller: UITabBarController, _) in
             coordinator?.updateTabBarMinimizeBehavior(for: controller)
-            coordinator?.reportSidebarVisibility(of: controller)
-            coordinator?.handleCompactFallbackIfNeeded(in: controller)
+            DispatchQueue.main.async { [weak coordinator, weak controller] in
+                guard let coordinator, let controller else { return }
+                coordinator.reportSidebarVisibility(of: controller)
+                coordinator.handleCompactFallbackIfNeeded(in: controller)
+            }
         }
         updateAppearance(of: controller, coordinator: coordinator)
         DispatchQueue.main.async { [weak coordinator, weak controller] in
@@ -315,11 +319,15 @@ private struct FrontAMTabsRepresentable<Tab: Hashable>: UIViewControllerRepresen
         coordinator.observeOrder(in: orderStore?.defaults)
         let desired = order()
         let desiredGroups = sidebarGroups()
-        coordinator.apply(desired, groups: desiredGroups, to: controller, animated: !coordinator.appliedOrder.isEmpty)
+        let currentSizeClass = controller.traitCollection.horizontalSizeClass
+        let sizeClassChanged = coordinator.lastAppliedHorizontalSizeClass != .unspecified
+            && coordinator.lastAppliedHorizontalSizeClass != currentSizeClass
+        coordinator.apply(desired, groups: desiredGroups, to: controller, animated: !coordinator.appliedOrder.isEmpty && !sizeClassChanged)
+        coordinator.lastAppliedHorizontalSizeClass = currentSizeClass
         coordinator.syncSelection(selection, desired: desired, in: controller)
         coordinator.handleCompactFallbackIfNeeded(in: controller, asyncSelectionUpdate: true)
         updateAppearance(of: controller, coordinator: coordinator)
-        coordinator.reportSidebarVisibility(of: controller)
+        coordinator.reportSidebarVisibility(of: controller, asyncUpdate: true)
     }
 
     private func updateAppearance(of controller: UITabBarController, coordinator: FrontAMTabs<Tab>.Coordinator) {
@@ -426,6 +434,7 @@ extension FrontAMTabs {
         private var lastReportedSidebarVisible: Bool?
         fileprivate var appliedOrder: [Tab] = []
         fileprivate var appliedGroups: [GroupSignature] = []
+        fileprivate var lastAppliedHorizontalSizeClass: UIUserInterfaceSizeClass = .unspecified
         fileprivate weak var controller: UITabBarController?
         fileprivate var lastSyncedSelection: Tab?
         fileprivate var pendingNativeSelection: Tab?
@@ -470,7 +479,7 @@ extension FrontAMTabs {
             }
         }
 
-        fileprivate func reportSidebarVisibility(of controller: UITabBarController) {
+        fileprivate func reportSidebarVisibility(of controller: UITabBarController, asyncUpdate: Bool = false) {
             let sidebarAvailable: Bool
             if #available(iOS 27.0, *) {
                 sidebarAvailable = controller.sidebar.isAvailable
@@ -482,7 +491,14 @@ extension FrontAMTabs {
                 && !controller.sidebar.isHidden
             guard lastReportedSidebarVisible != visible else { return }
             lastReportedSidebarVisible = visible
-            onSidebarVisibilityChange?(visible)
+            if asyncUpdate {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.lastReportedSidebarVisible == visible else { return }
+                    self.onSidebarVisibilityChange?(visible)
+                }
+            } else {
+                onSidebarVisibilityChange?(visible)
+            }
         }
 
         fileprivate static func groupSignature(_ groups: [FrontAMTabGroup<Tab>]) -> [GroupSignature] {
@@ -1028,24 +1044,31 @@ extension FrontAMTabs {
             let selectedID = Self.resolvedSelectedTab(controller.selectedTab)?.identifier
             let next = buildControllerTabs(order: order, groups: groups)
             guard order.compactMap({ builtTabs[$0] }).count == order.count else { return }
-            performControllerUpdate {
-                controller.setTabs(next, animated: animated)
-                appliedOrder = order
-                appliedGroups = nextGroups
-                let allTabs = Self.flattenSelectableTabs(next)
-                if let selectedID, let kept = allTabs.first(where: { $0.identifier == selectedID && !$0.isHidden }) {
-                    if controller.selectedTab !== kept { controller.selectedTab = kept }
-                    if let key = builtTabs.first(where: { $0.value === kept })?.key {
-                        activateGroupContainerIfNeeded(for: key)
+            let applyTabs = {
+                self.performControllerUpdate {
+                    controller.setTabs(next, animated: animated)
+                    self.appliedOrder = order
+                    self.appliedGroups = nextGroups
+                    let allTabs = Self.flattenSelectableTabs(next)
+                    if let selectedID, let kept = allTabs.first(where: { $0.identifier == selectedID && !$0.isHidden }) {
+                        if controller.selectedTab !== kept { controller.selectedTab = kept }
+                        if let key = self.builtTabs.first(where: { $0.value === kept })?.key {
+                            self.activateGroupContainerIfNeeded(for: key)
+                        }
+                    } else if let fallback = self.fallback(in: order) {
+                        controller.selectedTab = self.builtTabs[fallback]
+                        self.activateGroupContainerIfNeeded(for: fallback)
+                        self.pendingNativeSelection = nil
+                        self.staleSelectionsBeforePending.removeAll()
+                        self.lastSyncedSelection = fallback
+                        if self.selection.wrappedValue != fallback { self.selection.wrappedValue = fallback }
                     }
-                } else if let fallback = fallback(in: order) {
-                    controller.selectedTab = builtTabs[fallback]
-                    activateGroupContainerIfNeeded(for: fallback)
-                    pendingNativeSelection = nil
-                    staleSelectionsBeforePending.removeAll()
-                    lastSyncedSelection = fallback
-                    if selection.wrappedValue != fallback { selection.wrappedValue = fallback }
                 }
+            }
+            if animated {
+                applyTabs()
+            } else {
+                UIView.performWithoutAnimation(applyTabs)
             }
         }
 

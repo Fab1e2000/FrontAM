@@ -2525,8 +2525,29 @@ id __LNPopupEmptyBlurFilter(void)
 	_popupContentView.popupInteractionGestureRecognizer.enabled = oldVal;
 }
 
+- (void)_syncPopupBarEnvironmentWithBottomBar
+{
+	if(@available(iOS 26.0, *))
+	{
+		if([_containerController isKindOfClass:UITabBarController.class] && _containerController.bottomDockingViewForPopupBar == nil)
+		{
+			UITabBarController* tvc = (UITabBarController*)_containerController;
+			BOOL wantsInline = self.popupBar.inheritsBottomBarMetrics && tvc._ln_isFloatingTabBar == NO && tvc.tabBar._ln_wantsMinimizedPopupBar;
+			NSInteger expected = wantsInline ? LNPopupBarEnvironmentInline : LNPopupBarEnvironmentRegular;
+			if(self.popupBar.traitCollection.popupBarEnvironment != expected)
+			{
+				[_containerController.popupContentViewController.traitOverrides setNSIntegerValue:expected forTrait:LNPopupBarEnvironmentTrait.class];
+				[self.popupBar.traitOverrides setNSIntegerValue:expected forTrait:LNPopupBarEnvironmentTrait.class];
+				self.popupBar._hackyMarginsInSuperviewSemanticContext = [self.containerController _ln_popupBarMarginsForPopupBar:self.popupBar];
+				[self.popupBar setNeedsLayout];
+			}
+		}
+	}
+}
+
 - (void)_traitCollectionForPopupBarDidChange:(LNPopupBar*)bar
 {
+	[self _syncPopupBarEnvironmentWithBottomBar];
 	[self _configurePopupBarFromBottomBar];
 }
 
@@ -2696,7 +2717,8 @@ id __LNPopupEmptyBlurFilter(void)
 	[_containerController _ln_setIgnoringLayoutDuringTransition:YES];
 	
 	dispatch_async(dispatch_get_main_queue(), ^{
-		NSInteger newValue = self.popupBar.inheritsBottomBarMetrics && wasMinimized ? LNPopupBarEnvironmentInline : LNPopupBarEnvironmentRegular;
+		BOOL isFloatingTabBar = [_containerController isKindOfClass:UITabBarController.class] && [(UITabBarController*)_containerController _ln_isFloatingTabBar];
+		NSInteger newValue = self.popupBar.inheritsBottomBarMetrics && !isFloatingTabBar && wasMinimized ? LNPopupBarEnvironmentInline : LNPopupBarEnvironmentRegular;
 		
 		void (^updateMargins)(void) = ^{
 			[_containerController _ln_setIgnoringLayoutDuringTransition:NO];

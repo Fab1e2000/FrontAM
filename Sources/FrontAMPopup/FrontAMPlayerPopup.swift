@@ -66,7 +66,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
             horizontalSizeClass: horizontalSizeClass,
             idiom: UIDevice.current.userInterfaceIdiom,
             isInline: barMetrics.isInline,
-            effectiveContentWidth: barMetrics.effectiveContentWidth,
+            effectiveContentWidth: barMetrics.effectiveContentWidth(for: horizontalSizeClass),
             fallbackBarWidth: barMetrics.barWidth
         )
     }
@@ -247,7 +247,8 @@ enum MiniPlayerLayoutMode: Equatable {
         effectiveContentWidth: CGFloat,
         fallbackBarWidth: CGFloat
     ) -> Self {
-        guard horizontalSizeClass == .regular, !isInline else {
+        let effectiveInline = isInline && idiom != .pad
+        guard horizontalSizeClass == .regular, !effectiveInline else {
             return .phoneCompact
         }
         if effectiveContentWidth > 0 {
@@ -266,20 +267,33 @@ enum MiniPlayerLayoutMode: Equatable {
     }
 }
 
-@MainActor @Observable private final class PopupBarLayoutMetrics {
+@MainActor @Observable final class PopupBarLayoutMetrics {
     var effectiveContentWidth: CGFloat = 0
+    var effectiveContentWidthSizeClass: UIUserInterfaceSizeClass = .unspecified
     var barWidth: CGFloat = 0
     var isInline = false
     @ObservationIgnored private weak var observedBar: LNPopupBar?
     @ObservationIgnored private var boundsObservation: NSKeyValueObservation?
     @ObservationIgnored private var environmentRegistration: (any UITraitChangeRegistration)?
     @ObservationIgnored private var pendingEffectiveContentWidth: CGFloat?
+    @ObservationIgnored private var pendingEffectiveContentWidthSizeClass: UIUserInterfaceSizeClass?
     @ObservationIgnored private var pendingBarWidth: CGFloat?
     @ObservationIgnored private var pendingIsInline: Bool?
     @ObservationIgnored private var updateScheduled = false
 
+    func effectiveContentWidth(for horizontalSizeClass: UserInterfaceSizeClass?) -> CGFloat {
+        guard effectiveContentWidth > 0 else { return 0 }
+        guard let horizontalSizeClass else { return effectiveContentWidth }
+        let expected: UIUserInterfaceSizeClass = horizontalSizeClass == .regular ? .regular : .compact
+        if effectiveContentWidthSizeClass != .unspecified && effectiveContentWidthSizeClass != expected {
+            return 0
+        }
+        return effectiveContentWidth
+    }
+
     func attach(to bar: LNPopupBar) {
-        if observedBar !== bar {
+        let isNewBar = observedBar !== bar
+        if isNewBar {
             boundsObservation?.invalidate()
             if let observedBar, let environmentRegistration {
                 observedBar.unregisterForTraitChanges(environmentRegistration)
@@ -291,27 +305,53 @@ enum MiniPlayerLayoutMode: Equatable {
                     self?.scheduleUpdate(barWidth: width)
                 }
             }
-            environmentRegistration = bar.registerForTraitChanges([LNPopupBar.EnvironmentTrait.self]) { [weak self] (bar: LNPopupBar, _) in
+            environmentRegistration = bar.registerForTraitChanges(
+                [LNPopupBar.EnvironmentTrait.self, UITraitHorizontalSizeClass.self]
+            ) { [weak self] (bar: LNPopupBar, previous: UITraitCollection) in
                 let inline = bar.traitCollection.popupBarEnvironment == .inline
+                let sizeClass = bar.traitCollection.horizontalSizeClass
+                let sizeClassChanged = previous.horizontalSizeClass != sizeClass
+                let barWidth = bar.bounds.width
                 MainActor.assumeIsolated {
-                    self?.scheduleUpdate(isInline: inline)
+                    if sizeClassChanged {
+                        self?.scheduleUpdate(
+                            effectiveContentWidth: 0,
+                            effectiveContentWidthSizeClass: sizeClass,
+                            barWidth: barWidth,
+                            isInline: inline
+                        )
+                    } else {
+                        self?.scheduleUpdate(isInline: inline)
+                    }
                 }
             }
+            scheduleUpdate(
+                effectiveContentWidth: bar.effectiveContentSize.width,
+                effectiveContentWidthSizeClass: bar.traitCollection.horizontalSizeClass,
+                barWidth: bar.bounds.width,
+                isInline: bar.traitCollection.popupBarEnvironment == .inline
+            )
+        } else {
+            scheduleUpdate(
+                barWidth: bar.bounds.width,
+                isInline: bar.traitCollection.popupBarEnvironment == .inline
+            )
         }
-        scheduleUpdate(
-            effectiveContentWidth: bar.effectiveContentSize.width,
-            barWidth: bar.bounds.width,
-            isInline: bar.traitCollection.popupBarEnvironment == .inline
-        )
     }
 
     func updateEffectiveContentWidth(_ width: CGFloat) {
         let inline = observedBar?.traitCollection.popupBarEnvironment == .inline
-        scheduleUpdate(effectiveContentWidth: width, isInline: inline)
+        let sizeClass = observedBar?.traitCollection.horizontalSizeClass ?? .unspecified
+        scheduleUpdate(
+            effectiveContentWidth: width,
+            effectiveContentWidthSizeClass: sizeClass,
+            isInline: inline
+        )
     }
 
     private func scheduleUpdate(
         effectiveContentWidth: CGFloat? = nil,
+        effectiveContentWidthSizeClass: UIUserInterfaceSizeClass? = nil,
         barWidth: CGFloat? = nil,
         isInline: Bool? = nil
     ) {
@@ -319,6 +359,11 @@ enum MiniPlayerLayoutMode: Equatable {
         if let effectiveContentWidth,
            abs((pendingEffectiveContentWidth ?? self.effectiveContentWidth) - effectiveContentWidth) > 0.5 {
             pendingEffectiveContentWidth = effectiveContentWidth
+            changed = true
+        }
+        if let effectiveContentWidthSizeClass,
+           (pendingEffectiveContentWidthSizeClass ?? self.effectiveContentWidthSizeClass) != effectiveContentWidthSizeClass {
+            pendingEffectiveContentWidthSizeClass = effectiveContentWidthSizeClass
             changed = true
         }
         if let barWidth,
@@ -340,6 +385,12 @@ enum MiniPlayerLayoutMode: Equatable {
                 self.pendingEffectiveContentWidth = nil
                 if abs(self.effectiveContentWidth - width) > 0.5 {
                     self.effectiveContentWidth = width
+                }
+            }
+            if let sizeClass = self.pendingEffectiveContentWidthSizeClass {
+                self.pendingEffectiveContentWidthSizeClass = nil
+                if self.effectiveContentWidthSizeClass != sizeClass {
+                    self.effectiveContentWidthSizeClass = sizeClass
                 }
             }
             if let width = self.pendingBarWidth {
