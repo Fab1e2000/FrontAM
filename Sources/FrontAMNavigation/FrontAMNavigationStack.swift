@@ -287,6 +287,10 @@ public final class FrontAMNavigationStack<Route: Hashable, Preview>: NSObject, U
     }
 }
 
+protocol FrontAMContentScrollViewSink: AnyObject {
+    @MainActor func syncContentScrollView(_ scrollView: UIScrollView?)
+}
+
 final class FrontAMSplitHostController: UIViewController {
     let splitController: UISplitViewController
 
@@ -306,6 +310,15 @@ final class FrontAMSplitHostController: UIViewController {
         splitController.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         view.addSubview(splitController.view)
         splitController.didMove(toParent: self)
+    }
+
+    override func contentScrollView(for edge: NSDirectionalRectEdge) -> UIScrollView? {
+        if splitController.isCollapsed {
+            let compactNav = splitController.viewController(for: .compact) as? UINavigationController
+            return compactNav?.contentScrollView(for: edge)
+                ?? compactNav?.topViewController?.contentScrollView(for: edge)
+        }
+        return splitController.contentScrollView(for: edge)
     }
 
     func visibleColumnNavigationControllers() -> [UINavigationController] {
@@ -345,12 +358,26 @@ public final class FrontAMNavigationPage<Route: Hashable>: UIHostingController<A
         if chrome.searchResultsScrollIdentifier != nil {
             let searchScroll = chrome.searchResultsScrollView
             scroll = searchScroll?.isDescendant(of: view) == true ? searchScroll : nil
+        } else if let registeredScroll, registeredScroll.isDescendant(of: view) {
+            scroll = registeredScroll
         } else {
-            guard registeredScroll?.isDescendant(of: view) != true else { return }
             scroll = firstScroll(in: view)
         }
         registeredScroll = scroll
-        if contentScrollView(for: .top) !== scroll { setContentScrollView(scroll, for: .top) }
+        if contentScrollView(for: .top) !== scroll || contentScrollView(for: .bottom) !== scroll {
+            setContentScrollView(scroll, for: [.top, .bottom])
+        }
+        syncContentScrollViewToAncestors(scroll)
+    }
+    private func syncContentScrollViewToAncestors(_ scroll: UIScrollView?) {
+        var ancestor = parent
+        while let current = ancestor {
+            if let sink = current as? FrontAMContentScrollViewSink {
+                sink.syncContentScrollView(scroll)
+                break
+            }
+            ancestor = current.parent
+        }
     }
     private func firstScroll(in view: UIView) -> UIScrollView? {
         if let scroll = view as? UIScrollView { return scroll }
@@ -373,6 +400,14 @@ public final class FrontAMNavigationPage<Route: Hashable>: UIHostingController<A
     public override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         chrome.isActive = true
+        let scroll = (registeredScroll?.isDescendant(of: view) == true ? registeredScroll : nil) ?? firstScroll(in: view)
+        if let scroll {
+            registeredScroll = scroll
+            if contentScrollView(for: .top) !== scroll || contentScrollView(for: .bottom) !== scroll {
+                setContentScrollView(scroll, for: [.top, .bottom])
+            }
+        }
+        syncContentScrollViewToAncestors(scroll)
         chrome.hasAppeared = true
         chrome.activateSearchPageIfNeeded()
         onPageAppeared()

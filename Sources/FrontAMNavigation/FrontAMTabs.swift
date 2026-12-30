@@ -99,7 +99,7 @@ public struct FrontAMTabGroup<Tab: Hashable> {
     }
 }
 
-private final class FrontAMTabGroupContainerController: UIViewController {
+private final class FrontAMTabGroupContainerController: UIViewController, FrontAMContentScrollViewSink {
     private var activeChild: UIViewController?
     var activeNavigationController: UINavigationController? {
         if let nav = activeChild as? UINavigationController { return nav }
@@ -115,6 +115,21 @@ private final class FrontAMTabGroupContainerController: UIViewController {
         view.backgroundColor = .systemBackground
     }
 
+    func syncContentScrollView(_ scrollView: UIScrollView?) {
+        if contentScrollView(for: .top) !== scrollView || contentScrollView(for: .bottom) !== scrollView {
+            setContentScrollView(scrollView, for: [.top, .bottom])
+        }
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        let scroll = activeNavigationController?.topViewController?.contentScrollView(for: .bottom)
+            ?? activeChild?.contentScrollView(for: .bottom)
+        if let scroll {
+            syncContentScrollView(scroll)
+        }
+    }
+
     func show(_ child: UIViewController) {
         guard activeChild !== child else { return }
         if let current = activeChild {
@@ -128,6 +143,9 @@ private final class FrontAMTabGroupContainerController: UIViewController {
         view.addSubview(child.view)
         child.didMove(toParent: self)
         activeChild = child
+        let scroll = activeNavigationController?.topViewController?.contentScrollView(for: .bottom)
+            ?? child.contentScrollView(for: .bottom)
+        syncContentScrollView(scroll)
     }
 }
 

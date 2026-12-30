@@ -767,7 +767,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                             padPortraitControlsHeight = height
                         }
                     }
-                    .modifier(LyricsControlSurfaceHitShield(isActive: page == .lyrics && !hidesPortraitControls))
+                    .modifier(LyricsControlSurfaceHitShield(isActive: (page == .lyrics || page == .queue) && !hidesPortraitControls))
                     .gesture(LyricsControlsTouchObserver { touchesControls = $0 })
                     .allowsHitTesting(!hidesPortraitControls)
                     .accessibilityHidden(hidesPortraitControls)
@@ -892,6 +892,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                     onOutputNameVisibilityChange: { showsPadAudioOutputName = $0 }
                 )
                 .padding(.bottom, bottomBarPadding)
+                .frame(maxWidth: .infinity)
+                .modifier(LyricsControlSurfaceHitShield(isActive: isSplit))
             }
         }
         .environment(\.nowPlayingControlScale, scale)
@@ -1074,7 +1076,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             onLyricsOptionsMenuVisibilityChange: { isLyricsOptionsMenuPresented = $0 },
             isInterfaceHidden: hidesControls, landscapeRows: rows, isPageChange: pageChange != nil
         )
-        .modifier(LyricsControlSurfaceHitShield(isActive: !wide && page == .lyrics))
+        .modifier(LyricsControlSurfaceHitShield(isActive: !wide && (page == .lyrics || page == .queue)))
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if !wide { controlsHeight = $0 } }
         .gesture(LyricsControlsTouchObserver { touchesControls = $0 })
         .allowsHitTesting(!hidesControls)
@@ -1842,8 +1844,9 @@ struct LyricsControlSurfaceHitShield: ViewModifier {
     func body(content: Content) -> some View {
         content.background {
             if isActive {
-                Color.clear
+                Color.black.opacity(0.001)
                     .contentShape(.rect)
+                    .onTapGesture {}
                     .accessibilityHidden(true)
             }
         }
