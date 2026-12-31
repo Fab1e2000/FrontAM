@@ -1,9 +1,22 @@
-import CoreGraphics
+import SwiftUI
 import Testing
 @testable import FrontAMPlayer
 
 @Suite("iPad Now Playing layout")
 struct PadNowPlayingLayoutTests {
+    @Test("Background snapshots preserve the active stage until the window becomes active")
+    func snapshotRotation() {
+        let landscape = NowPlayingViewport(size: CGSize(width: 1210, height: 782),
+                                           safeAreaInsets: EdgeInsets(top: 32, leading: 0, bottom: 20, trailing: 0))
+        let portrait = NowPlayingViewport(size: CGSize(width: 834, height: 1158), safeAreaInsets: EdgeInsets())
+        for phase in [ScenePhase.inactive, .background] {
+            #expect(portrait.resolved(phase: phase, lastActive: landscape) == landscape)
+            #expect(landscape.resolved(phase: phase, lastActive: portrait) == portrait)
+            #expect(portrait.resolved(phase: phase, lastActive: nil) == portrait)
+        }
+        #expect(portrait.resolved(phase: .active, lastActive: landscape) == portrait)
+    }
+
     @Test("Returns nil for iPhone viewport")
     func iPhoneReturnsNil() {
         #expect(NowPlayingPadStage(size: CGSize(width: 402, height: 874)) == nil)

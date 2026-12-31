@@ -1,5 +1,15 @@
 import SwiftUI
 
+nonisolated struct NowPlayingViewport: Equatable {
+    let size: CGSize
+    let safeAreaInsets: EdgeInsets
+
+    // iPadOS can propose the opposite orientation for a background snapshot.
+    func resolved(phase: ScenePhase, lastActive: Self?) -> Self {
+        phase == .active ? self : lastActive ?? self
+    }
+}
+
 nonisolated enum NowPlayingContentCoordinateSpace {
     static let name = "NowPlayingContent"
 }

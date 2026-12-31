@@ -47,6 +47,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @State private var padArtworkBounceScale: CGFloat = 1
     @State private var padBounceGeneration = 0
     @State private var padHandledBounceGeneration = 0
+    @State private var lastActivePadViewport: NowPlayingViewport?
     @State private var isPadSplitStage = false
     @State private var padPortraitControlsHeight: CGFloat = 290
     @State private var hasSettledOpen = false
@@ -122,7 +123,15 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     var body: some View {
         let lyricsLoadKey = lyricsLoadKey
         GeometryReader { geometry in
-            stageContent(geometry: geometry)
+            let current = NowPlayingViewport(size: geometry.size, safeAreaInsets: geometry.safeAreaInsets)
+            let viewport = current.resolved(phase: scenePhase, lastActive: lastActivePadViewport)
+            stageContent(geometry: viewport)
+                .frame(width: viewport.size.width, height: viewport.size.height)
+                .onChange(of: scenePhase == .active ? current : nil, initial: true) { _, value in
+                    guard UIDevice.current.userInterfaceIdiom == .pad, let value,
+                          value.size.width > 0, value.size.height > 0 else { return }
+                    lastActivePadViewport = value
+                }
         }
         .coordinateSpace(.named(NowPlayingContentCoordinateSpace.name))
         .foregroundStyle(.white)
@@ -290,7 +299,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     }
 
     @ViewBuilder
-    private func stageContent(geometry: GeometryProxy) -> some View {
+    private func stageContent(geometry: NowPlayingViewport) -> some View {
         let padStage = NowPlayingPadStage(size: geometry.size)
         let columns = NowPlayingColumns(size: geometry.size)
         let portraitSize = geometry.size.width > 520
