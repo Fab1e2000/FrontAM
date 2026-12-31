@@ -156,7 +156,7 @@ struct NowPlayingLyricsPage: View {
                         onUserInteractionChange: onUserInteractionChange
                     )
                 } else {
-                    plainLyricsContent(lyrics.plainText)
+                    plainLyricsContent(lyrics.displayPlainText)
                 }
             }
         }
