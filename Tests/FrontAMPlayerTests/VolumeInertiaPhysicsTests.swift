@@ -1,4 +1,5 @@
 import XCTest
+import AVFoundation
 @testable import FrontAMPlayer
 
 final class VolumeInertiaPhysicsTests: XCTestCase {
@@ -71,4 +72,71 @@ final class VolumeInertiaPhysicsTests: XCTestCase {
         )
         XCTAssertEqual(tooShort, 0)
     }
+
+    #if targetEnvironment(simulator)
+    @MainActor
+    func testReleaseDoesNotRollBackToDelayedSystemVolume() {
+        let view = AlignedSystemVolumeView(frame: CGRect(x: 0, y: 0, width: 280, height: 44))
+        let old = AVAudioSession.sharedInstance().outputVolume
+        let target: Float = old > 0.5 ? 0.2 : 0.8
+        _ = view.beginDrag()
+        view.applyVolumeValue(target)
+        view.endDrag(velocity: 0)
+        XCTAssertEqual(view.lastReportedFraction, target)
+        view.applySystemVolume(old)
+        XCTAssertEqual(view.lastReportedFraction, target)
+        XCTAssertEqual(view.beginDrag(), target)
+        view.applyVolumeValue(0.45)
+        view.endDrag(velocity: 0)
+        view.applySystemVolume(target)
+        XCTAssertEqual(view.lastReportedFraction, 0.45)
+        view.applySystemVolume(0.45)
+        view.applySystemVolume(0.35)
+        XCTAssertEqual(view.lastReportedFraction, 0.35)
+    }
+
+    @MainActor
+    func testFlickKeepsItsDirectionThroughTouchUpAndAcceptsANewDrag() async throws {
+        let view = AlignedSystemVolumeView(frame: CGRect(x: 0, y: 0, width: 280, height: 44))
+        for direction: Float in [1, -1] {
+            _ = view.beginDrag()
+            view.applyVolumeValue(0.5)
+            view.endDrag(velocity: direction * 2)
+            var previous: Float = 0.5
+            let deadline = ContinuousClock.now + .seconds(2)
+            while view.isCoasting && ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(10))
+                view.applySystemVolume(0.5)
+                let current = view.lastReportedFraction
+                XCTAssertGreaterThanOrEqual((current - previous) * direction, 0)
+                previous = current
+            }
+            XCTAssertFalse(view.isCoasting)
+            XCTAssertGreaterThan((previous - 0.5) * direction, 0.1)
+            XCTAssertEqual(view.beginDrag(), previous)
+            view.applyVolumeValue(0.4)
+            view.endDrag(velocity: -direction)
+            XCTAssertTrue(view.isCoasting)
+            XCTAssertEqual(view.beginDrag(), 0.4)
+            XCTAssertFalse(view.isCoasting)
+            view.endDrag(velocity: 0)
+        }
+    }
+
+    @MainActor
+    func testUnconfirmedWriteFallsBackToActualSystemVolume() async throws {
+        let view = AlignedSystemVolumeView(frame: CGRect(x: 0, y: 0, width: 280, height: 44))
+        let actual = AVAudioSession.sharedInstance().outputVolume
+        let target: Float = actual > 0.5 ? 0.2 : 0.8
+        _ = view.beginDrag()
+        view.applyVolumeValue(target)
+        view.endDrag(velocity: 0)
+        XCTAssertEqual(view.lastReportedFraction, target)
+        let deadline = ContinuousClock.now + .seconds(2)
+        while view.lastReportedFraction != actual && ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        XCTAssertEqual(view.lastReportedFraction, actual)
+    }
+    #endif
 }

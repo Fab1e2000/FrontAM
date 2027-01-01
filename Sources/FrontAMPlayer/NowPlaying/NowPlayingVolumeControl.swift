@@ -150,9 +150,11 @@ final class AlignedSystemVolumeView: MPVolumeView {
     private var isVolumeDisplayActive = true
     private var lastHUDRefreshID: Int?
     private var isDragging = false
-    private var isCoasting = false
+    private(set) var isCoasting = false
     private var hasActiveSliderInteraction = false
-    private var lastReportedFraction = AVAudioSession.sharedInstance().outputVolume
+    private(set) var lastReportedFraction = AVAudioSession.sharedInstance().outputVolume
+    private var pendingConfirmation: Task<Void, Never>?
+    private var systemRead: Task<Void, Never>?
     private var inertiaLink: CADisplayLink?
     private var inertiaVelocity: Float = 0
     private var lastInertiaTimestamp: CFTimeInterval = 0
@@ -171,6 +173,8 @@ final class AlignedSystemVolumeView: MPVolumeView {
     }
 
     isolated deinit {
+        systemRead?.cancel()
+        pendingConfirmation?.cancel()
         for token in notificationTokens {
             NotificationCenter.default.removeObserver(token)
         }
@@ -243,6 +247,9 @@ final class AlignedSystemVolumeView: MPVolumeView {
         notificationTokens = refreshNames.map { name in
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
+                    if name == AVAudioSession.routeChangeNotification {
+                        self?.cancelConfirmation()
+                    }
                     self?.refreshHUDVisibility()
                     self?.refreshSystemVolumeAsync()
                 }
@@ -256,8 +263,10 @@ final class AlignedSystemVolumeView: MPVolumeView {
     }
 
     private func refreshSystemVolumeAsync() {
-        Task { [weak self] in
+        systemRead?.cancel()
+        systemRead = Task { [weak self] in
             let volume = await Self.readSystemVolume()
+            guard !Task.isCancelled else { return }
             self?.applySystemVolume(volume)
         }
     }
@@ -266,9 +275,14 @@ final class AlignedSystemVolumeView: MPVolumeView {
         applySystemVolume(AVAudioSession.sharedInstance().outputVolume)
     }
 
-    private func applySystemVolume(_ volume: Float) {
+    func applySystemVolume(_ volume: Float) {
         guard !isDragging, !isCoasting else { return }
         let changed = abs(volume - lastReportedFraction) > 0.0001
+        if pendingConfirmation != nil {
+            guard !changed else { return }
+            cancelConfirmation()
+        }
+        systemRead?.cancel()
         lastReportedFraction = volume
         withAnimation(changed && !UIAccessibility.isReduceMotionEnabled ? .smooth(duration: 0.22) : nil) {
             volumeState?.volumeFraction = CGFloat(volume)
@@ -324,7 +338,9 @@ final class AlignedSystemVolumeView: MPVolumeView {
         }
     }
 
-    private func beginDrag() -> Float {
+    func beginDrag() -> Float {
+        systemRead?.cancel()
+        cancelConfirmation()
         refreshHUDVisibility()
         stopInertia(commitTouchUp: false)
         isDragging = true
@@ -337,7 +353,7 @@ final class AlignedSystemVolumeView: MPVolumeView {
         return lastReportedFraction
     }
 
-    private func applyVolumeValue(_ newValue: Float) {
+    func applyVolumeValue(_ newValue: Float) {
         let clamped = min(max(newValue, 0), 1)
         lastReportedFraction = clamped
         volumeState?.volumeFraction = CGFloat(clamped)
@@ -347,7 +363,7 @@ final class AlignedSystemVolumeView: MPVolumeView {
         }
     }
 
-    private func endDrag(velocity: Float) {
+    func endDrag(velocity: Float) {
         isDragging = false
         let pushesPastBounds = (lastReportedFraction <= 0 && velocity < 0) || (lastReportedFraction >= 1 && velocity > 0)
         if abs(velocity) >= NowPlayingProgressFeedbackSpec.volumeMinimumFlickVelocity && !pushesPastBounds {
@@ -357,7 +373,20 @@ final class AlignedSystemVolumeView: MPVolumeView {
         }
     }
 
+    private func cancelConfirmation() {
+        pendingConfirmation?.cancel()
+        pendingConfirmation = nil
+    }
+
     private func finishSliderInteraction() {
+        // A volume write can reach the audio session after touch-up, especially on a remote route.
+        cancelConfirmation()
+        pendingConfirmation = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled, let self else { return }
+            self.pendingConfirmation = nil
+            self.refreshSystemVolumeAsync()
+        }
         let finalValue = lastReportedFraction
         for slider in subviews.compactMap({ $0 as? UISlider }) {
             slider.setValue(finalValue, animated: false)
@@ -367,7 +396,6 @@ final class AlignedSystemVolumeView: MPVolumeView {
             }
         }
         hasActiveSliderInteraction = false
-        refreshSystemVolume()
     }
 
     private func startInertia(velocity: Float) {
