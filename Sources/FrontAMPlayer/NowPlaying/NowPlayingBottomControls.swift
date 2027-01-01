@@ -192,20 +192,20 @@ struct NowPlayingBottomControls: View {
             .transformEnvironment(\.playerVisualsActive) {
                 if layer == .progress && (isInterfaceHidden || hidden) { $0 = false }
             }
+            .offset(
+                y: isInterfaceHidden
+                    ? NowPlayingInterfaceTransition.hiddenOffset(for: layer)
+                        * layout.verticalScale
+                    : 0
+            )
             .animation(
                 NowPlayingInterfaceTransition.controlAnimation(
                     for: layer,
                     isVisible: !isInterfaceHidden,
                     reducesMotion: accessibilityReduceMotion
-                )
-            ) {
-                $0.offset(
-                    y: isInterfaceHidden
-                        ? NowPlayingInterfaceTransition.hiddenOffset(for: layer)
-                            * layout.verticalScale
-                        : 0
-                )
-            }
+                ),
+                value: isInterfaceHidden
+            )
             .animation(
                 NowPlayingInterfaceTransition.controlOpacityAnimation(
                     isVisible: !isInterfaceHidden,

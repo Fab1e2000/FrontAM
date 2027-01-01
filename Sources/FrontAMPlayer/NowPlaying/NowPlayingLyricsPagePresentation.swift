@@ -92,9 +92,13 @@ struct NowPlayingPagePresentation: ViewModifier {
                 ? Self.scaleAnchor(top: layout.pageY(319.3) + topExtension, height: proxy.size.height)
                 : .center
             let yOffset = verticalOffset(selection: selection, layout: layout)
+            // Allow the two lyric buttons to travel with the controls below the lyric viewport.
+            let slidesWithControls = isLyricsAccessory && isVisible && change == nil
+            let clipHeight = clipsAboveControls && !slidesWithControls
+                ? layout.visiblePageHeight(proxy.size.height, topExtension: topExtension)
+                : proxy.size.height
             Color.clear
-                .frame(width: proxy.size.width,
-                       height: clipsAboveControls ? layout.visiblePageHeight(proxy.size.height, topExtension: topExtension) : proxy.size.height)
+                .frame(width: proxy.size.width, height: clipHeight)
                 .overlay(alignment: .top) {
                     content
                         .scaleEffect(isVisible ? 1 : hiddenScale, anchor: anchor)

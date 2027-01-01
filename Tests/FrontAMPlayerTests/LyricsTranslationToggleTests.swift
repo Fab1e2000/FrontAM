@@ -738,8 +738,7 @@ struct LyricsTranslationToggleTests {
         }
     }
 
-    @Test("Portrait translation button remains hit-testable across standard and tall Pro Max screens")
-    func portraitButtonHitTestableOnStandardAndTallScreens() throws {
+    private func makeLyricsPlayer(lineCount: Int = 12) -> (PlayerState, PlayerServices) {
         final class StubSource: PlayerPlaybackSource {
             let track = PlayerTrack(
                 id: "t1",
@@ -798,13 +797,93 @@ struct LyricsTranslationToggleTests {
         let services = PlayerServices(
             actions: actions,
             lyrics: PlayerLyricsSource(load: { _ in
-                PlayerLyrics(lines: (0..<12).map {
+                PlayerLyrics(lines: (0..<lineCount).map {
                     PlayerLyricLine(id: $0, time: Double($0) * 4, text: "Line \($0)", translation: "翻译 \($0)")
                 })
             }),
             artwork: PlayerArtworkProvider(cached: { _ in nil }, load: { _ in UIImage() })
         )
 
+        return (state, services)
+    }
+
+    @Test("Lyrics controls slide into view without clipping the options button")
+    func controlsSlideBackIntoView() throws {
+        guard !UIAccessibility.isReduceMotionEnabled else { return }
+        let (state, services) = makeLyricsPlayer(lineCount: 80)
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 874)) as! UIWindow
+        let host = UIHostingController(rootView:
+            FullScreenPlayerView(player: state, services: services, initialPage: .lyrics)
+                .environment(\.scenePhase, .active)
+                .frame(width: 402, height: 874)
+        )
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+
+        host.view.layoutIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.8))
+        host.view.layoutIfNeeded()
+        func find<T: UIView>(_ type: T.Type, in view: UIView) -> T? {
+            if let match = view as? T { return match }
+            for child in view.subviews {
+                if let match = find(type, in: child) { return match }
+            }
+            return nil
+        }
+        func waitUntil(_ condition: () -> Bool) -> Bool {
+            let deadline = CACurrentMediaTime() + 2
+            repeat {
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                if condition() { return true }
+            } while CACurrentMediaTime() < deadline
+            return false
+        }
+        let table = try #require(find(NativeLyricsScrollView.self, in: host.view))
+        let slider = try #require(find(NowPlayingScrubbingSlider.self, in: host.view))
+        func screenY() -> CGFloat? {
+            guard let layer = slider.layer.presentation(), let root = window.layer.presentation() else { return nil }
+            return layer.convert(CGPoint.zero, to: root).y
+        }
+        let options = try #require(find(LyricsOptionsMenuButton.self, in: host.view))
+        let shown = try #require(screenY())
+        table.input?.isInterfaceHidden = true
+        try #require(waitUntil { (screenY() ?? 0) > shown + 100 })
+        try #require(waitUntil {
+            guard let y = screenY() else { return false }
+            return abs(y - slider.convert(CGPoint.zero, to: window).y) < 2
+        })
+        let hidden = try #require(screenY())
+        table.input?.onInterfaceInteraction?()
+        var positions = Set<Int>()
+        var buttonPositions = Set<Int>()
+        var clippedBy: CGFloat = 0
+        try #require(waitUntil {
+            guard let y = screenY() else { return false }
+            if y > shown + 5 && y < hidden - 5 {
+                positions.insert(Int(y))
+                if let button = options.layer.presentation(), let root = window.layer.presentation() {
+                    buttonPositions.insert(Int(button.convert(CGPoint.zero, to: root).y))
+                    var ancestor = button.superlayer
+                    while let layer = ancestor {
+                        if layer.masksToBounds {
+                            let frame = button.convert(button.bounds, to: layer)
+                            clippedBy = max(clippedBy, frame.maxY - layer.bounds.maxY)
+                        }
+                        ancestor = layer.superlayer
+                    }
+                }
+            }
+            return abs(y - shown) < 2
+        })
+        #expect(positions.count >= 3)
+        #expect(buttonPositions.count >= 3)
+        #expect(clippedBy <= 0.5)
+    }
+
+    @Test("Portrait translation button remains hit-testable across standard and tall Pro Max screens")
+    func portraitButtonHitTestableOnStandardAndTallScreens() throws {
+        let (state, services) = makeLyricsPlayer()
         func findOptionsButton(in root: UIView) -> LyricsOptionsMenuButton? {
             if let button = root as? LyricsOptionsMenuButton { return button }
             for sub in root.subviews {

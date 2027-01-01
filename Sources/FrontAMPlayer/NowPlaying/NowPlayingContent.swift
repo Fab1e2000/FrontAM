@@ -1108,19 +1108,19 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 .transformEnvironment(\.playerVisualsActive) {
                     if hidesControls { $0 = false }
                 }
+            .offset(
+                y: hidesControls
+                    ? NowPlayingInterfaceTransition.hiddenOffset(for: .progress) * layout.verticalScale
+                    : 0
+            )
             .animation(
                 NowPlayingInterfaceTransition.controlAnimation(
                     for: .progress,
                     isVisible: !hidesControls,
                     reducesMotion: accessibilityReduceMotion
-                )
-            ) {
-                $0.offset(
-                    y: hidesControls
-                        ? NowPlayingInterfaceTransition.hiddenOffset(for: .progress) * layout.verticalScale
-                        : 0
-                )
-            }
+                ),
+                value: hidesControls
+            )
             .animation(
                 NowPlayingInterfaceTransition.controlOpacityAnimation(
                     isVisible: !hidesControls,
@@ -1161,19 +1161,19 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             .transformEnvironment(\.playerVisualsActive) {
                 if hidesControls { $0 = false }
             }
+            .offset(
+                y: hidesControls
+                    ? NowPlayingInterfaceTransition.hiddenOffset(for: .progress) * layout.verticalScale
+                    : 0
+            )
             .animation(
                 NowPlayingInterfaceTransition.controlAnimation(
                     for: .progress,
                     isVisible: !hidesControls,
                     reducesMotion: accessibilityReduceMotion
-                )
-            ) {
-                $0.offset(
-                    y: hidesControls
-                        ? NowPlayingInterfaceTransition.hiddenOffset(for: .progress) * layout.verticalScale
-                        : 0
-                )
-            }
+                ),
+                value: hidesControls
+            )
             .animation(
                 NowPlayingInterfaceTransition.controlOpacityAnimation(
                     isVisible: !hidesControls,
@@ -1298,15 +1298,15 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
             .transformEnvironment(\.playerVisualsActive) {
                 if layer == .progress && isHidden { $0 = false }
             }
+            .offset(y: isHidden ? NowPlayingInterfaceTransition.hiddenOffset(for: layer) : 0)
             .animation(
                 NowPlayingInterfaceTransition.controlAnimation(
                     for: layer,
                     isVisible: !isHidden,
                     reducesMotion: accessibilityReduceMotion
-                )
-            ) {
-                $0.offset(y: isHidden ? NowPlayingInterfaceTransition.hiddenOffset(for: layer) : 0)
-            }
+                ),
+                value: isHidden
+            )
             .animation(
                 NowPlayingInterfaceTransition.controlOpacityAnimation(
                     isVisible: !isHidden,
@@ -1677,14 +1677,8 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         appleMusicControlsActivityGeneration &+= 1
         guard !showsLyricsControls else { return }
 
-        withAnimation(
-            NowPlayingInterfaceTransition.interfaceAnimation(
-                isVisible: true,
-                reducesMotion: accessibilityReduceMotion
-            )
-        ) {
-            showsLyricsControls = true
-        }
+        // Each control layer and the lyrics fade already animate their own reveal.
+        showsLyricsControls = true
     }
 
     private func setAppleMusicLyricsControlsVisible(_ isVisible: Bool, allowsAutoHide: Bool = true) {
