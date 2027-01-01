@@ -590,17 +590,25 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
         setNeedsLayout()
     }
 
+    static let minimumSungDurationBeforeInterlude: TimeInterval = 0.5
+
     static func displayLines(
         from source: [PlayerLyricLine],
-        minimumInterludeDuration: TimeInterval = 4.0
+        minimumInterludeDuration: TimeInterval = 4.0,
+        minimumPrecedingSungDuration: TimeInterval = minimumSungDurationBeforeInterlude
     ) -> (lines: [PlayerLyricLine], indices: [Int: Int]) {
-        let layout = displayLayout(from: source, minimumInterludeDuration: minimumInterludeDuration)
+        let layout = displayLayout(
+            from: source,
+            minimumInterludeDuration: minimumInterludeDuration,
+            minimumPrecedingSungDuration: minimumPrecedingSungDuration
+        )
         return (layout.lines, layout.indices)
     }
 
     static func displayLayout(
         from source: [PlayerLyricLine],
-        minimumInterludeDuration: TimeInterval = 4.0
+        minimumInterludeDuration: TimeInterval = 4.0,
+        minimumPrecedingSungDuration: TimeInterval = minimumSungDurationBeforeInterlude
     ) -> (lines: [PlayerLyricLine], indices: [Int: Int], interludeIntervals: [Int: LyricsInterludeInterval]) {
         let creditIndices = LyricsCreditFilter.creditLineIndices(in: source)
         let firstSungOffset = source.indices.first { !creditIndices.contains($0) && source[$0].hasText }
@@ -619,6 +627,7 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
             )
         }
 
+        var lastSungLine: PlayerLyricLine?
         var previousWasBlank = false
         for (i, line) in source.enumerated() {
             if let firstSungOffset, i < firstSungOffset {
@@ -639,8 +648,24 @@ final class NativeLyricsScrollView: UITableView, UITableViewDataSource, UITableV
                 let targetIndex = rendered.count
                 rendered.append(line)
                 if indices[line.id] == nil { indices[line.id] = targetIndex }
+                lastSungLine = line
                 previousWasBlank = false
                 continue
+            }
+
+            if let lastSungLine {
+                let earliestSungEnd: TimeInterval
+                if let maxWordEnd = lastSungLine.words.map(\.end).max(), maxWordEnd > lastSungLine.time {
+                    earliestSungEnd = maxWordEnd - 0.05
+                } else {
+                    earliestSungEnd = lastSungLine.time + minimumPrecedingSungDuration
+                }
+                if line.time < earliestSungEnd {
+                    if !rendered.isEmpty, indices[line.id] == nil {
+                        indices[line.id] = rendered.count - 1
+                    }
+                    continue
+                }
             }
 
             if !previousWasBlank,

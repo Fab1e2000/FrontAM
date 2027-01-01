@@ -337,4 +337,93 @@ import XCTest
             "Resting max scroll must lift the final credit line completely out of the transparent bottom fade ramp"
         )
     }
+
+    func testParagraphBreakBlankLinesDoNotSkipPrecedingSungLineOrSuppressReSeek() throws {
+        // Reproduces NetEase songs (e.g. 3339096408 《聖心少女》) where contributors insert a +1ms blank
+        // line right after the last line of each stanza for static spacing, while keeping true interludes.
+        let lines: [PlayerLyricLine] = [
+            .init(id: 0, time: 1.477, text: "ひとつまたひとつ", translation: "那一朵又一朵"),
+            .init(id: 1, time: 15.558, text: "遠くまた遠く", translation: "往远方的更远方"),
+            .init(id: 2, time: 21.734, text: "眼差しは遠く", translation: "那双眸凝望着更加遥远的彼方"),
+            .init(id: 3, time: 21.735, text: ""),
+            .init(id: 4, time: 28.552, text: "死してなお", translation: "纵使已然身死"),
+            .init(id: 5, time: 120.447, text: "待ち望んでいます", translation: "期盼着时日到来"),
+            .init(id: 6, time: 120.448, text: ""),
+            .init(id: 7, time: 162.295, text: "薔薇の花の翼の", translation: "在蔷薇之翼"),
+            // Word-timed line with premature +1ms blank line before words finish at 175.5s:
+            PlayerLyricLine(id: 8, time: 170.0, text: "抱き守られた")
+                .addingWordTimings([("抱き", 170.0, 172.0), ("守られた", 172.0, 175.5)]),
+            .init(id: 9, time: 170.001, text: ""),
+            .init(id: 10, time: 182.0, text: "本当のことしか"),
+            // Short word-timed shout (0.3s) followed by an authored post-word interlude cue at 182.3s:
+            PlayerLyricLine(id: 11, time: 185.0, text: "Hey!")
+                .addingWordTimings([("Hey!", 185.0, 185.3)]),
+            .init(id: 12, time: 185.3, text: ""),
+            .init(id: 13, time: 192.0, text: "悲しき少女"),
+            // Premature +1ms paragraph break followed by a genuine end-of-singing blank line 3.5s later:
+            .init(id: 14, time: 195.0, text: "終幕の詩"),
+            .init(id: 15, time: 195.001, text: ""),
+            .init(id: 16, time: 198.5, text: ""),
+            .init(id: 17, time: 206.0, text: "エピローグ"),
+        ]
+
+        let layout = NativeLyricsScrollView.displayLayout(from: lines)
+        // Premature blank lines (3, 6, 9, 15) must fold onto their preceding sung line instead of becoming interludes;
+        // genuine post-singing blank lines (12, 16) must still produce interlude intervals.
+        XCTAssertNil(layout.interludeIntervals[3])
+        XCTAssertNil(layout.interludeIntervals[6])
+        XCTAssertNil(layout.interludeIntervals[9])
+        XCTAssertNil(layout.interludeIntervals[15])
+        XCTAssertEqual(layout.interludeIntervals[12], LyricsInterludeInterval(start: 185.3, end: 192.0))
+        XCTAssertEqual(layout.interludeIntervals[16], LyricsInterludeInterval(start: 198.5, end: 206.0))
+        XCTAssertEqual(layout.indices[3], layout.indices[2])
+        XCTAssertEqual(layout.indices[6], layout.indices[5])
+        XCTAssertEqual(layout.indices[9], layout.indices[8])
+        XCTAssertEqual(layout.indices[15], layout.indices[14])
+
+        // Verify live NowPlayingLyricsPage playback across 15.558 -> 21.734 -> 21.735 (with 0.1s headstart)
+        // focuses row 2 ("眼差しは遠く") instead of jumping to an interlude ellipsis row.
+        struct Page: View {
+            @Namespace var namespace
+            let track: PlayerTrack
+            let lyrics: PlayerLyrics
+            var body: some View {
+                NowPlayingLyricsPage(song: track, lyrics: lyrics, errorMessage: nil,
+                                     artworkNamespace: namespace, showsSongHeader: false)
+            }
+        }
+        let source = TestPlaybackSource()
+        source.isPlaying = true
+        source.progress = 21.66 // liveProgress + 0.1s headstart = 21.76 >= 21.735
+        let player = PlayerState(source: source)
+        let track = try XCTUnwrap(source.currentTrack)
+        let lyrics = PlayerLyrics(lines: lines)
+        let controller = UIHostingController(rootView: Page(track: track, lyrics: lyrics).environment(player))
+        let window = (UIWindow.self as UIView.Type).init(frame: CGRect(x: 0, y: 0, width: 402, height: 778)) as! UIWindow
+        window.rootViewController = controller
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true; window.rootViewController = nil }
+        window.layoutIfNeeded()
+        controller.view.layoutIfNeeded()
+
+        func findScroll(in view: UIView) -> NativeLyricsScrollView? {
+            if let viewport = view as? NativeLyricsViewportView { return viewport.lyricsView }
+            for child in view.subviews {
+                if let found = findScroll(in: child) { return found }
+            }
+            return nil
+        }
+        let scroll = try XCTUnwrap(findScroll(in: controller.view))
+        let expectedRow = try XCTUnwrap(layout.indices[2])
+        XCTAssertEqual(scroll.input?.activeID, 3)
+        XCTAssertEqual(scroll.focusedIndex, expectedRow)
+        XCTAssertFalse(scroll.isInterludeRow(expectedRow))
+        XCTAssertEqual(scroll.renderedLines[expectedRow].text, "眼差しは遠く")
+
+        // Tapping the already-focused row while activeID is the folded blank line (3) must seek to 21.734
+        // without leaving a stale suppressedPreSeekActiveID behind.
+        scroll.performSeek(row: expectedRow)
+        XCTAssertEqual(source.progress, 21.734, accuracy: 0.0001)
+        XCTAssertNil(scroll.suppressedPreSeekActiveID)
+    }
 }

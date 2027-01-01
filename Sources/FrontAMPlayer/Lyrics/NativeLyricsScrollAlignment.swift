@@ -102,8 +102,13 @@ extension NativeLyricsScrollView {
 
     private func activeRowHeight(for activeID: Int?) -> CGFloat? {
         guard let activeID else { return nil }
-        if let index = lineIndices[activeID], let cell = displayedCell(forRow: index) {
-            return textHeight(of: cell)
+        if let index = lineIndices[activeID] {
+            if let cell = displayedCell(forRow: index) {
+                return textHeight(of: cell)
+            }
+            if renderedLines.indices.contains(index) {
+                return input?.rowGeometry.height(for: renderedLines[index].id)
+            }
         }
         return input?.rowGeometry.height(for: activeID)
     }

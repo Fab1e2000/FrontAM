@@ -259,8 +259,8 @@ extension NativeLyricsScrollView {
         input.onSeek(targetTime)
         let animates = wasActive && !input.reducesMotion && lastVisualSize != .zero
         if bounds.width > 0, bounds.height > 0 {
-            let tappedID = renderedLines[index].id
-            suppressedPreSeekActiveID = input.activeID != tappedID ? .some(input.activeID) : nil
+            let currentRow = resolvedRowIndex(for: input.activeID)
+            suppressedPreSeekActiveID = currentRow != index ? .some(input.activeID) : nil
             updateFade(animated: animates, interfaceHidden: false)
             align(to: index, cascade: animates, animated: animates,
                   spring: motion.lineChangeSpring, interfaceHidden: false,
