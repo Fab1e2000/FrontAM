@@ -41,6 +41,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveCollectionDetailEnabled
+    @Environment(\.lyricsControlsAutoHidePolicy) private var lyricsControlsAutoHidePolicy
     @Environment(PlayerState.self) private var player
     @Environment(PlayerActions.self) private var actions: PlayerActions?
     @State private var artwork: UIImage?
@@ -108,6 +109,7 @@ public struct FrontAMPlayerPopup<MissingArtwork: View, ExpandedContent: View>: V
                         .environment(actions)
                         .environment(\.playerVolumeHUDRefreshID, volumeHUDRefreshID)
                         .environment(\.immersiveCollectionDetailEnabled, immersiveCollectionDetailEnabled)
+                        .environment(\.lyricsControlsAutoHidePolicy, lyricsControlsAutoHidePolicy)
                         .environment(\.nowPlayingPageRequest, pageRequest)
                 }
             }

@@ -42,8 +42,28 @@ public struct NowPlayingPageRequest: Equatable, Sendable {
     }
 }
 
+public struct LyricsControlsAutoHidePolicy: Equatable, Sendable {
+    public static let defaultDuration: TimeInterval = 4
+    public static let durationRange: ClosedRange<TimeInterval> = 2...15
+    public static let `default` = LyricsControlsAutoHidePolicy(isEnabled: true, duration: defaultDuration)
+
+    public let isEnabled: Bool
+    public let duration: TimeInterval
+
+    public init(isEnabled: Bool, duration: TimeInterval) {
+        self.isEnabled = isEnabled
+        self.duration = Self.clampedDuration(duration)
+    }
+
+    public static func clampedDuration(_ seconds: TimeInterval) -> TimeInterval {
+        guard seconds.isFinite else { return defaultDuration }
+        return min(max(seconds.rounded(), durationRange.lowerBound), durationRange.upperBound)
+    }
+}
+
 extension EnvironmentValues {
     @Entry public var nowPlayingPageRequest: NowPlayingPageRequest? = nil
+    @Entry public var lyricsControlsAutoHidePolicy = LyricsControlsAutoHidePolicy.default
 }
 
 public struct PlayerQueueVersion: Equatable, Sendable {

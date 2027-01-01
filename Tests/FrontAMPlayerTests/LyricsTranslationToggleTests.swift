@@ -305,6 +305,27 @@ struct LyricsTranslationToggleTests {
             transitioning: false,
             isPlaying: true
         ) == true)
+
+        #expect(LyricsControlsIdle.shouldScheduleHide(
+            onLyricsPage: true,
+            controlsVisible: true,
+            voiceOver: false,
+            playerActive: true,
+            touching: false,
+            transitioning: false,
+            isPlaying: true,
+            autoHideEnabled: false
+        ) == false)
+    }
+
+    @Test("Auto-hide policy clamps duration and preserves default")
+    func autoHidePolicyDefaultsAndClamping() {
+        #expect(LyricsControlsAutoHidePolicy.default == LyricsControlsAutoHidePolicy(isEnabled: true, duration: 4))
+        #expect(LyricsControlsAutoHidePolicy(isEnabled: true, duration: 0).duration == 2)
+        #expect(LyricsControlsAutoHidePolicy(isEnabled: true, duration: 99).duration == 15)
+        #expect(LyricsControlsAutoHidePolicy(isEnabled: true, duration: 6.4).duration == 6)
+        #expect(LyricsControlsAutoHidePolicy(isEnabled: true, duration: .nan).duration == 4)
+        #expect(LyricsControlsIdle.duration(for: LyricsControlsAutoHidePolicy(isEnabled: true, duration: 9)) == .seconds(9))
     }
 
     @Test("Button matches 38pt visual diameter with 44pt minimum hit target and renders cutout image")

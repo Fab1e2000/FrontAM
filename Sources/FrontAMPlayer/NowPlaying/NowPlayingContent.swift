@@ -24,6 +24,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
     @Environment(PlayerLyricsSource.self) private var library
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.immersiveCollectionDetailEnabled) private var immersiveEnabled
+    @Environment(\.lyricsControlsAutoHidePolicy) private var lyricsControlsAutoHidePolicy
     @Environment(\.nowPlayingPageRequest) private var pageRequest
     @Environment(\.playerTrackSwipeGestureRole) private var trackSwipeGestureRole
     @State private var page: NowPlayingPage
@@ -287,6 +288,9 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
         .onChange(of: accessibilityVoiceOverEnabled) { _, enabled in
             if enabled, page == .lyrics { showsLyricsControls = true }
         }
+        .onChange(of: lyricsControlsAutoHidePolicy.isEnabled) { _, enabled in
+            if !enabled, page == .lyrics { showsLyricsControls = true }
+        }
         .onChange(of: player.currentTrack == nil) { _, empty in if empty { closePlayer() } }
         .onDisappear {
             finishPageChange()
@@ -358,6 +362,7 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
                 touching: lyricsControlTouchCount > 0 || touchesControls || isPressingSingAlong || isLyricsOptionsMenuPresented,
                 transitioning: pageChange != nil,
                 generation: appleMusicControlsActivityGeneration,
+                policy: lyricsControlsAutoHidePolicy,
                 onAutoHide: { setAppleMusicLyricsControlsVisible(false) }
             )
         }
@@ -1710,7 +1715,11 @@ struct NowPlayingContent<ArtworkTransition: ViewModifier>: View {
 }
 
 enum LyricsControlsIdle {
-    static let duration: Duration = .seconds(4)
+    static let duration: Duration = .seconds(LyricsControlsAutoHidePolicy.defaultDuration)
+
+    static func duration(for policy: LyricsControlsAutoHidePolicy) -> Duration {
+        .seconds(policy.duration)
+    }
 
     static func isTouchActive(
         touchCount: Int = 0,
@@ -1725,8 +1734,8 @@ enum LyricsControlsIdle {
 
     static func shouldScheduleHide(onLyricsPage: Bool, controlsVisible: Bool, voiceOver: Bool,
                                     playerActive: Bool, touching: Bool, transitioning: Bool,
-                                    isPlaying: Bool = true) -> Bool {
-        onLyricsPage && controlsVisible && playerActive && isPlaying && !voiceOver && !touching && !transitioning
+                                    isPlaying: Bool = true, autoHideEnabled: Bool = true) -> Bool {
+        autoHideEnabled && onLyricsPage && controlsVisible && playerActive && isPlaying && !voiceOver && !touching && !transitioning
     }
 }
 
@@ -1739,6 +1748,8 @@ private struct LyricsControlsIdleKey: Equatable {
     let touching: Bool
     let transitioning: Bool
     let generation: Int
+    let autoHideEnabled: Bool
+    let autoHideDuration: TimeInterval
 }
 
 private struct LyricsControlsAutoHideObserver: View {
@@ -1752,6 +1763,7 @@ private struct LyricsControlsAutoHideObserver: View {
     let touching: Bool
     let transitioning: Bool
     let generation: Int
+    let policy: LyricsControlsAutoHidePolicy
     let onAutoHide: () -> Void
 
     private var effectiveTouching: Bool {
@@ -1771,7 +1783,9 @@ private struct LyricsControlsAutoHideObserver: View {
             voiceOver: voiceOver,
             touching: effectiveTouching,
             transitioning: transitioning,
-            generation: generation
+            generation: generation,
+            autoHideEnabled: policy.isEnabled,
+            autoHideDuration: policy.duration
         )
     }
 
@@ -1787,9 +1801,10 @@ private struct LyricsControlsAutoHideObserver: View {
                     playerActive: active,
                     touching: effectiveTouching,
                     transitioning: transitioning,
-                    isPlaying: player.isPlaying
+                    isPlaying: player.isPlaying,
+                    autoHideEnabled: policy.isEnabled
                 ) else { return }
-                do { try await Task.sleep(for: LyricsControlsIdle.duration) } catch { return }
+                do { try await Task.sleep(for: LyricsControlsIdle.duration(for: policy)) } catch { return }
                 guard !Task.isCancelled else { return }
                 onAutoHide()
             }
