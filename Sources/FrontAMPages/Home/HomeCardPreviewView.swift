@@ -2,7 +2,12 @@ import FrontAMCore
 import SwiftUI
 
 public enum HomeCardPreviewVariant: Equatable, Sendable {
-    case dailySongs(titleStyle: HomeFeaturedTitleStyle, palette: HomeRibbonPalette? = nil, subtitle: String)
+    case dailySongs(
+        titleStyle: HomeFeaturedTitleStyle,
+        backdropStyle: HomeFeaturedBackdropStyle,
+        palette: HomeRibbonPalette? = nil,
+        subtitle: String
+    )
     case heartMode(style: HomeHeartBackdropStyle)
     case privateRoaming(style: HomeRoamingBackdropStyle)
 }
@@ -79,7 +84,7 @@ public struct HomeCardPreviewView: View {
     @ViewBuilder
     private func previewTypography(scale s: CGFloat, cardHeight: CGFloat) -> some View {
         switch variant {
-        case .dailySongs(let titleStyle, _, let subtitle):
+        case .dailySongs(let titleStyle, _, _, let subtitle):
             switch titleStyle {
             case .centered:
                 ZStack(alignment: .bottomLeading) {
@@ -151,8 +156,8 @@ public struct HomeCardPreviewView: View {
     @ViewBuilder
     private func backdropView(isActive: Bool) -> some View {
         switch variant {
-        case .dailySongs(_, let palette, _):
-            HomeRibbonShaderBackdrop(action: .dailySongs, palette: palette, isActive: isActive)
+        case .dailySongs(_, let backdropStyle, let palette, _):
+            HomeRibbonShaderBackdrop(action: .dailySongs, style: backdropStyle, palette: palette, isActive: isActive)
         case .heartMode(let style):
             PrivateRadarBackdrop(style: style, isActive: isActive)
         case .privateRoaming(let style):

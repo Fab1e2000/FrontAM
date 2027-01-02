@@ -9,6 +9,24 @@ public enum HomeFeaturedTitleStyle: String, CaseIterable, Sendable {
     case bottomLeading
 }
 
+public enum HomeFeaturedBackdropStyle: String, CaseIterable, Sendable {
+    case meshGradient
+    case swirl
+    case neuroNoise
+    case liquidMetal
+    case grainCorners
+
+    var shaderIndex: Int32 {
+        switch self {
+        case .meshGradient: 0
+        case .swirl: 1
+        case .neuroNoise: 2
+        case .liquidMetal: 3
+        case .grainCorners: 4
+        }
+    }
+}
+
 public enum HomeHeartBackdropStyle: String, CaseIterable, Sendable {
     case originalChevron
     case leadingArc
@@ -40,15 +58,18 @@ public enum HomeRoamingBackdropStyle: String, CaseIterable, Sendable {
 
 public struct HomeCardStylePreferences: Equatable, Sendable {
     public var featuredTitleStyle: HomeFeaturedTitleStyle
+    public var featuredBackdropStyle: HomeFeaturedBackdropStyle
     public var heartBackdropStyle: HomeHeartBackdropStyle
     public var roamingBackdropStyle: HomeRoamingBackdropStyle
 
     public init(
         featuredTitleStyle: HomeFeaturedTitleStyle,
+        featuredBackdropStyle: HomeFeaturedBackdropStyle,
         heartBackdropStyle: HomeHeartBackdropStyle,
         roamingBackdropStyle: HomeRoamingBackdropStyle
     ) {
         self.featuredTitleStyle = featuredTitleStyle
+        self.featuredBackdropStyle = featuredBackdropStyle
         self.heartBackdropStyle = heartBackdropStyle
         self.roamingBackdropStyle = roamingBackdropStyle
     }
@@ -193,6 +214,7 @@ public struct HomeFeedIssue: Identifiable, Equatable {
     public init() {}
     public var cardStyles = HomeCardStylePreferences(
         featuredTitleStyle: .centered,
+        featuredBackdropStyle: .meshGradient,
         heartBackdropStyle: .cornerWave,
         roamingBackdropStyle: .tidal
     )

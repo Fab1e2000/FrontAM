@@ -43,13 +43,97 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
     }
 
     public var detailBackdrop: AlbumArtworkBackdrop {
-        let rgb = detailBackdropRGB
-        return AlbumArtworkBackdrop(red: rgb.0, green: rgb.1, blue: rgb.2)
+        detailBackdrop(for: .meshGradient)
     }
 
     public var artistsBackground: Color {
-        let rgb = artistsBackgroundRGB
+        artistsBackground(for: .meshGradient)
+    }
+
+    public func detailBackdrop(for style: HomeFeaturedBackdropStyle) -> AlbumArtworkBackdrop {
+        let rgb = adjustedDetailRGB(for: style, isArtistsShelf: false)
+        return AlbumArtworkBackdrop(red: rgb.0, green: rgb.1, blue: rgb.2)
+    }
+
+    public func artistsBackground(for style: HomeFeaturedBackdropStyle) -> Color {
+        let rgb = adjustedDetailRGB(for: style, isArtistsShelf: true)
         return Color(.sRGB, red: rgb.0, green: rgb.1, blue: rgb.2)
+    }
+
+    private func adjustedDetailRGB(
+        for style: HomeFeaturedBackdropStyle,
+        isArtistsShelf: Bool
+    ) -> (Double, Double, Double) {
+        let blendParams: (t: Double, chromaScale: Double)? = switch style {
+        case .meshGradient: nil
+        case .swirl:        (t: 0.42, chromaScale: 0.92)
+        case .neuroNoise:   (t: 0.30, chromaScale: 0.92)
+        case .liquidMetal:  (t: 0.35, chromaScale: 0.62)
+        case .grainCorners: (t: 0.32, chromaScale: 0.84)
+        }
+        guard let blendParams else {
+            return isArtistsShelf ? artistsBackgroundRGB : detailBackdropRGB
+        }
+        let dark = meshStops.darkBase
+        let darkRGB = (Double(dark.x), Double(dark.y), Double(dark.z))
+        let midRGB = detailBackdropRGB
+        let effectiveT = isArtistsShelf ? max(0.18, blendParams.t - 0.09) : blendParams.t
+        let effectiveChroma = isArtistsShelf ? blendParams.chromaScale * 0.96 : blendParams.chromaScale
+        return Self.blendOKLab(from: darkRGB, to: midRGB, t: effectiveT, chromaScale: effectiveChroma)
+    }
+
+    private static func blendOKLab(
+        from c0: (Double, Double, Double),
+        to c1: (Double, Double, Double),
+        t: Double,
+        chromaScale: Double
+    ) -> (Double, Double, Double) {
+        let lab0 = ArtworkColorSpace.linearToOKLab(
+            r: ArtworkColorSpace.sRGBToLinear(c0.0, power: pow),
+            g: ArtworkColorSpace.sRGBToLinear(c0.1, power: pow),
+            b: ArtworkColorSpace.sRGBToLinear(c0.2, power: pow),
+            cubeRoot: cbrt
+        )
+        let lab1 = ArtworkColorSpace.linearToOKLab(
+            r: ArtworkColorSpace.sRGBToLinear(c1.0, power: pow),
+            g: ArtworkColorSpace.sRGBToLinear(c1.1, power: pow),
+            b: ArtworkColorSpace.sRGBToLinear(c1.2, power: pow),
+            cubeRoot: cbrt
+        )
+        let l = Float(min(0.95, max(0.06, lab0.l + (lab1.l - lab0.l) * t)))
+        let a = Float((lab0.a + (lab1.a - lab0.a) * t) * chromaScale)
+        let b = Float((lab0.b + (lab1.b - lab0.b) * t) * chromaScale)
+
+        let direct = ArtworkColorSpace.oklabToLinearSRGB(l: l, a: a, b: b)
+        let inGamut: SIMD3<Float>
+        if direct.x >= 0, direct.x <= 1, direct.y >= 0, direct.y <= 1, direct.z >= 0, direct.z <= 1 {
+            inGamut = direct
+        } else {
+            var low: Float = 0
+            var high: Float = 1
+            for _ in 0..<12 {
+                let mid = (low + high) * 0.5
+                let candidate = ArtworkColorSpace.oklabToLinearSRGB(l: l, a: a * mid, b: b * mid)
+                if candidate.x >= 0, candidate.x <= 1,
+                   candidate.y >= 0, candidate.y <= 1,
+                   candidate.z >= 0, candidate.z <= 1 {
+                    low = mid
+                } else {
+                    high = mid
+                }
+            }
+            let mapped = ArtworkColorSpace.oklabToLinearSRGB(l: l, a: a * low, b: b * low)
+            inGamut = SIMD3<Float>(
+                min(1, max(0, mapped.x)),
+                min(1, max(0, mapped.y)),
+                min(1, max(0, mapped.z))
+            )
+        }
+        return (
+            Double(ArtworkColorSpace.linearToSRGB(inGamut.x)),
+            Double(ArtworkColorSpace.linearToSRGB(inGamut.y)),
+            Double(ArtworkColorSpace.linearToSRGB(inGamut.z))
+        )
     }
 
     private var detailBackdropRGB: (Double, Double, Double) {
@@ -88,6 +172,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
         switch self {
         case .sakuraPink:
             return .init(
+                darkBase: .rgb(43, 6, 21),   // #2B0615
                 color0: .rgb(255, 77, 141),  // #FF4D8D
                 color1: .rgb(255, 172, 198), // #FFACC6
                 color2: .rgb(235, 16, 98),   // #EB1062
@@ -96,6 +181,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .crimsonRose:
             return .init(
+                darkBase: .rgb(41, 5, 11),   // #29050B
                 color0: .rgb(255, 61, 82),   // #FF3D52
                 color1: .rgb(255, 163, 173), // #FFA3AD
                 color2: .rgb(223, 18, 43),   // #DF122B
@@ -104,6 +190,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .coralOrange:
             return .init(
+                darkBase: .rgb(41, 13, 4),   // #290D04
                 color0: .rgb(255, 110, 56),  // #FF6E38
                 color1: .rgb(255, 186, 155), // #FFBA9B
                 color2: .rgb(235, 63, 10),   // #EB3F0A
@@ -112,6 +199,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .amberGold:
             return .init(
+                darkBase: .rgb(36, 20, 3),   // #241403
                 color0: .rgb(245, 166, 35),  // #F5A623
                 color1: .rgb(255, 213, 128), // #FFD580
                 color2: .rgb(212, 114, 8),   // #D47208
@@ -120,6 +208,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .forestGreen:
             return .init(
+                darkBase: .rgb(5, 33, 20),   // #052114
                 color0: .rgb(38, 202, 124),  // #26CA7C
                 color1: .rgb(150, 240, 196), // #96F0C4
                 color2: .rgb(13, 160, 91),   // #0DA05B
@@ -128,6 +217,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .lakeTeal:
             return .init(
+                darkBase: .rgb(4, 30, 33),   // #041E21
                 color0: .rgb(29, 200, 206),  // #1DC8CE
                 color1: .rgb(147, 237, 240), // #93EDF0
                 color2: .rgb(8, 149, 158),   // #08959E
@@ -136,6 +226,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .skyBlue:
             return .init(
+                darkBase: .rgb(6, 23, 46),   // #06172E
                 color0: .rgb(58, 160, 255),  // #3AA0FF
                 color1: .rgb(166, 214, 255), // #A6D6FF
                 color2: .rgb(18, 110, 235),  // #126EEB
@@ -144,6 +235,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .deepIndigo:
             return .init(
+                darkBase: .rgb(7, 13, 43),   // #070D2B
                 color0: .rgb(75, 107, 255),  // #4B6BFF
                 color1: .rgb(168, 184, 255), // #A8B8FF
                 color2: .rgb(38, 63, 217),   // #263FD9
@@ -152,6 +244,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .irisPurple:
             return .init(
+                darkBase: .rgb(20, 8, 54),   // #140836
                 color0: .rgb(139, 87, 255),  // #8B57FF
                 color1: .rgb(200, 179, 255), // #C8B3FF
                 color2: .rgb(91, 31, 245),   // #5B1FF5
@@ -160,6 +253,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .plumMagenta:
             return .init(
+                darkBase: .rgb(36, 6, 33),   // #240621
                 color0: .rgb(236, 76, 224),  // #EC4CE0
                 color1: .rgb(248, 172, 243), // #F8ACF3
                 color2: .rgb(184, 24, 173),  // #B818AD
@@ -168,6 +262,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
             )
         case .graphiteSilver:
             return .init(
+                darkBase: .rgb(20, 22, 28),  // #14161C
                 color0: .rgb(120, 128, 145), // #788091
                 color1: .rgb(180, 188, 203), // #B4BCCB
                 color2: .rgb(76, 83, 98),    // #4C5362
@@ -241,6 +336,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
 
 struct HomeRibbonShaderBackdrop: View {
     let action: HomeQuickAction
+    var style: HomeFeaturedBackdropStyle = .meshGradient
     var palette: HomeRibbonPalette? = nil
     let isActive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -249,18 +345,21 @@ struct HomeRibbonShaderBackdrop: View {
 
     var body: some View {
         let resolvedPalette = palette ?? HomeRibbonPalette.defaultPalette(for: action)
-        let preset = HomeMeshPreset.make(action: action, palette: resolvedPalette)
+        let preset = HomeMeshPreset.make(action: action, style: style, palette: resolvedPalette)
         let stops = preset.stops
         TimelineView(.animation(minimumInterval: 1 / 60, paused: !runs)) { _ in
             let simTime = HomeMeshMetalEngine.simTime(
                 for: preset.action,
+                style: preset.style,
                 initialPhase: preset.phaseOffset,
                 isReducedMotion: reduceMotion
             )
             Rectangle().fill(.white).colorEffect(
-                ShaderLibrary.bundle(.module).homeMeshPreview(
+                ShaderLibrary.bundle(.module).homeRibbonPreview(
                     .boundingRect,
                     .float(simTime),
+                    .float(Float(preset.style.shaderIndex)),
+                    .float4(stops.darkBase.x, stops.darkBase.y, stops.darkBase.z, 1),
                     .float4(stops.color0.x, stops.color0.y, stops.color0.z, 1),
                     .float4(stops.color1.x, stops.color1.y, stops.color1.z, 1),
                     .float4(stops.color2.x, stops.color2.y, stops.color2.z, 1),
@@ -274,13 +373,14 @@ struct HomeRibbonShaderBackdrop: View {
 
 struct HomeRibbonBackdrop: View {
     let action: HomeQuickAction
+    var style: HomeFeaturedBackdropStyle = .meshGradient
     var palette: HomeRibbonPalette? = nil
     let isActive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let resolvedPalette = palette ?? HomeRibbonPalette.defaultPalette(for: action)
-        let preset = HomeMeshPreset.make(action: action, palette: resolvedPalette)
+        let preset = HomeMeshPreset.make(action: action, style: style, palette: resolvedPalette)
         if HomeMeshMetalEngine.shared != nil {
             HomeMeshMetalViewRepresentable(
                 preset: preset,
@@ -290,7 +390,7 @@ struct HomeRibbonBackdrop: View {
             .accessibilityHidden(true)
         } else {
             LinearGradient(
-                colors: [preset.midSwiftUIColor, preset.veilSwiftUIColor],
+                colors: [preset.midSwiftUIColor, preset.fallbackTrailingSwiftUIColor],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
             )
@@ -300,6 +400,7 @@ struct HomeRibbonBackdrop: View {
 }
 
 private struct HomeMeshColorStops: Equatable {
+    var darkBase: SIMD4<Float>
     var color0: SIMD4<Float>
     var color1: SIMD4<Float>
     var color2: SIMD4<Float>
@@ -308,6 +409,7 @@ private struct HomeMeshColorStops: Equatable {
 
     func blended(toward target: HomeMeshColorStops, progress t: Float) -> HomeMeshColorStops {
         HomeMeshColorStops(
+            darkBase: simd_mix(darkBase, target.darkBase, SIMD4<Float>(repeating: t)),
             color0: simd_mix(color0, target.color0, SIMD4<Float>(repeating: t)),
             color1: simd_mix(color1, target.color1, SIMD4<Float>(repeating: t)),
             color2: simd_mix(color2, target.color2, SIMD4<Float>(repeating: t)),
@@ -323,8 +425,21 @@ private extension SIMD4 where Scalar == Float {
     }
 }
 
+private extension HomeFeaturedBackdropStyle {
+    var fixedShaderSpeed: Double? {
+        switch self {
+        case .meshGradient: nil
+        case .swirl: 0.45       // 1.00x * 0.45
+        case .neuroNoise: 0.85  // 1.00x * 0.85
+        case .liquidMetal: 0.75 // 1.00x * 0.75
+        case .grainCorners: 2.25 // 2.50x * 0.90
+        }
+    }
+}
+
 private struct HomeMeshPreset: Equatable {
     let action: HomeQuickAction
+    let style: HomeFeaturedBackdropStyle
     let phaseOffset: Double
     let distortion: Float
     let swirl: Float
@@ -338,20 +453,28 @@ private struct HomeMeshPreset: Equatable {
         Color(.sRGB, red: Double(stops.color0.x), green: Double(stops.color0.y), blue: Double(stops.color0.z))
     }
 
-    var veilSwiftUIColor: Color {
-        Color(.sRGB, red: Double(stops.veil.x), green: Double(stops.veil.y), blue: Double(stops.veil.z))
+    var fallbackTrailingSwiftUIColor: Color {
+        let c = style == .meshGradient ? stops.veil : stops.darkBase
+        return Color(.sRGB, red: Double(c.x), green: Double(c.y), blue: Double(c.z))
     }
 
-    var veilUIColor: UIColor {
-        UIColor(red: CGFloat(stops.veil.x), green: CGFloat(stops.veil.y), blue: CGFloat(stops.veil.z), alpha: 1)
+    var baseSurfaceSIMD: SIMD4<Float> {
+        style == .meshGradient ? stops.veil : stops.darkBase
     }
 
-    // Locked Paper MeshGradient parameters:
-    // speed randomly glides in 0.90x...1.45x (scaled by 0.85),
-    // distortion 0.62, swirl 0.30, grainMixer 0.00, grainOverlay 0.00, scale 1.00, rotation 0°
-    static func make(action: HomeQuickAction, palette: HomeRibbonPalette) -> HomeMeshPreset {
+    var baseSurfaceUIColor: UIColor {
+        let c = baseSurfaceSIMD
+        return UIColor(red: CGFloat(c.x), green: CGFloat(c.y), blue: CGFloat(c.z), alpha: 1)
+    }
+
+    static func make(
+        action: HomeQuickAction,
+        style: HomeFeaturedBackdropStyle,
+        palette: HomeRibbonPalette
+    ) -> HomeMeshPreset {
         HomeMeshPreset(
             action: action,
+            style: style,
             phaseOffset: action == .dailySongs ? 0.0 : 6.5,
             distortion: 0.62,
             swirl: 0.30,
@@ -446,6 +569,7 @@ final class HomeMeshSpeedTrack {
 
 private struct HomeMeshUniforms {
     var resolution: SIMD2<Float>
+    var pixelRatio: Float
     var time: Float
     var distortion: Float
     var swirl: Float
@@ -454,8 +578,8 @@ private struct HomeMeshUniforms {
     var scale: Float
     var rotation: Float
     var colorCount: Int32
-    var pad0: Float = 0
-    var pad1: Float = 0
+    var styleIndex: Int32
+    var darkBase: SIMD4<Float>
     var color0: SIMD4<Float>
     var color1: SIMD4<Float>
     var color2: SIMD4<Float>
@@ -468,9 +592,17 @@ private final class HomeMeshMetalEngine {
     static let clock = ForegroundAnimationClock()
     private static var speedTracks: [HomeQuickAction: HomeMeshSpeedTrack] = [:]
 
-    static func simTime(for action: HomeQuickAction, initialPhase: Double, isReducedMotion: Bool) -> Float {
+    static func simTime(
+        for action: HomeQuickAction,
+        style: HomeFeaturedBackdropStyle,
+        initialPhase: Double,
+        isReducedMotion: Bool
+    ) -> Float {
         if isReducedMotion {
             return Float(initialPhase)
+        }
+        if let fixedSpeed = style.fixedShaderSpeed {
+            return Float(initialPhase + clock.elapsed() * fixedSpeed)
         }
         let key: HomeQuickAction = action == .dailySongs ? .dailySongs : .styleDailySongs
         let track: HomeMeshSpeedTrack
@@ -562,7 +694,7 @@ private final class HomeMeshMTKView: MTKView, MTKViewDelegate {
         self.displayedStops = preset.stops
         super.init(frame: .zero, device: engine?.device)
         isOpaque = true
-        backgroundColor = preset.veilUIColor
+        backgroundColor = preset.baseSurfaceUIColor
         colorPixelFormat = .bgra8Unorm
         framebufferOnly = true
         autoResizeDrawable = true
@@ -570,10 +702,11 @@ private final class HomeMeshMTKView: MTKView, MTKViewDelegate {
         contentScaleFactor = 2.0
         preferredFramesPerSecond = 60
         isUserInteractionEnabled = false
+        let baseSurface = preset.baseSurfaceSIMD
         clearColor = MTLClearColor(
-            red: Double(preset.stops.veil.x),
-            green: Double(preset.stops.veil.y),
-            blue: Double(preset.stops.veil.z),
+            red: Double(baseSurface.x),
+            green: Double(baseSurface.y),
+            blue: Double(baseSurface.z),
             alpha: 1
         )
         delegate = self
@@ -608,11 +741,12 @@ private final class HomeMeshMTKView: MTKView, MTKViewDelegate {
         self.preset = preset
         self.isReducedMotion = isReducedMotion
         self.desiredActive = isActive
-        backgroundColor = preset.veilUIColor
+        backgroundColor = preset.baseSurfaceUIColor
+        let baseSurface = preset.baseSurfaceSIMD
         clearColor = MTLClearColor(
-            red: Double(preset.stops.veil.x),
-            green: Double(preset.stops.veil.y),
-            blue: Double(preset.stops.veil.z),
+            red: Double(baseSurface.x),
+            green: Double(baseSurface.y),
+            blue: Double(baseSurface.z),
             alpha: 1
         )
 
@@ -715,6 +849,7 @@ private final class HomeMeshMTKView: MTKView, MTKViewDelegate {
 
         let simTime = HomeMeshMetalEngine.simTime(
             for: preset.action,
+            style: preset.style,
             initialPhase: preset.phaseOffset,
             isReducedMotion: isReducedMotion
         )
@@ -723,6 +858,7 @@ private final class HomeMeshMTKView: MTKView, MTKViewDelegate {
 
         var uniforms = HomeMeshUniforms(
             resolution: SIMD2<Float>(Float(drawableSize.width), Float(drawableSize.height)),
+            pixelRatio: Float(contentScaleFactor),
             time: simTime,
             distortion: preset.distortion,
             swirl: preset.swirl,
@@ -731,6 +867,8 @@ private final class HomeMeshMTKView: MTKView, MTKViewDelegate {
             scale: preset.scale,
             rotation: preset.rotation,
             colorCount: 4,
+            styleIndex: preset.style.shaderIndex,
+            darkBase: displayedStops.darkBase,
             color0: displayedStops.color0,
             color1: displayedStops.color1,
             color2: displayedStops.color2,

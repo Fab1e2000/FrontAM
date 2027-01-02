@@ -67,11 +67,16 @@ public struct PlaylistDetailView: View {
     }
     @Environment(\.dailyRecommendationByline) private var featuredByline
     @Environment(\.dailyRecommendationPalette) private var dailyPalette
+    @Environment(\.dailyRecommendationBackdropStyle) private var dailyBackdropStyle
     private var isDailyRecommendation: Bool { featuredByline != nil && !isHotChart && featuredStyle == nil }
     private var artistsBackground: Color {
         if let featuredStyle { return featuredStyle.artistsBackground }
         if isHotChart { return Color(.sRGB, red: 107 / 255, green: 67 / 255, blue: 218 / 255) }
-        if let dailyPalette { return dailyPalette.artistsBackground }
+        if isDailyRecommendation {
+            return (dailyPalette ?? HomeRibbonPalette.defaultPalette(for: .dailySongs))
+                .artistsBackground(for: dailyBackdropStyle)
+        }
+        if let dailyPalette { return dailyPalette.artistsBackground(for: dailyBackdropStyle) }
         return DailyFeaturedArtists.backgroundColor
     }
     @Environment(\.openLibraryRoute) private var openRoute
@@ -163,7 +168,10 @@ public struct PlaylistDetailView: View {
     private var preparedBackdrop: AlbumArtworkBackdrop? {
         if let featuredStyle { return featuredStyle.backdrop }
         if isHotChart { return HomeMetrics.hotChartBackdrop }
-        if isDailyRecommendation { return dailyPalette?.detailBackdrop ?? HomeMetrics.dailyDetailBackdrop }
+        if isDailyRecommendation {
+            return (dailyPalette ?? HomeRibbonPalette.defaultPalette(for: .dailySongs))
+                .detailBackdrop(for: dailyBackdropStyle)
+        }
         if let preview = matchingPreview, preview.usesPlaceholderCover { return preview.albumBackdrop }
         let artwork = backgroundArtwork
         if let resolved = loadArtwork.provider.cachedBackdrop(for: artwork)
@@ -492,6 +500,7 @@ public struct PlaylistDetailView: View {
                             if let ribbonAction = featuredStyle.featuredRibbonAction {
                                 HomeRibbonBackdrop(
                                     action: ribbonAction,
+                                    style: featuredStyle.featuredRibbonBackdropStyle,
                                     palette: featuredStyle.featuredRibbonPalette,
                                     isActive: scenePhase != .background
                                 )
@@ -516,6 +525,7 @@ public struct PlaylistDetailView: View {
                     LibraryArtworkSurface(
                         content: HomeRibbonBackdrop(
                             action: isHotChart ? .hotSongs : .dailySongs,
+                            style: isHotChart ? .meshGradient : dailyBackdropStyle,
                             palette: isHotChart ? nil : dailyPalette,
                             isActive: scenePhase != .background
                         )
@@ -671,6 +681,7 @@ public struct PlaylistDetailView: View {
                         .background {
                             FeaturedPlaylistArtwork(
                                 action: ribbonAction,
+                                style: featuredStyle.featuredRibbonBackdropStyle,
                                 palette: featuredStyle.featuredRibbonPalette,
                                 backdrop: featuredStyle.backdrop
                             )
@@ -702,12 +713,14 @@ public struct PlaylistDetailView: View {
             } else if hasFeaturedHeader {
                 let effectiveBackdrop = isHotChart
                     ? HomeMetrics.hotChartBackdrop
-                    : (dailyPalette?.detailBackdrop ?? HomeMetrics.dailyDetailBackdrop)
+                    : (dailyPalette ?? HomeRibbonPalette.defaultPalette(for: .dailySongs))
+                        .detailBackdrop(for: dailyBackdropStyle)
                 Color.clear.aspectRatio(1.28, contentMode: .fit)
                     .fixedSize(horizontal: false, vertical: true)
                     .background {
                         FeaturedPlaylistArtwork(
                             action: isHotChart ? .hotSongs : .dailySongs,
+                            style: isHotChart ? .meshGradient : dailyBackdropStyle,
                             palette: isHotChart ? nil : dailyPalette,
                             backdrop: effectiveBackdrop
                         )

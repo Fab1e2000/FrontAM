@@ -278,6 +278,7 @@ public struct HomeQuickActionCardLabel: View {
                         } else if animated {
                             HomeRibbonBackdrop(
                                 action: item.action,
+                                style: item.action.usesFeaturedTitleLayout ? cardStyles.featuredBackdropStyle : .meshGradient,
                                 palette: item.ribbonPalette,
                                 isActive: coverVisible && scenePhase != .background
                             )

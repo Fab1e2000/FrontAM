@@ -85,4 +85,37 @@ final class HomeQuickActionBackdropTests: XCTestCase {
         // Re-reading the same timestamp does not advance phase (keeps zoom transitions locked).
         XCTAssertEqual(track.phase(at: 20.0), previousPhase, accuracy: 1e-9)
     }
+
+    func testHomeRibbonPaletteDetailBackdropsAdaptDarkToneAndChromaPerBackdropStyle() {
+        func luminance(_ r: Double, _ g: Double, _ b: Double) -> Double {
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+
+        for palette in HomeRibbonPalette.allCases {
+            let mesh = palette.detailBackdrop(for: .meshGradient)
+            XCTAssertEqual(mesh, palette.detailBackdrop)
+            let meshLum = luminance(mesh.red, mesh.green, mesh.blue)
+
+            for darkStyle in [
+                HomeFeaturedBackdropStyle.swirl,
+                .neuroNoise,
+                .liquidMetal,
+                .grainCorners,
+            ] {
+                let adapted = palette.detailBackdrop(for: darkStyle)
+                XCTAssertEqual(adapted.colorScheme, .dark, "\(palette) \(darkStyle)")
+                let adaptedLum = luminance(adapted.red, adapted.green, adapted.blue)
+                XCTAssertLessThan(adaptedLum, meshLum, "\(palette) \(darkStyle)")
+                XCTAssertGreaterThan(adaptedLum, 0.01, "\(palette) \(darkStyle)")
+            }
+
+            if palette != .graphiteSilver {
+                let swirl = palette.detailBackdrop(for: .swirl)
+                let liquid = palette.detailBackdrop(for: .liquidMetal)
+                let swirlChroma = max(swirl.red, swirl.green, swirl.blue) - min(swirl.red, swirl.green, swirl.blue)
+                let liquidChroma = max(liquid.red, liquid.green, liquid.blue) - min(liquid.red, liquid.green, liquid.blue)
+                XCTAssertLessThan(liquidChroma, swirlChroma, "\(palette) liquidMetal should temper chroma")
+            }
+        }
+    }
 }
