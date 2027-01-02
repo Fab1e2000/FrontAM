@@ -65,6 +65,7 @@ import XCTest
             var duration: Double { 246 }
             var progress: Double { 60 }
             var isCrossfadeEnabled: Bool { false }
+            var crossfadeAccessibilityLabel: String { "AutoMix 智能衔接" }
             var isShuffled: Bool { false }
             var repeatMode: PlayerRepeatMode { .off }
             var canPlayNext: Bool { false }

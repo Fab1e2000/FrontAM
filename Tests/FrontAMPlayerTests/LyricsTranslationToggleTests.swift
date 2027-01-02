@@ -778,6 +778,7 @@ struct LyricsTranslationToggleTests {
             var duration: Double { 200 }
             var progress: Double { 30 }
             var isCrossfadeEnabled: Bool { false }
+            var crossfadeAccessibilityLabel: String { "AutoMix 智能衔接" }
             var isShuffled: Bool { false }
             var repeatMode: PlayerRepeatMode { .off }
             var canPlayNext: Bool { false }

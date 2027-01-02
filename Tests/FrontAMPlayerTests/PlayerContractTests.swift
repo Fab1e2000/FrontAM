@@ -216,6 +216,7 @@ private struct TestTransition: ViewModifier {
         return PlayerTimelineAnchor(baseElapsed: progress, rate: isPlaying ? 1 : 0, duration: duration)
     }
     var isCrossfadeEnabled = false
+    var crossfadeAccessibilityLabel = "AutoMix 智能衔接"
     var isShuffled = false
     var repeatMode = PlayerRepeatMode.off
     var canPlayNext = true

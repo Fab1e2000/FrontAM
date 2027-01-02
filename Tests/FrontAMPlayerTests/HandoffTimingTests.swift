@@ -151,6 +151,7 @@ final class HandoffTimingTests: XCTestCase {
     var duration: Double { currentTrack?.duration ?? 0 }
     var progress: Double = 0
     var isCrossfadeEnabled = true
+    var crossfadeAccessibilityLabel: String { "AutoMix 智能衔接" }
     var isShuffled = false
     var repeatMode: PlayerRepeatMode = .off
     var canPlayNext = true

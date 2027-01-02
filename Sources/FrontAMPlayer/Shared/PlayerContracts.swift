@@ -302,6 +302,7 @@ public struct PlayerVisualHandoff: Equatable, Sendable {
     var timelineAnchor: PlayerTimelineAnchor { get }
     var visualHandoff: PlayerVisualHandoff? { get }
     var isCrossfadeEnabled: Bool { get }
+    var crossfadeAccessibilityLabel: String { get }
     var isShuffled: Bool { get }
     var repeatMode: PlayerRepeatMode { get }
     var canPlayNext: Bool { get }
@@ -427,6 +428,7 @@ public extension PlayerPlaybackSource {
     public var progress: Double { source.progress }
     public var timelineAnchor: PlayerTimelineAnchor { source.timelineAnchor }
     public var isCrossfadeEnabled: Bool { source.isCrossfadeEnabled }
+    public var crossfadeAccessibilityLabel: String { source.crossfadeAccessibilityLabel }
     public var isShuffled: Bool { source.isShuffled }
     public var repeatMode: PlayerRepeatMode { source.repeatMode }
     public var canPlayNext: Bool { source.canPlayNext }

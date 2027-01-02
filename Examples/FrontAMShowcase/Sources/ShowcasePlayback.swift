@@ -19,6 +19,7 @@ final class ShowcasePlayback: PlayerPlaybackSource, FrontAMTrackPlayback {
     private(set) var isShuffled = false
     private(set) var repeatMode: PlayerRepeatMode = .off
     private(set) var isCrossfadeEnabled = false
+    var crossfadeAccessibilityLabel: String { "AutoMix 智能衔接" }
 
     var tracks: [PlayerTrack] { queue.map(\.track) }
     var currentTrack: PlayerTrack? { queue.indices.contains(currentQueueIndex) ? queue[currentQueueIndex].track : nil }
