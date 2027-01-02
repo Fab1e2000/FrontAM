@@ -55,6 +55,7 @@ public struct HomeFeedView: View {
                         LazyHStack(spacing: cardSpacing) {
                             ForEach(model.quickActions) { item in
                                 HomeQuickActionCard(item: item, state: model.quickActionStates[item.action] ?? .idle,
+                                                    featuredTitleStyle: model.featuredTitleStyle,
                                                     sources: artworkSources, sourceID: "\(model.navigationOwnerID ?? "public"):quick:\(item.id)",
                                                     allowsImmediateFeedback: false,
                                                     captureSource: { quickActionSource = $0 }) {
@@ -117,6 +118,7 @@ public struct HomeFeedView: View {
 public struct HomeQuickActionCard: View {
     public let item: HomeQuickActionItem
     public let state: HomeQuickActionState
+    public let featuredTitleStyle: HomeFeaturedTitleStyle
     public var sources: LibraryArtworkSources? = nil
     public var sourceID: String? = nil
     public var allowsImmediateFeedback = true
@@ -150,7 +152,8 @@ public struct HomeQuickActionCard: View {
 
     @ViewBuilder private var cardButton: some View {
         let button = Button(action: activate) {
-            HomeQuickActionCardLabel(item: item, state: state, sources: artworkSources, sourceID: sourceIdentity)
+            HomeQuickActionCardLabel(item: item, state: state, featuredTitleStyle: featuredTitleStyle,
+                                     sources: artworkSources, sourceID: sourceIdentity)
         }
         if item.action.isPlaybackCard {
             button.buttonStyle(PlaybackCardButtonStyle())
@@ -167,6 +170,7 @@ public struct HomeQuickActionCard: View {
 
     public init(item: HomeQuickActionItem,
                 state: HomeQuickActionState,
+                featuredTitleStyle: HomeFeaturedTitleStyle,
                 sources: LibraryArtworkSources? = nil,
                 sourceID: String? = nil,
                 allowsImmediateFeedback: Bool = true,
@@ -174,6 +178,7 @@ public struct HomeQuickActionCard: View {
                 action: @escaping () -> Void) {
         self.item = item
         self.state = state
+        self.featuredTitleStyle = featuredTitleStyle
         self.sources = sources
         self.sourceID = sourceID
         self.allowsImmediateFeedback = allowsImmediateFeedback
@@ -206,6 +211,7 @@ private extension HomeQuickAction {
 public struct HomeQuickActionCardLabel: View {
     public let item: HomeQuickActionItem
     public let state: HomeQuickActionState
+    public let featuredTitleStyle: HomeFeaturedTitleStyle
     public let sources: LibraryArtworkSources
     public let sourceID: String
     @Environment(\.musicAppName) private var musicAppName
@@ -247,6 +253,7 @@ public struct HomeQuickActionCardLabel: View {
         let animated = item.action.hasAnimatedCover
         let artworkIsVisible = animated || showsArtwork && item.artwork != nil && hasVisibleArtwork
         return HomeQuickActionCardContent(item: item, state: state,
+                                   featuredTitleStyle: featuredTitleStyle,
                                    textColor: artworkIsVisible ? .white : .primary,
                                    eyebrowColor: artworkIsVisible ? .white.opacity(0.75) : .secondary,
                                    secondaryColor: artworkIsVisible ? .white.opacity(0.85) : .secondary)
@@ -301,10 +308,12 @@ public struct HomeQuickActionCardLabel: View {
 
     public init(item: HomeQuickActionItem,
                 state: HomeQuickActionState,
+                featuredTitleStyle: HomeFeaturedTitleStyle,
                 sources: LibraryArtworkSources,
                 sourceID: String) {
         self.item = item
         self.state = state
+        self.featuredTitleStyle = featuredTitleStyle
         self.sources = sources
         self.sourceID = sourceID
     }
@@ -313,6 +322,7 @@ public struct HomeQuickActionCardLabel: View {
 public struct HomeQuickActionCardContent: View {
     public let item: HomeQuickActionItem
     public let state: HomeQuickActionState
+    public var featuredTitleStyle: HomeFeaturedTitleStyle = .centered
     public let textColor: Color
     public let eyebrowColor: Color
     public let secondaryColor: Color
@@ -336,30 +346,52 @@ public struct HomeQuickActionCardContent: View {
 
     public var body: some View {
         if item.action.usesFeaturedTitleLayout {
-            Text(item.action.title)
-                .font(.system(size: featuredTitleSize, weight: .semibold))
-                .foregroundStyle(textColor)
-                .lineLimit(1)
-                .minimumScaleFactor(0.5)
-                .padding(.horizontal, 16)
-                .padding(.bottom, heroHeight * 0.03)
-                .frame(width: heroWidth, height: heroHeight)
-                .overlay(alignment: .bottomLeading) {
-                    // Anchor the credits to the same last baseline as the radar card's title.
-                    Text(HomeQuickAction.privateRadar.title)
+            switch featuredTitleStyle {
+            case .centered:
+                Text(item.action.title)
+                    .font(.system(size: featuredTitleSize, weight: .semibold))
+                    .foregroundStyle(textColor)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, heroHeight * 0.03)
+                    .frame(width: heroWidth, height: heroHeight)
+                    .overlay(alignment: .bottomLeading) {
+                        // Anchor the credits to the same last baseline as the radar card's title.
+                        Text(HomeQuickAction.privateRadar.title)
+                            .font(.subheadline.weight(.semibold))
+                            .hidden()
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .overlay(alignment: Alignment(horizontal: .leading, vertical: .lastTextBaseline)) {
+                                featuredCaption(state == .idle ? item.subtitle : featuredEyebrow)
+                                    .lineSpacing(featuredCreditLineSpacing)
+                                    .lineLimit(textSize.isAccessibilitySize ? 2 : 3)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding([.leading, .bottom], DesignTokens.Spacing.heroCardInset)
+                            .padding(.trailing, 14)
+                    }
+            case .bottomLeading:
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.action.title)
                         .font(.subheadline.weight(.semibold))
-                        .hidden()
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: Alignment(horizontal: .leading, vertical: .lastTextBaseline)) {
-                            featuredCaption(state == .idle ? item.subtitle : featuredEyebrow)
-                                .lineSpacing(featuredCreditLineSpacing)
-                                .lineLimit(textSize.isAccessibilitySize ? 2 : 3)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding([.leading, .bottom], DesignTokens.Spacing.heroCardInset)
-                        .padding(.trailing, 14)
+                        .foregroundStyle(textColor)
+                        .lineLimit(textSize.isAccessibilitySize ? nil : 1)
+                    let caption = state == .idle ? item.subtitle : featuredEyebrow
+                    if !caption.isEmpty {
+                        featuredCaption(caption)
+                            .lineSpacing(featuredCreditLineSpacing)
+                            .lineLimit(textSize.isAccessibilitySize ? 2 : 3)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .multilineTextAlignment(.leading)
+                .padding([.leading, .bottom], DesignTokens.Spacing.heroCardInset)
+                .padding(.trailing, 14)
+                .frame(width: heroWidth, height: heroHeight, alignment: .bottomLeading)
+            }
         } else {
             standardContent
         }

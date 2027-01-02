@@ -259,6 +259,16 @@ func initialDetailContainerSize(chrome: FrontAMNavigationChrome?) -> CGSize {
     return .zero
 }
 
+private struct CollectionContainerGeometry: Equatable, Sendable {
+    var size: CGSize = .zero
+    var leadingSafeArea: CGFloat = 0
+    var trailingSafeArea: CGFloat = 0
+
+    var horizontalSafeArea: EdgeInsets {
+        EdgeInsets(top: 0, leading: leadingSafeArea, bottom: 0, trailing: trailingSafeArea)
+    }
+}
+
 private struct CollectionDetailContent: View {
     @State private var coverSize: CGSize?
     let detail: CollectionDetail
@@ -287,8 +297,10 @@ private struct CollectionDetailContent: View {
     @State private var pendingSortedPlay = false
     @State private var isConfirmingAlbumDeletion = false
     @State private var headerScrollDistance = PlaylistScrollDistance()
-    @State private var containerSize: CGSize = .zero
+    @State private var containerGeometry = CollectionContainerGeometry()
     @State private var searchProjection = AsyncListProjection<TrackFilterProjectionInput, TrackFilterProjectionResult>()
+
+    private var horizontalSafeArea: EdgeInsets { containerGeometry.horizontalSafeArea }
 
     private var usesDefaultFavoritesStyle: Bool {
         if case .favorites = detail.artwork { return true }
@@ -300,7 +312,7 @@ private struct CollectionDetailContent: View {
     }
 
     private var effectiveContainerSize: CGSize {
-        if containerSize.width > 0, containerSize.height > 0 { return containerSize }
+        if containerGeometry.size.width > 0, containerGeometry.size.height > 0 { return containerGeometry.size }
         return initialDetailContainerSize(chrome: chrome)
     }
 
@@ -311,7 +323,7 @@ private struct CollectionDetailContent: View {
         return size.width > size.height
     }
     private var usesSplitHeader: Bool { isRegularLandscape && !textSize.isAccessibilitySize }
-    private var usesImmersiveHeader: Bool { immersiveEnabled && !usesDefaultFavoritesStyle && sizeClass != .regular && !usesSplitHeader }
+    private var usesImmersiveHeader: Bool { immersiveEnabled && !usesDefaultFavoritesStyle && !isRegularLandscape && !usesSplitHeader }
     private var stackedCoverSide: CGFloat {
         if textSize.isAccessibilitySize && !usesDefaultFavoritesStyle { return 180 }
         let width = effectiveContainerSize.width
@@ -335,9 +347,19 @@ private struct CollectionDetailContent: View {
         Group {
             if detail.kind == .album { nativeAlbumList } else { legacyList }
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { _, newSize in
-            if abs(containerSize.width - newSize.width) > 0.5 || abs(containerSize.height - newSize.height) > 0.5 {
-                containerSize = newSize
+        .onGeometryChange(for: CollectionContainerGeometry.self) { proxy in
+            CollectionContainerGeometry(
+                size: proxy.size,
+                leadingSafeArea: proxy.safeAreaInsets.leading,
+                trailingSafeArea: proxy.safeAreaInsets.trailing
+            )
+        } action: { _, geometry in
+            let sizeChanged = abs(containerGeometry.size.width - geometry.size.width) > 0.5
+                || abs(containerGeometry.size.height - geometry.size.height) > 0.5
+            let insetsChanged = abs(containerGeometry.leadingSafeArea - geometry.leadingSafeArea) > 0.5
+                || abs(containerGeometry.trailingSafeArea - geometry.trailingSafeArea) > 0.5
+            if sizeChanged || insetsChanged {
+                containerGeometry = geometry
             }
         }
         .environment(\.collectionPagePalette, palette)
@@ -620,7 +642,8 @@ private struct CollectionDetailContent: View {
             if usesImmersiveHeader {
                 ImmersiveCollectionHeaderArtwork(
                     pageBackground: pageBackground,
-                    isZoomAlignmentTarget: detail.kind == .album || !usesDefaultFavoritesStyle
+                    isZoomAlignmentTarget: detail.kind == .album || !usesDefaultFavoritesStyle,
+                    horizontalBleed: horizontalSafeArea
                 ) {
                     ArtworkView(
                         artwork: displayedArtwork,

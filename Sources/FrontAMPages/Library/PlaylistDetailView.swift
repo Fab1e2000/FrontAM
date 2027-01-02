@@ -59,7 +59,7 @@ public struct PlaylistDetailView: View {
         return size.width > size.height
     }
     private var usesSplitHeader: Bool { (isRegularLandscape || isCompactLandscape) && !textSize.isAccessibilitySize }
-    private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && sizeClass != .regular && !usesSplitHeader }
+    private var usesImmersiveHeader: Bool { immersiveEnabled && !hasFeaturedHeader && !isRegularLandscape && !isCompactLandscape && !usesSplitHeader }
     private var stackedCoverSide: CGFloat {
         let width = effectiveContainerSize.width
         guard sizeClass == .regular, width > 0 else { return Self.coverSize }

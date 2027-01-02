@@ -378,7 +378,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let albumTitleChanged = model.rowStyle == .trackNumber && previousTitle != model.title
         let albumPlaybackChanged = model.rowStyle == .trackNumber && playbackVisualsChanged
         guard songsChanged || structureChanged || globalAppearanceChanged || albumTitleChanged || footerContentChanged
-            || (ids.isEmpty && model.footer != nil) else {
+            || allowsHeaderOverflowChanged || (ids.isEmpty && model.footer != nil) else {
             if albumPlaybackChanged, let songID = environment.songRowPlayback?.currentSongID,
                let id = rowPositions.first(where: { $0.songID == songID }),
                source.indexPath(for: .song(id)) != nil {
@@ -418,7 +418,7 @@ public final class PlaylistTracksController: UICollectionViewController, UIColle
         let isNewAppearance = previous.numberOfItems == 0
         let reloadsFooter = footerContentChanged && previous.indexOfItem(.footer) != nil && model.footer != nil
         if !isNewAppearance {
-            if structureChanged || globalAppearanceChanged || albumTitleChanged {
+            if structureChanged || globalAppearanceChanged || albumTitleChanged || allowsHeaderOverflowChanged {
                 if model.header != nil && previousHeader { reconfigured.append(.header) }
                 if model.banner != nil && previousBanner { reconfigured.append(.banner) }
             }

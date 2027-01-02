@@ -4,6 +4,11 @@ import Observation
 
 public enum HomeContentStyle: Equatable { case artwork, favorites, daily }
 
+public enum HomeFeaturedTitleStyle: String, CaseIterable, Sendable {
+    case centered
+    case bottomLeading
+}
+
 public enum HomeQuickAction: String, CaseIterable, Identifiable {
     case dailySongs, styleDailySongs, hotSongs, heartMode, privateRadar, privateRoaming, similarSongs
 
@@ -141,6 +146,7 @@ public struct HomeFeedIssue: Identifiable, Equatable {
 
 @MainActor @Observable public final class HomeContentModel {
     public init() {}
+    public var featuredTitleStyle: HomeFeaturedTitleStyle = .centered
     public var quickActions: [HomeQuickActionItem] = []
     public var quickActionStates: [HomeQuickAction: HomeQuickActionState] = [:]
     public var quickActionRoute: LibraryRoute?
