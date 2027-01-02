@@ -2,6 +2,7 @@ import FrontAMCore
 import SwiftUI
 
 struct RoamingFanBackdrop: View {
+    let style: HomeRoamingBackdropStyle
     let isActive: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var clock = PausableAnimationClock()
@@ -14,7 +15,11 @@ struct RoamingFanBackdrop: View {
             let seconds = clock.elapsed(at: tick.date) * Self.playbackRate
             let phase = reduceMotion ? 0 : seconds.truncatingRemainder(dividingBy: 11.06)
             Rectangle().fill(.white).colorEffect(
-                ShaderLibrary.bundle(.module).roamingFan(.boundingRect, .float(Float(phase)))
+                ShaderLibrary.bundle(.module).roamingFan(
+                    .boundingRect,
+                    .float(Float(phase)),
+                    .float(style.shaderIndex)
+                )
             )
         }
         .onAppear { clock.setActive(runs) }

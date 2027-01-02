@@ -239,6 +239,39 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
     }
 }
 
+struct HomeRibbonShaderBackdrop: View {
+    let action: HomeQuickAction
+    var palette: HomeRibbonPalette? = nil
+    let isActive: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var runs: Bool { isActive && !reduceMotion }
+
+    var body: some View {
+        let resolvedPalette = palette ?? HomeRibbonPalette.defaultPalette(for: action)
+        let preset = HomeMeshPreset.make(action: action, palette: resolvedPalette)
+        let stops = preset.stops
+        TimelineView(.animation(minimumInterval: 1 / 60, paused: !runs)) { _ in
+            let simTime = HomeMeshMetalEngine.simTime(
+                for: preset.action,
+                initialPhase: preset.phaseOffset,
+                isReducedMotion: reduceMotion
+            )
+            Rectangle().fill(.white).colorEffect(
+                ShaderLibrary.bundle(.module).homeMeshPreview(
+                    .boundingRect,
+                    .float(simTime),
+                    .float4(stops.color0.x, stops.color0.y, stops.color0.z, 1),
+                    .float4(stops.color1.x, stops.color1.y, stops.color1.z, 1),
+                    .float4(stops.color2.x, stops.color2.y, stops.color2.z, 1),
+                    .float4(stops.color3.x, stops.color3.y, stops.color3.z, 1)
+                )
+            )
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 struct HomeRibbonBackdrop: View {
     let action: HomeQuickAction
     var palette: HomeRibbonPalette? = nil

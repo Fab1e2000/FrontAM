@@ -9,6 +9,51 @@ public enum HomeFeaturedTitleStyle: String, CaseIterable, Sendable {
     case bottomLeading
 }
 
+public enum HomeHeartBackdropStyle: String, CaseIterable, Sendable {
+    case originalChevron
+    case leadingArc
+    case cornerWave
+    case diagonalStrata
+    case leftEdgeFan
+    case eccentricCircles
+}
+
+public enum HomeRoamingBackdropStyle: String, CaseIterable, Sendable {
+    case originalFan
+    case tidal
+    case asymmetricFan
+    case dome
+    case strata
+    case sail
+
+    var shaderIndex: Float {
+        switch self {
+        case .originalFan: 0
+        case .tidal: 1
+        case .asymmetricFan: 2
+        case .dome: 3
+        case .strata: 4
+        case .sail: 5
+        }
+    }
+}
+
+public struct HomeCardStylePreferences: Equatable, Sendable {
+    public var featuredTitleStyle: HomeFeaturedTitleStyle
+    public var heartBackdropStyle: HomeHeartBackdropStyle
+    public var roamingBackdropStyle: HomeRoamingBackdropStyle
+
+    public init(
+        featuredTitleStyle: HomeFeaturedTitleStyle,
+        heartBackdropStyle: HomeHeartBackdropStyle,
+        roamingBackdropStyle: HomeRoamingBackdropStyle
+    ) {
+        self.featuredTitleStyle = featuredTitleStyle
+        self.heartBackdropStyle = heartBackdropStyle
+        self.roamingBackdropStyle = roamingBackdropStyle
+    }
+}
+
 public enum HomeQuickAction: String, CaseIterable, Identifiable {
     case dailySongs, styleDailySongs, hotSongs, heartMode, privateRadar, privateRoaming, similarSongs
 
@@ -146,7 +191,11 @@ public struct HomeFeedIssue: Identifiable, Equatable {
 
 @MainActor @Observable public final class HomeContentModel {
     public init() {}
-    public var featuredTitleStyle: HomeFeaturedTitleStyle = .centered
+    public var cardStyles = HomeCardStylePreferences(
+        featuredTitleStyle: .centered,
+        heartBackdropStyle: .cornerWave,
+        roamingBackdropStyle: .tidal
+    )
     public var quickActions: [HomeQuickActionItem] = []
     public var quickActionStates: [HomeQuickAction: HomeQuickActionState] = [:]
     public var quickActionRoute: LibraryRoute?

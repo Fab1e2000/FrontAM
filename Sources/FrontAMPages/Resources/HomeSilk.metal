@@ -152,3 +152,57 @@ fragment float4 homeMeshFragment(
 
     return float4(color, clamp(opacity, 0.0f, 1.0f));
 }
+
+[[ stitchable ]] half4 homeMeshPreview(
+    float2 position,
+    half4 source,
+    float4 bounds,
+    float time,
+    float4 c0,
+    float4 c1,
+    float4 c2,
+    float4 c3
+) {
+    float2 res = max(bounds.zw, float2(1.0f));
+    float2 norm = saturate((position - bounds.xy) / res);
+    float2 pos = float2(norm.x * 2.0f - 1.0f, 1.0f - norm.y * 2.0f);
+    float coverBox = max(res.x, res.y);
+    float2 objectUV = (pos * 0.5f) * (res / coverBox);
+    float2 uv = objectUV + 0.5f;
+
+    constexpr float firstFrameOffset = 41.5f;
+    constexpr float distortion = 0.62f;
+    constexpr float swirl = 0.30f;
+    float t = 0.5f * (time + firstFrameOffset);
+
+    float radius = smoothstep(0.0f, 1.0f, length(uv - 0.5f));
+    float center = 1.0f - radius;
+    for (float i = 1.0f; i <= 2.0f; i += 1.0f) {
+        uv.x += distortion * center / i
+            * sin(t + i * 0.4f * smoothstep(0.0f, 1.0f, uv.y))
+            * cos(0.2f * t + i * 2.4f * smoothstep(0.0f, 1.0f, uv.y));
+        uv.y += distortion * center / i
+            * cos(t + i * 2.0f * smoothstep(0.0f, 1.0f, uv.x));
+    }
+
+    float2 uvRotated = uv - float2(0.5f);
+    float angle = 3.0f * swirl * radius;
+    uvRotated = meshRotate(uvRotated, -angle);
+    uvRotated += float2(0.5f);
+
+    float4 stops[4] = {c0, c1, c2, c3};
+    float3 color = float3(0.0f);
+    float totalWeight = 0.0f;
+
+    for (int i = 0; i < 4; i++) {
+        float2 p = meshColorPosition(i, t);
+        float4 stop = stops[i];
+        float dist = pow(length(uvRotated - p), 3.5f);
+        float weight = 1.0f / (dist + 1e-3f);
+        color += stop.rgb * weight;
+        totalWeight += weight;
+    }
+
+    color /= max(1e-4f, totalWeight);
+    return half4(half3(saturate(color)), 1.0h) * source.a;
+}
