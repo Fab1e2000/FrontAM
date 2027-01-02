@@ -5,6 +5,7 @@ public enum LibraryToast {
     case error(String)
     case favorited, unfavorited, pinned, unpinned
     case playingNext, addedToQueue
+    case sleepTimerSet(String), sleepTimerCancelled
     case addedToPlaylist(count: Int, title: String, artwork: Artwork, playlistID: String)
     case addedToPlaylists(count: Int, playlistCount: Int)
     case movedToFolder(folderName: String, folderID: String)
@@ -18,6 +19,8 @@ public enum LibraryToast {
         case .unpinned: coreText("已取消置顶")
         case .playingNext: coreText("下个播放")
         case .addedToQueue: coreText("已添加到队列")
+        case .sleepTimerSet(let label): coreText("睡眠定时：\(label)")
+        case .sleepTimerCancelled: coreText("已关闭睡眠定时")
         case .addedToPlaylist(let count, _, _, _): coreText("已添加\(count)首歌曲")
         case .addedToPlaylists(let count, let playlists): coreText("已将\(count)首歌曲添加到\(playlists)个播放列表")
         case .movedToFolder(let name, _): coreText("已移至\(name)")
@@ -33,6 +36,8 @@ public enum LibraryToast {
         case .unpinned: "pin.slash"
         case .playingNext: "text.line.first.and.arrowtriangle.forward"
         case .addedToQueue: "text.line.last.and.arrowtriangle.forward"
+        case .sleepTimerSet: "moon.zzz.fill"
+        case .sleepTimerCancelled: "moon.zzz"
         case .addedToPlaylist, .addedToPlaylists: "text.badge.plus"
         case .movedToFolder: "folder"
         }
@@ -98,8 +103,8 @@ public final class LibraryToastCenter {
         switch toast {
         case .error: LibraryHaptics.error()
         case .playingNext, .addedToQueue: LibraryHaptics.impact()
-        case .addedToPlaylist, .addedToPlaylists: LibraryHaptics.success()
-        case .favorited, .unfavorited, .pinned, .unpinned, .movedToFolder: break
+        case .addedToPlaylist, .addedToPlaylists, .sleepTimerSet: LibraryHaptics.success()
+        case .favorited, .unfavorited, .pinned, .unpinned, .movedToFolder, .sleepTimerCancelled: break
         }
         let presentation = Presentation(toast: toast)
         current = presentation

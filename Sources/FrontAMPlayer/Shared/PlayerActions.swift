@@ -27,6 +27,7 @@ public struct PlayerAudioQuality: Equatable, Sendable {
     var artistTitle: String
     var artists: [SongRowAction]
     var extras: [SongRowAction]
+    var sleepTimer: PlayerSleepTimer? = nil
 
     var nativeItems: [UIMenuElement] {
         func action(_ item: SongRowAction) -> UIAction {
@@ -44,6 +45,36 @@ public struct PlayerAudioQuality: Equatable, Sendable {
         var result: [UIMenuElement] = [quick]
         if !navigation.isEmpty { result.append(UIMenu(options: .displayInline, children: navigation)) }
         if !extras.isEmpty { result.append(UIMenu(options: .displayInline, children: extras.map(action))) }
+        if let sleepTimer {
+            let offGroup = UIMenu(options: .displayInline, children: [
+                UIAction(
+                    title: playerText("关闭"),
+                    state: sleepTimer.mode == .off ? .on : .off
+                ) { _ in sleepTimer.select(nil) }
+            ])
+            let timedGroup = UIMenu(
+                options: .displayInline,
+                children: PlayerSleepTimerPreset.timedPresets.map { preset in
+                    UIAction(
+                        title: preset.menuTitle,
+                        state: sleepTimer.activePreset == preset ? .on : .off
+                    ) { _ in sleepTimer.select(preset) }
+                }
+            )
+            let endGroup = UIMenu(options: .displayInline, children: [
+                UIAction(
+                    title: PlayerSleepTimerPreset.endOfTrack.menuTitle,
+                    state: sleepTimer.mode == .endOfTrack ? .on : .off
+                ) { _ in sleepTimer.select(.endOfTrack) }
+            ])
+            let sleepMenu = UIMenu(
+                title: playerText("睡眠定时"),
+                subtitle: sleepTimer.statusSubtitle(),
+                image: UIImage(systemName: sleepTimer.isActive ? "moon.zzz.fill" : "moon.zzz"),
+                children: [offGroup, timedGroup, endGroup]
+            )
+            result.append(UIMenu(options: .displayInline, children: [sleepMenu]))
+        }
         return result
     }
 }
@@ -66,6 +97,52 @@ struct ReferenceSongMenuContents: View {
         }
         if !configuration.extras.isEmpty {
             Section { ForEach(configuration.extras) { item in action(item) } }
+        }
+        if let sleepTimer = configuration.sleepTimer {
+            Section {
+                Menu {
+                    Section {
+                        Button {
+                            sleepTimer.select(nil)
+                        } label: {
+                            if sleepTimer.mode == .off {
+                                Label(playerText("关闭"), systemImage: "checkmark")
+                            } else {
+                                Text(playerText("关闭"))
+                            }
+                        }
+                    }
+                    Section {
+                        ForEach(PlayerSleepTimerPreset.timedPresets) { preset in
+                            Button {
+                                sleepTimer.select(preset)
+                            } label: {
+                                if sleepTimer.activePreset == preset {
+                                    Label(preset.menuTitle, systemImage: "checkmark")
+                                } else {
+                                    Text(preset.menuTitle)
+                                }
+                            }
+                        }
+                    }
+                    Section {
+                        Button {
+                            sleepTimer.select(.endOfTrack)
+                        } label: {
+                            if sleepTimer.mode == .endOfTrack {
+                                Label(PlayerSleepTimerPreset.endOfTrack.menuTitle, systemImage: "checkmark")
+                            } else {
+                                Text(PlayerSleepTimerPreset.endOfTrack.menuTitle)
+                            }
+                        }
+                    }
+                } label: {
+                    Label(
+                        sleepTimer.compactMenuTitle,
+                        systemImage: sleepTimer.isActive ? "moon.zzz.fill" : "moon.zzz"
+                    )
+                }
+            }
         }
     }
     private func action(_ item: SongRowAction) -> some View {
@@ -91,6 +168,7 @@ struct ReferenceSongMenuContents: View {
     public var playSimilar: ((PlayerTrack) -> Void)? = nil
     public var canPlaySimilar: (PlayerTrack) -> Bool = { _ in false }
     public let singAlong = PlayerSingAlong()
+    public let sleepTimer = PlayerSleepTimer()
     public init(isFavorite: @escaping (String) -> Bool, toggleFavorite: @escaping (String) -> Void,
          addToPlaylist: @escaping (String) -> Void, openAlbum: @escaping (String) -> Void,
          openArtist: @escaping (String) -> Void, artistNames: ((String) -> [String])? = nil,
@@ -177,7 +255,7 @@ public struct MiniPlayerTrackMenuButton: View {
 
     public var body: some View {
         if let track, actions != nil {
-            SongMenuHost(track: track) { configuration in
+            SongMenuHost(track: track, includesSleepTimer: true) { configuration in
                 Menu {
                     ReferenceSongMenuContents(configuration: configuration)
                 } label: {
@@ -208,6 +286,7 @@ struct SongMenuHost<Content: View>: View {
     let track: PlayerTrack
     var play: (() -> Void)? = nil
     var extras: [SongRowAction] = []
+    var includesSleepTimer = false
     @ViewBuilder let content: (SongMenuConfiguration) -> Content
     @Environment(PlayerActions.self) private var actions
     @Environment(PlayerState.self) private var player
@@ -248,7 +327,15 @@ struct SongMenuHost<Content: View>: View {
         let artists = actions.artistNames(for: track).enumerated().map { index, name in
             SongRowAction(id: "artist/\(index)", title: name, systemImage: "music.microphone") { actions.openArtist(name, track: track) }
         }
-        return .init(primary: primary, secondary: secondary, artistTitle: "查看艺人", artists: artists, extras: extras)
+        let activeSleepTimer = (includesSleepTimer && actions.sleepTimer.onSelect != nil) ? actions.sleepTimer : nil
+        return .init(
+            primary: primary,
+            secondary: secondary,
+            artistTitle: "查看艺人",
+            artists: artists,
+            extras: extras,
+            sleepTimer: activeSleepTimer
+        )
     }
 }
 

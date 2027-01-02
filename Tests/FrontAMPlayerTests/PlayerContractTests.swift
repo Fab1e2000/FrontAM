@@ -189,6 +189,47 @@ import Observation
         XCTAssertEqual(lyrics.activeLine(at: 8), 7)
     }
 
+    func testSleepTimerMenuFormatsCountdownAndExcludesQueueRowMenus() throws {
+        let owner = TestPlaybackSource()
+        let player = PlayerState(source: owner)
+        let track = try XCTUnwrap(owner.currentTrack)
+        let actions = PlayerActions(
+            isFavorite: { _ in false },
+            toggleFavorite: { _ in },
+            addToPlaylist: { _ in },
+            openAlbum: { _ in },
+            openArtist: { _ in }
+        )
+        var selectedPresets: [PlayerSleepTimerPreset?] = []
+        actions.sleepTimer.onSelect = { selectedPresets.append($0) }
+
+        var queueRowConfig: SongMenuConfiguration?
+        let queueMenu = SongMenuHost(track: track, play: {}) { value in
+            queueRowConfig = value
+            return Color.clear
+        }
+        XCTAssertNotNil(ImageRenderer(content: queueMenu.environment(player).environment(actions).frame(width: 4, height: 4)).uiImage)
+        XCTAssertNil(queueRowConfig?.sleepTimer)
+
+        var nowPlayingConfig: SongMenuConfiguration?
+        let playerMenu = SongMenuHost(track: track, includesSleepTimer: true) { value in
+            nowPlayingConfig = value
+            return Color.clear
+        }
+        XCTAssertNotNil(ImageRenderer(content: playerMenu.environment(player).environment(actions).frame(width: 4, height: 4)).uiImage)
+        let timer = try XCTUnwrap(nowPlayingConfig?.sleepTimer)
+        XCTAssertNil(timer.statusSubtitle())
+
+        let base = Date(timeIntervalSince1970: 1_000_000)
+        timer.syncMode(.countdown(preset: .minutes30, endsAt: base.addingTimeInterval(18 * 60 + 5)))
+        XCTAssertEqual(timer.statusSubtitle(at: base), "剩余 18:05")
+        XCTAssertEqual(PlayerSleepTimer.formatCountdown(3661), "1:01:01")
+
+        timer.select(.endOfTrack)
+        timer.select(nil)
+        XCTAssertEqual(selectedPresets, [.endOfTrack, nil])
+    }
+
     private func makeServices() -> PlayerServices {
         PlayerServices(actions: PlayerActions(isFavorite: { _ in false }, toggleFavorite: { _ in },
             addToPlaylist: { _ in }, openAlbum: { _ in }, openArtist: { _ in }),

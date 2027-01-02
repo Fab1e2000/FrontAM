@@ -85,7 +85,14 @@ public struct PlayerArtworkRequest: Hashable, Sendable {
     }
 }
 
-public enum PlayerNotice { case favorited, unfavorited, playingNext, addedToQueue }
+public enum PlayerNotice: Equatable, Sendable {
+    case favorited
+    case unfavorited
+    case playingNext
+    case addedToQueue
+    case sleepTimerSet(String)
+    case sleepTimerCancelled
+}
 
 enum PlayerResources {
     static let bundle = Bundle.module

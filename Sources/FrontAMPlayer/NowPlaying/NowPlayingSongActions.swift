@@ -6,7 +6,7 @@ struct NowPlayingSongActions: View {
     let track: PlayerTrack
     @Environment(\.nowPlayingControlScale) private var controlScale
     var body: some View {
-        SongMenuHost(track: track) { configuration in
+        SongMenuHost(track: track, includesSleepTimer: true) { configuration in
             HStack(spacing: ReferenceNowPlayingLayout.actionSpacing * controlScale) {
                 FavoriteButton(track: track, playerStyle: true)
                 NowPlayingMenuButton(track: track) { configuration.nativeItems }
