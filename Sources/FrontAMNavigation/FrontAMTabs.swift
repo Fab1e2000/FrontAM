@@ -666,7 +666,9 @@ extension FrontAMTabs {
             if nav.viewControllers.count > 1 {
                 // UIKit handles the native iPhone pop on reselection.
                 if UIDevice.current.userInterfaceIdiom == .pad {
-                    nav.popToRootViewController(animated: true)
+                    nav.popToRootViewController(
+                        animated: nav.viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
+                    )
                 }
                 return false
             }
@@ -674,7 +676,9 @@ extension FrontAMTabs {
                 var didScroll = false
                 for columnNav in host.visibleColumnNavigationControllers() {
                     if columnNav.viewControllers.count > 1 {
-                        columnNav.popToRootViewController(animated: true)
+                        columnNav.popToRootViewController(
+                            animated: columnNav.viewIfLoaded?.window != nil && !UIAccessibility.isReduceMotionEnabled
+                        )
                     } else if scrollRootControllerToTop(columnNav.topViewController) {
                         didScroll = true
                     }
@@ -1096,8 +1100,9 @@ extension FrontAMTabs {
         public func tabBarController(_ tabBarController: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
             guard !isUpdatingController else { return true }
             let current = Self.resolvedSelectedTab(tabBarController.selectedTab)
-            if isCompactPad(tabBarController),
+            if UIDevice.current.userInterfaceIdiom == .pad,
                let group = tab as? UITabGroup,
+               !group.isSidebarDestination,
                let primaryID = primaryTopTab(forGroupIdentifier: group.identifier, groups: sidebarGroups()),
                let primaryTab = builtTabs[primaryID],
                group.selectedChild !== primaryTab {
@@ -1118,8 +1123,9 @@ extension FrontAMTabs {
 
         public func tabBarController(_ tabBarController: UITabBarController, didSelectTab selectedTab: UITab, previousTab: UITab?) {
             guard !isUpdatingController else { return }
-            if isCompactPad(tabBarController),
+            if UIDevice.current.userInterfaceIdiom == .pad,
                let group = selectedTab as? UITabGroup,
+               !group.isSidebarDestination,
                let primaryID = primaryTopTab(forGroupIdentifier: group.identifier, groups: sidebarGroups()),
                let primaryTab = builtTabs[primaryID],
                group.selectedChild !== primaryTab {

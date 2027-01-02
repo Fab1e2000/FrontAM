@@ -707,4 +707,109 @@ final class TabOrderTests: XCTestCase {
         XCTAssertEqual(baselineHeight, 56, accuracy: 1)
         XCTAssertEqual(heightWithKeyboardSafeArea, baselineHeight, accuracy: 1)
     }
+
+    @MainActor func testPadLibraryGroupSelectsPrimaryTabFromSiblingChildAndPreservesReselectPop() throws {
+        guard UIDevice.current.userInterfaceIdiom == .pad else { return }
+
+        var selection = "library"
+        let binding = Binding(get: { selection }, set: { selection = $0 })
+        let order = ["home", "library", "search"]
+        let groups = [
+            FrontAMTabGroup(
+                identifier: "sidebar.library",
+                title: "资料库",
+                replacesTopTab: "library",
+                children: ["library", "artists", "albums", "songs", "downloaded"],
+                sidebarOnly: false
+            ),
+            FrontAMTabGroup(
+                identifier: "sidebar.playlists",
+                title: "播放列表",
+                children: ["playlists", "favorites"],
+                sidebarOnly: true
+            ),
+        ]
+
+        let libraryRoot = UIViewController()
+        libraryRoot.title = "library-root"
+        let libraryNav = UINavigationController(rootViewController: libraryRoot)
+        let albumsRoot = UIViewController()
+        albumsRoot.title = "albums-root"
+        let albumsNav = UINavigationController(rootViewController: albumsRoot)
+
+        let items: [FrontAMTabItem<String>] = [
+            FrontAMTabItem(id: "home", identifier: "home", title: "主页", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "library", identifier: "library", title: "最近添加", makeController: { libraryNav }),
+            FrontAMTabItem(id: "artists", identifier: "artists", title: "艺人", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "albums", identifier: "albums", title: "专辑", makeController: { albumsNav }),
+            FrontAMTabItem(id: "songs", identifier: "songs", title: "歌曲", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "downloaded", identifier: "downloaded", title: "已下载", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "playlists", identifier: "playlists", title: "所有播放列表", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "favorites", identifier: "favorites", title: "喜爱歌曲", makeController: { UIViewController() }),
+            FrontAMTabItem(id: "search", identifier: "search", title: "搜索", isSearch: true, makeController: { UIViewController() }),
+        ]
+
+        let tabs = FrontAMTabs(selection: binding, order: { order }, sidebarGroups: { groups }) { _ in items }
+        let coordinator = tabs.makeCoordinator()
+        let controller = UITabBarController()
+        controller.mode = .tabSidebar
+        controller.traitOverrides.horizontalSizeClass = .regular
+        controller.delegate = coordinator
+        controller.loadViewIfNeeded()
+
+        coordinator.updateItems(items, retaining: { _ in true })
+        coordinator.apply(order, groups: groups, to: controller, animated: false)
+        coordinator.syncSelection("library", desired: order, in: controller)
+
+        let libraryGroup = try XCTUnwrap(
+            controller.tabs.compactMap { $0 as? UITabGroup }.first(where: { $0.identifier == "sidebar.library" })
+        )
+        let homeTab = try XCTUnwrap(coordinator.builtTabs["home"])
+        let libraryTab = try XCTUnwrap(coordinator.builtTabs["library"])
+        let albumsTab = try XCTUnwrap(coordinator.builtTabs["albums"])
+
+        let libraryDetail = UIViewController()
+        libraryNav.pushViewController(libraryDetail, animated: false)
+        XCTAssertEqual(libraryNav.viewControllers.count, 2)
+
+        XCTAssertTrue(coordinator.tabBarController(controller, shouldSelectTab: albumsTab))
+        controller.selectedTab = albumsTab
+        coordinator.tabBarController(controller, didSelectTab: albumsTab, previousTab: libraryTab)
+        coordinator.syncSelection(selection, desired: order, in: controller)
+        XCTAssertEqual(selection, "albums")
+        XCTAssertTrue(libraryGroup.selectedChild === albumsTab)
+        let container = try XCTUnwrap(libraryGroup.viewController)
+        container.loadViewIfNeeded()
+        XCTAssertTrue(container.children.first === albumsNav)
+
+        XCTAssertTrue(coordinator.tabBarController(controller, shouldSelectTab: libraryGroup))
+        controller.selectedTab = libraryTab
+        coordinator.tabBarController(controller, didSelectTab: libraryGroup, previousTab: albumsTab)
+        coordinator.syncSelection(selection, desired: order, in: controller)
+        XCTAssertEqual(selection, "library")
+        XCTAssertTrue(libraryGroup.selectedChild === libraryTab)
+        XCTAssertTrue(container.children.first === libraryNav)
+        XCTAssertEqual(libraryNav.viewControllers.count, 2)
+
+        XCTAssertTrue(coordinator.tabBarController(controller, shouldSelectTab: libraryGroup))
+        XCTAssertEqual(libraryNav.viewControllers.count, 1)
+
+        XCTAssertTrue(coordinator.tabBarController(controller, shouldSelectTab: albumsTab))
+        controller.selectedTab = albumsTab
+        coordinator.tabBarController(controller, didSelectTab: albumsTab, previousTab: libraryTab)
+        XCTAssertEqual(selection, "albums")
+
+        XCTAssertTrue(coordinator.tabBarController(controller, shouldSelectTab: homeTab))
+        controller.selectedTab = homeTab
+        coordinator.tabBarController(controller, didSelectTab: homeTab, previousTab: albumsTab)
+        XCTAssertEqual(selection, "home")
+        XCTAssertTrue(libraryGroup.selectedChild === albumsTab)
+
+        XCTAssertTrue(coordinator.tabBarController(controller, shouldSelectTab: libraryGroup))
+        controller.selectedTab = libraryTab
+        coordinator.tabBarController(controller, didSelectTab: libraryGroup, previousTab: homeTab)
+        XCTAssertEqual(selection, "library")
+        XCTAssertTrue(libraryGroup.selectedChild === libraryTab)
+        XCTAssertTrue(container.children.first === libraryNav)
+    }
 }
