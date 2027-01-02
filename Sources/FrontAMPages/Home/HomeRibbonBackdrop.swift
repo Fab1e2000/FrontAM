@@ -65,7 +65,7 @@ public enum HomeRibbonPalette: String, CaseIterable, Codable, Hashable, Sendable
         isArtistsShelf: Bool
     ) -> (Double, Double, Double) {
         let blendParams: (t: Double, chromaScale: Double)? = switch style {
-        case .meshGradient: nil
+        case .meshGradient, .firstSongCover: nil
         case .swirl:        (t: 0.42, chromaScale: 0.92)
         case .neuroNoise:   (t: 0.30, chromaScale: 0.92)
         case .liquidMetal:  (t: 0.35, chromaScale: 0.62)
@@ -428,7 +428,7 @@ private extension SIMD4 where Scalar == Float {
 private extension HomeFeaturedBackdropStyle {
     var fixedShaderSpeed: Double? {
         switch self {
-        case .meshGradient: nil
+        case .meshGradient, .firstSongCover: nil
         case .swirl: 0.45       // 1.00x * 0.45
         case .neuroNoise: 0.85  // 1.00x * 0.85
         case .liquidMetal: 0.75 // 1.00x * 0.75

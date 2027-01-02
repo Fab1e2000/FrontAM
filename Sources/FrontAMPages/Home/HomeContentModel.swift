@@ -15,10 +15,11 @@ public enum HomeFeaturedBackdropStyle: String, CaseIterable, Sendable {
     case neuroNoise
     case liquidMetal
     case grainCorners
+    case firstSongCover
 
     var shaderIndex: Int32 {
         switch self {
-        case .meshGradient: 0
+        case .meshGradient, .firstSongCover: 0
         case .swirl: 1
         case .neuroNoise: 2
         case .liquidMetal: 3

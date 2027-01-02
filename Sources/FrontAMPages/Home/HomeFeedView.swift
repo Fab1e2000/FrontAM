@@ -220,12 +220,20 @@ public struct HomeQuickActionCardLabel: View {
     @State private var coverVisible = false
     @State private var hasVisibleArtwork = false
 
+    private var usesFirstSongCover: Bool {
+        item.action.usesFeaturedTitleLayout && cardStyles.featuredBackdropStyle == .firstSongCover
+    }
+
+    private var usesWholeCardZoom: Bool {
+        item.action.usesWholeCardZoom && !usesFirstSongCover
+    }
+
     @ViewBuilder
     public var body: some View {
         let isRegular = sizeClass == .regular
         let heroWidth = HomeMetrics.heroWidth(isRegular: isRegular)
         let heroHeight = HomeMetrics.heroHeight(isRegular: isRegular)
-        if item.action.usesWholeCardZoom {
+        if usesWholeCardZoom {
             // SwiftUI owns the button hit region; UIKit owns only the zoom source.
             Color.clear
                 .frame(width: heroWidth, height: heroHeight)
@@ -237,7 +245,7 @@ public struct HomeQuickActionCardLabel: View {
                 .contentShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
                 .shadow(color: .black.opacity(0.18), radius: 16, x: 0, y: 12)
                 .onScrollVisibilityChange(threshold: 0.01) { coverVisible = $0 }
-        } else if item.action.hasAnimatedCover {
+        } else if item.action.hasAnimatedCover && !usesFirstSongCover {
             label(showsArtwork: true)
                 .onScrollVisibilityChange(threshold: 0.01) { coverVisible = $0 }
         } else if let expiration = item.artworkExpiresAt {
@@ -250,10 +258,12 @@ public struct HomeQuickActionCardLabel: View {
     }
 
     private func label(showsArtwork: Bool) -> some View {
-        let animated = item.action.hasAnimatedCover
+        let animated = item.action.hasAnimatedCover && !usesFirstSongCover
         let artworkIsVisible = animated || showsArtwork && item.artwork != nil && hasVisibleArtwork
+        let effectiveTitleStyle: HomeFeaturedTitleStyle = usesFirstSongCover ? .bottomLeading : cardStyles.featuredTitleStyle
         return HomeQuickActionCardContent(item: item, state: state,
-                                   featuredTitleStyle: cardStyles.featuredTitleStyle,
+                                   featuredTitleStyle: effectiveTitleStyle,
+                                   usesArtworkInkCaption: artworkIsVisible,
                                    textColor: artworkIsVisible ? .white : .primary,
                                    eyebrowColor: artworkIsVisible ? .white.opacity(0.75) : .secondary,
                                    secondaryColor: artworkIsVisible ? .white.opacity(0.85) : .secondary)
@@ -289,7 +299,7 @@ public struct HomeQuickActionCardLabel: View {
                         }
                     }.id(sourceID)
                 )
-                if item.action.usesWholeCardZoom {
+                if usesWholeCardZoom {
                     artwork
                 } else {
                     LibraryCardArtwork(content: artwork, sources: sources, sourceID: sourceID,
@@ -298,18 +308,19 @@ public struct HomeQuickActionCardLabel: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                if animated {
+                if animated || (usesFirstSongCover && artworkIsVisible) {
                     Text(verbatim: musicAppName)
                         .font(.system(size: 15, weight: .heavy)).tracking(-0.5)
                         .scaleEffect(x: 1.2, y: 1, anchor: .trailing)
                         .foregroundStyle(.white)
+                        .shadow(color: usesFirstSongCover ? .black.opacity(0.24) : .clear, radius: 4, x: 0, y: 1)
                         .padding(.top, 8).padding(.trailing, 11)
                         .accessibilityHidden(true)
                 }
             }
             .clipShape(.rect(cornerRadius: DesignTokens.Radius.heroCard))
             .background {
-                if !item.action.usesWholeCardZoom {
+                if !usesWholeCardZoom {
                     RoundedRectangle(cornerRadius: DesignTokens.Radius.heroCard)
                         .fill(Color(.systemBackground))
                         .shadow(color: .black.opacity(0.18), radius: 16, x: 0, y: 12)
@@ -335,6 +346,7 @@ public struct HomeQuickActionCardContent: View {
     public let item: HomeQuickActionItem
     public let state: HomeQuickActionState
     public var featuredTitleStyle: HomeFeaturedTitleStyle = .centered
+    public var usesArtworkInkCaption: Bool = true
     public let textColor: Color
     public let eyebrowColor: Color
     public let secondaryColor: Color
@@ -405,10 +417,17 @@ public struct HomeQuickActionCardContent: View {
         }
     }
 
+    @ViewBuilder
     private func featuredCaption(_ text: String) -> some View {
-        Text(text)
-            .font(.footnote)
-            .featuredArtworkInk()
+        if usesArtworkInkCaption {
+            Text(text)
+                .font(.footnote)
+                .featuredArtworkInk()
+        } else {
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(secondaryColor)
+        }
     }
 
     private var standardContent: some View {

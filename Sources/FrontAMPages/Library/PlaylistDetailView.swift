@@ -69,7 +69,19 @@ public struct PlaylistDetailView: View {
     @Environment(\.dailyRecommendationPalette) private var dailyPalette
     @Environment(\.dailyRecommendationBackdropStyle) private var dailyBackdropStyle
     private var isDailyRecommendation: Bool { featuredByline != nil && !isHotChart && featuredStyle == nil }
+    private var usesFeaturedFirstSongCover: Bool {
+        if let featuredStyle, featuredStyle.featuredRibbonAction != nil {
+            return featuredStyle.featuredRibbonBackdropStyle == .firstSongCover
+        }
+        return isDailyRecommendation && dailyBackdropStyle == .firstSongCover
+    }
     private var artistsBackground: Color {
+        if usesFeaturedFirstSongCover {
+            if let preparedBackdrop {
+                return Self.derivedArtistsBackground(from: preparedBackdrop)
+            }
+            return Color(.secondarySystemBackground)
+        }
         if let featuredStyle { return featuredStyle.artistsBackground }
         if isHotChart { return Color(.sRGB, red: 107 / 255, green: 67 / 255, blue: 218 / 255) }
         if isDailyRecommendation {
@@ -78,6 +90,21 @@ public struct PlaylistDetailView: View {
         }
         if let dailyPalette { return dailyPalette.artistsBackground(for: dailyBackdropStyle) }
         return DailyFeaturedArtists.backgroundColor
+    }
+
+    private static func derivedArtistsBackground(from backdrop: AlbumArtworkBackdrop) -> Color {
+        var hue: CGFloat = 0
+        var saturation: CGFloat = 0
+        var brightness: CGFloat = 0
+        var alpha: CGFloat = 0
+        guard backdrop.uiColor.getHue(&hue, saturation: &saturation, brightness: &brightness, alpha: &alpha) else {
+            return backdrop.color
+        }
+        let adjustedBrightness: CGFloat = backdrop.colorScheme == .dark
+            ? max(0.08, brightness * 0.80)
+            : max(0.62, brightness * 0.90)
+        let adjustedSaturation = min(1.0, saturation * 1.06)
+        return Color(UIColor(hue: hue, saturation: adjustedSaturation, brightness: adjustedBrightness, alpha: 1))
     }
     @Environment(\.openLibraryRoute) private var openRoute
     @State private var dailyScroll = PlaylistScrollDistance()
@@ -166,11 +193,13 @@ public struct PlaylistDetailView: View {
     }
 
     private var preparedBackdrop: AlbumArtworkBackdrop? {
-        if let featuredStyle { return featuredStyle.backdrop }
-        if isHotChart { return HomeMetrics.hotChartBackdrop }
-        if isDailyRecommendation {
-            return (dailyPalette ?? HomeRibbonPalette.defaultPalette(for: .dailySongs))
-                .detailBackdrop(for: dailyBackdropStyle)
+        if !usesFeaturedFirstSongCover {
+            if let featuredStyle { return featuredStyle.backdrop }
+            if isHotChart { return HomeMetrics.hotChartBackdrop }
+            if isDailyRecommendation {
+                return (dailyPalette ?? HomeRibbonPalette.defaultPalette(for: .dailySongs))
+                    .detailBackdrop(for: dailyBackdropStyle)
+            }
         }
         if let preview = matchingPreview, preview.usesPlaceholderCover { return preview.albumBackdrop }
         let artwork = backgroundArtwork
@@ -207,7 +236,7 @@ public struct PlaylistDetailView: View {
             }
         }
         .task(id: backgroundArtwork) {
-            guard !hasFeaturedHeader, matchingPreview?.usesPlaceholderCover != true else { return }
+            guard (!hasFeaturedHeader || usesFeaturedFirstSongCover), matchingPreview?.usesPlaceholderCover != true else { return }
             let artwork = backgroundArtwork
             let result = await CollectionBackdropResolver.resolve(artwork: artwork, loadArtwork: loadArtwork)
             guard !Task.isCancelled else { return }
@@ -494,7 +523,13 @@ public struct PlaylistDetailView: View {
         let showsActionButtons = hasFeaturedHeader || !tracks.isEmpty || library.canCollectPreview(playlist)
         return HStack(alignment: .bottom, spacing: headerSpacing) {
             Group {
-                if let featuredStyle {
+                if usesFeaturedFirstSongCover {
+                    LibraryArtworkSurface(
+                        content: detailArtwork(playlist).environment(\.nativeArtworkSurfaceEnabled, false),
+                        cornerRadius: DesignTokens.Radius.detailCover,
+                        isZoomAlignmentTarget: true
+                    )
+                } else if let featuredStyle {
                     LibraryArtworkSurface(
                         content: Group {
                             if let ribbonAction = featuredStyle.featuredRibbonAction {
@@ -555,7 +590,10 @@ public struct PlaylistDetailView: View {
                 }
             }
             .frame(width: coverSide, height: coverSide)
-            .detailCoverShadow(on: pageBackground, coverSize: (featuredStyle == nil && !hasFeaturedHeader && externalArtwork == nil) ? coverSize : nil)
+            .detailCoverShadow(
+                on: pageBackground,
+                coverSize: (usesFeaturedFirstSongCover || (featuredStyle == nil && !hasFeaturedHeader && externalArtwork == nil)) ? coverSize : nil
+            )
             .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
             VStack(alignment: .leading, spacing: 0) {
                 Spacer(minLength: isCompactLandscape ? 6 : 20)
@@ -674,7 +712,16 @@ public struct PlaylistDetailView: View {
                                        input: TrackFilterProjectionInput,
                                        displayed: TrackFilterProjectionResult) -> some View {
         VStack(spacing: 0) {
-            if let featuredStyle {
+            if usesFeaturedFirstSongCover {
+                ImmersiveCollectionHeaderArtwork(
+                    pageBackground: pageBackground,
+                    isZoomAlignmentTarget: true,
+                    horizontalBleed: horizontalSafeArea
+                ) {
+                    immersivePlaylistArtwork(playlist)
+                }
+                .modifier(RootArtworkName(title: chrome?.isRoot == true ? playlist.title : nil))
+            } else if let featuredStyle {
                 if let ribbonAction = featuredStyle.featuredRibbonAction {
                     Color.clear.aspectRatio(1.28, contentMode: .fit)
                         .fixedSize(horizontal: false, vertical: true)
